@@ -269,8 +269,8 @@ async function nudges(config, box) {
   if (n.enabled === false || sessionStorage.getItem('refs.nudge.off')) return;
   const seen = () => Number(sessionStorage.getItem('refs.nudge.n') || 0);
   if (seen() >= (n.perSession ?? 6)) return;
-  let items = [];
-  try { items = (await (await import('./data.js')).loadReferences()).items; } catch { return; }
+  let items = [], coverFor = () => '';
+  try { const data = await import('./data.js'); coverFor = data.coverFor; items = (await data.loadReferences()).items; } catch { return; }
   if (!items.length) return;
   const href = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
   const when = (r) => Number(r.attrs?.fecha_fin) || Number(r.attrs?.fecha_inicio) || (r.year || 0) * 4e10;
@@ -280,8 +280,8 @@ async function nudges(config, box) {
   const starred = items.filter((r) => yes(r.attrs?.[n.featuredField || 'destacado']))
     .sort((a, b) => (Number(a.attrs?.[n.orderField || 'orden_destacado']) || 99) - (Number(b.attrs?.[n.orderField || 'orden_destacado']) || 99)).slice(0, 3);
   const msgs = [
-    ...latest.map((r, k) => ({ tag: k ? 'También reciente' : 'Lo último que hemos hecho', title: r.title, text: sub(r), href: href(r) })),
-    ...starred.filter((r) => !latest.includes(r)).map((r) => ({ tag: 'Proyecto destacado', title: r.title, text: sub(r), href: href(r) })),
+    ...latest.map((r, k) => ({ tag: k ? 'También reciente' : 'Lo último que hemos hecho', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
+    ...starred.filter((r) => !latest.includes(r)).map((r) => ({ tag: 'Proyecto destacado', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
   ];
   // Se alternan uno reciente y uno destacado, empezando cada vez por donde se quedó la sesión
   const order = [];
@@ -298,7 +298,14 @@ async function nudges(config, box) {
     if (seen() >= (n.perSession ?? 6) || sessionStorage.getItem('refs.nudge.off')) return;
     if (document.hidden || box.classList.contains('is-open') || document.body.classList.contains('has-drawer')) { timer = setTimeout(show, 8000); return; }
     const m = list[seen() % list.length];
-    tip.innerHTML = `<small>${esc(config.agent?.name || 'Agente')} · ${esc(m.tag)}</small><strong>${esc(m.title)}</strong>${m.text ? `<p>${esc(m.text)}</p>` : ''}<a href="${esc(m.href)}">Ver la ficha →</a><button type="button" aria-label="No mostrar más avisos" title="No mostrar más avisos">×</button>`;
+    tip.style.setProperty('--stay', `${n.stay ?? 11}s`);
+    tip.innerHTML = `
+      <a class="ask__card" href="${esc(m.href)}">
+        <span class="ask__pic">${m.img ? `<img src="${esc(m.img)}" alt="">` : ''}<small>${esc(config.agent?.name || 'Agente')} · ${esc(m.tag)}</small></span>
+        <span class="ask__txt">${m.sector ? `<em>${esc(m.sector)}</em>` : ''}<strong>${esc(m.title)}</strong>${m.text ? `<span>${esc(m.text)}</span>` : ''}<b>Ver la ficha <i>→</i></b></span>
+      </a>
+      <i class="ask__clock"></i>
+      <button type="button" aria-label="No mostrar más avisos" data-tip="No mostrar más avisos">×</button>`;
     sessionStorage.setItem('refs.nudge.n', String(seen() + 1));
     tip.classList.add('is-in');
     timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);

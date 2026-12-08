@@ -44,9 +44,9 @@ const sorters = {
 };
 
 // Láminas por fila según el ancho disponible
-const wide = matchMedia('(min-width: 1200px)'), mid = matchMedia('(min-width: 821px)');
-const perRow = () => (wide.matches ? 5 : mid.matches ? 3 : 1);
-[wide, mid].forEach((m) => m.addEventListener('change', () => render()));
+const huge = matchMedia('(min-width: 2100px)'), wide = matchMedia('(min-width: 1200px)'), mid = matchMedia('(min-width: 821px)');
+const perRow = () => (huge.matches ? 7 : wide.matches ? 5 : mid.matches ? 3 : 1);
+[huge, wide, mid].forEach((m) => m.addEventListener('change', () => render()));
 
 // Resumen de adjuntos de una referencia: «3 img · 1 vídeo»
 const mediaTag = (r) => [r.images.length && `${r.images.length} img`, r.videos.length && `${r.videos.length} vídeo${r.videos.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
