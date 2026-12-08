@@ -1,0 +1,705 @@
+{
+  "site": {
+    "team": "ADMLsp",
+    "organization": "Servicios Profesionales · Esri España",
+    "title": "Referencias",
+    "locale": "es-ES",
+    "currency": "EUR",
+    "logo": "resources/images/logo.png",
+    "logoAlt": "Esri España"
+  },
+  "arcgis": {
+    "sdkVersion": "5.1",
+    "portalUrl": "https://www.arcgis.com",
+    "oauthAppId": "Pt7NimKPf8u3G1Zq",
+    "itemId": "e1aa3e7ace964f6bbacca26a22442dc1",
+    "editItemId": "49461418ac4c445d93298c138201dcc9",
+    "editorsGroupId": "43b0dd8dd04f4aa18e2d18d29be57683",
+    "layerIndex": 0,
+    "featureLayerUrl": "",
+    "where": "1=1",
+    "orderByFields": "",
+    "maxRecords": 2000
+  },
+  "fields": {
+    "title": "titulo",
+    "client": "cliente",
+    "sector": "sector",
+    "year": "anio",
+    "status": "estado",
+    "country": "pais",
+    "region": "region",
+    "city": "ciudad",
+    "summary": "resumen",
+    "description": "descripcion",
+    "technologies": "tecnologias",
+    "services": "servicios",
+    "budget": "importe",
+    "duration": "duracion_meses",
+    "team": "equipo_num",
+    "url": "url_publica"
+  },
+  "multiValueSeparator": ",",
+  "demo": {
+    "enabled": true
+  },
+  "agent": {
+    "name": "Atlas",
+    "webmapId": "9dcae7777f824df1b84e6aa3f48d43d9",
+    "description": "Localiza referencias del equipo por sector, tecnología, cliente o lugar.",
+    "entryMessage": "Dime qué tipo de proyecto buscas y te enseño las referencias que mejor encajan.",
+    "suggestedPrompts": [
+      "¿Qué referencias tenemos para administración local?",
+      "Enséñame los proyectos en Galicia",
+      "¿Qué proyectos usan ArcGIS Experience Builder?"
+    ],
+    "thinking": "Leyendo el mapa",
+    "situateScale": 1500000,
+    "results": {
+      "style": "pins",
+      "groupBy": "sector",
+      "links": true,
+      "binLevel": 3,
+      "clusterRadius": 90
+    },
+    "nudges": {
+      "enabled": true,
+      "delay": 6,
+      "stay": 11,
+      "every": 45,
+      "perSession": 6,
+      "featuredField": "destacado",
+      "orderField": "orden_destacado"
+    }
+  },
+  "insights": {
+    "recentDays": 30,
+    "ai": {
+      "field": "implica_ia",
+      "actions": "acciones_ia",
+      "worlds": [
+        {
+          "key": "ia-en-gis",
+          "name": "IA en el GIS",
+          "claim": "La inteligencia artificial dentro de la plataforma geográfica.",
+          "field": "ia_en_gis",
+          "actions": [
+            "Asistentes",
+            "GeoIA",
+            "Mapas agénticos"
+          ]
+        },
+        {
+          "key": "gis-en-ia",
+          "name": "GIS en la IA",
+          "claim": "Lo geográfico como capacidad dentro de soluciones de IA, fuera del mapa.",
+          "field": "gis_en_ia",
+          "actions": [
+            "MCP",
+            "Soluciones agénticas"
+          ]
+        }
+      ],
+      "global": {
+        "name": "Acciones globales",
+        "note": "Cubren los dos mundos",
+        "actions": [
+          "Gobernanza del dato",
+          "Gobernanza de la IA",
+          "Health Check IA",
+          "IA Boot Sprint",
+          "Transformación Inteligente",
+          "Servicios Gestionados IA"
+        ]
+      }
+    }
+  },
+  "home": {
+    "latestCount": 6,
+    "recentMonths": 4,
+    "terms": [
+      "IA",
+      "Deep learning",
+      "Gemelo digital",
+      "GeoAI",
+      "Analítica espacial",
+      "3D",
+      "Tiempo real",
+      "Movilidad",
+      "Smart city",
+      "Teledetección",
+      "IoT",
+      "Datos abiertos"
+    ]
+  },
+  "scene": {
+    "threeUrl": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+    "radius": 62,
+    "cell": 4,
+    "windCount": 1300,
+    "dustCount": 700
+  },
+  "particles": {
+    "max": 900,
+    "density": 0.0006,
+    "linkDist": 110,
+    "speed": 1
+  },
+  "editor": {
+    "basemap": "dark-gray-vector",
+    "center": [
+      -3.7,
+      40.2
+    ],
+    "zoom": 5,
+    "pointZoom": 12,
+    "autoPlaceholder": "Visor web de urbanismo para un ayuntamiento en ArcGIS Online",
+    "sections": [
+      {
+        "name": "Identificación",
+        "hint": "Qué proyecto es, para quién y en qué estado está.",
+        "fields": [
+          "titulo",
+          "titulo_corto",
+          "cliente",
+          "cliente_publico",
+          "cliente_tipo",
+          "sector",
+          "subsector",
+          "tipo_proyecto",
+          "estado",
+          "visibilidad",
+          "destacado",
+          "orden_destacado"
+        ]
+      },
+      {
+        "name": "Relato",
+        "hint": "El reto, la solución y el resultado, tal como se contarían en una oferta.",
+        "fields": [
+          "resumen",
+          "reto",
+          "solucion",
+          "resultado",
+          "indicadores",
+          "descripcion",
+          "lecciones"
+        ]
+      },
+      {
+        "name": "Tecnología y alcance",
+        "hint": "Con qué se hizo y qué capacidades demuestra.",
+        "fields": [
+          "tecnologias",
+          "servicios",
+          "implica_ia",
+          "ia_en_gis",
+          "gis_en_ia",
+          "acciones_ia",
+          "capacidades",
+          "palabras_clave",
+          "despliegue",
+          "ambito",
+          "complejidad",
+          "innovacion",
+          "reutilizable"
+        ]
+      },
+      {
+        "name": "Plazos y equipo",
+        "hint": "",
+        "fields": [
+          "fecha_inicio",
+          "fecha_fin",
+          "anio",
+          "duracion_meses",
+          "equipo_num",
+          "responsable",
+          "equipo",
+          "horas_estimadas",
+          "horas_reales"
+        ]
+      },
+      {
+        "name": "Contratación",
+        "hint": "Importe, tipo de contrato y uso de la referencia en ofertas.",
+        "fields": [
+          "importe",
+          "moneda",
+          "tipo_contrato",
+          "via_contratacion",
+          "expediente",
+          "usos_ofertas",
+          "ofertas_ganadas",
+          "fecha_ultimo_uso"
+        ]
+      },
+      {
+        "name": "Cliente y valoración",
+        "hint": "La nota y el testimonio los puede rellenar el propio cliente con el enlace de valoración.",
+        "fields": [
+          "satisfaccion",
+          "cita_cliente",
+          "cita_autor",
+          "cita_autorizada",
+          "fecha_autorizacion"
+        ]
+      },
+      {
+        "name": "Enlaces e idioma",
+        "hint": "",
+        "fields": [
+          "url_publica",
+          "url_demo",
+          "url_repositorio",
+          "url_documentacion",
+          "idioma",
+          "titulo_en",
+          "resumen_en",
+          "fecha_revision"
+        ]
+      },
+      {
+        "name": "Ubicación",
+        "hint": "Dónde se hizo el proyecto y su punto en el mapa.",
+        "kind": "location",
+        "fields": [
+          "pais",
+          "region",
+          "ciudad"
+        ]
+      },
+      {
+        "name": "Imágenes y vídeos",
+        "hint": "",
+        "kind": "media",
+        "fields": []
+      }
+    ],
+    "review": [
+      "titulo",
+      "cliente",
+      "resumen",
+      "fecha_inicio",
+      "fecha_fin",
+      "importe",
+      "ciudad"
+    ],
+    "copyFields": [
+      "cliente_tipo",
+      "sector",
+      "subsector",
+      "tipo_proyecto",
+      "despliegue",
+      "ambito",
+      "tecnologias",
+      "servicios",
+      "capacidades",
+      "palabras_clave",
+      "moneda",
+      "tipo_contrato",
+      "via_contratacion",
+      "pais",
+      "region",
+      "idioma",
+      "visibilidad"
+    ],
+    "templates": [
+      {
+        "name": "Administración local · web",
+        "hint": "Visor o aplicación web para un ayuntamiento o diputación",
+        "keywords": [
+          "ayuntamiento",
+          "municipal",
+          "municipio",
+          "diputación",
+          "visor",
+          "local"
+        ],
+        "values": {
+          "cliente_tipo": "Administración local",
+          "sector": "Administración local",
+          "tipo_proyecto": "Desarrollo a medida",
+          "despliegue": "ArcGIS Online",
+          "ambito": "Local",
+          "tecnologias": [
+            "ArcGIS Online",
+            "ArcGIS Experience Builder",
+            "ArcGIS Maps SDK for JavaScript"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Desarrollo",
+            "Formación"
+          ],
+          "capacidades": [
+            "Visualización web",
+            "Publicación de servicios"
+          ],
+          "palabras_clave": [
+            "visor",
+            "ciudadanía",
+            "datos abiertos"
+          ],
+          "tipo_contrato": "Precio cerrado",
+          "via_contratacion": "Licitación pública",
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "Integración de sistemas",
+        "hint": "Conexión del GIS con otros sistemas corporativos",
+        "keywords": [
+          "integración",
+          "integrar",
+          "interoperabilidad",
+          "erp",
+          "sap",
+          "api",
+          "etl"
+        ],
+        "values": {
+          "tipo_proyecto": "Desarrollo a medida",
+          "despliegue": "ArcGIS Enterprise",
+          "tecnologias": [
+            "ArcGIS Enterprise",
+            "ArcGIS Data Interoperability",
+            "ArcGIS API for Python"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Desarrollo",
+            "Integración"
+          ],
+          "capacidades": [
+            "Integración de sistemas",
+            "Automatización"
+          ],
+          "palabras_clave": [
+            "integración",
+            "servicios web"
+          ],
+          "tipo_contrato": "Tiempo y materiales",
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "Implantación de plataforma",
+        "hint": "Puesta en marcha de ArcGIS Enterprise u Online",
+        "keywords": [
+          "implantación",
+          "instalación",
+          "plataforma",
+          "infraestructura",
+          "arquitectura"
+        ],
+        "values": {
+          "tipo_proyecto": "Implantación",
+          "despliegue": "ArcGIS Enterprise",
+          "tecnologias": [
+            "ArcGIS Enterprise",
+            "ArcGIS Pro"
+          ],
+          "servicios": [
+            "Arquitectura",
+            "Implantación",
+            "Formación"
+          ],
+          "capacidades": [
+            "Arquitectura de plataforma",
+            "Gobierno del dato"
+          ],
+          "tipo_contrato": "Precio cerrado",
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "Migración",
+        "hint": "Paso a una versión o plataforma nueva",
+        "keywords": [
+          "migración",
+          "migrar",
+          "arcmap",
+          "actualización"
+        ],
+        "values": {
+          "tipo_proyecto": "Migración",
+          "tecnologias": [
+            "ArcGIS Pro",
+            "ArcGIS Enterprise"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Migración",
+            "Formación"
+          ],
+          "capacidades": [
+            "Migración de datos y servicios"
+          ],
+          "tipo_contrato": "Precio cerrado",
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "Gemelo digital · 3D",
+        "hint": "Escenas 3D, BIM y gemelos digitales",
+        "keywords": [
+          "gemelo",
+          "3d",
+          "bim",
+          "escena",
+          "twin"
+        ],
+        "values": {
+          "tipo_proyecto": "Desarrollo a medida",
+          "tecnologias": [
+            "ArcGIS Pro",
+            "ArcGIS Online",
+            "ArcGIS Maps SDK for JavaScript"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Desarrollo"
+          ],
+          "capacidades": [
+            "3D",
+            "Gemelo digital"
+          ],
+          "palabras_clave": [
+            "gemelo digital",
+            "3D"
+          ],
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "Movilidad y ZBE",
+        "hint": "Tráfico, transporte y zonas de bajas emisiones",
+        "keywords": [
+          "movilidad",
+          "zbe",
+          "tráfico",
+          "transporte",
+          "emisiones"
+        ],
+        "values": {
+          "sector": "Transporte",
+          "tipo_proyecto": "Desarrollo a medida",
+          "tecnologias": [
+            "ArcGIS Online",
+            "ArcGIS Dashboards",
+            "ArcGIS Experience Builder"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Desarrollo"
+          ],
+          "capacidades": [
+            "Analítica espacial",
+            "Tiempo real"
+          ],
+          "palabras_clave": [
+            "movilidad",
+            "ZBE"
+          ],
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "IA y asistentes",
+        "hint": "Asistentes, GeoIA y soluciones agénticas",
+        "keywords": [
+          "ia",
+          "inteligencia artificial",
+          "asistente",
+          "agente",
+          "agéntico",
+          "geoia",
+          "geoai",
+          "deep learning",
+          "mcp"
+        ],
+        "values": {
+          "tipo_proyecto": "Desarrollo a medida",
+          "tecnologias": [
+            "ArcGIS Maps SDK for JavaScript",
+            "ArcGIS AI Assistants"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Desarrollo"
+          ],
+          "capacidades": [
+            "Inteligencia artificial"
+          ],
+          "palabras_clave": [
+            "IA",
+            "asistente"
+          ],
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No",
+          "implica_ia": "Sí",
+          "ia_en_gis": "Sí",
+          "acciones_ia": [
+            "Asistentes"
+          ]
+        }
+      },
+      {
+        "name": "Analítica y cuadros de mando",
+        "hint": "Análisis espacial e indicadores",
+        "keywords": [
+          "analítica",
+          "análisis",
+          "dashboard",
+          "cuadro de mando",
+          "indicadores"
+        ],
+        "values": {
+          "tipo_proyecto": "Analítica",
+          "tecnologias": [
+            "ArcGIS Pro",
+            "ArcGIS Dashboards"
+          ],
+          "servicios": [
+            "Consultoría",
+            "Análisis"
+          ],
+          "capacidades": [
+            "Analítica espacial"
+          ],
+          "palabras_clave": [
+            "indicadores"
+          ],
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "estado": "En curso",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      },
+      {
+        "name": "Soporte y mantenimiento",
+        "hint": "Bolsa de horas o mantenimiento evolutivo",
+        "keywords": [
+          "soporte",
+          "mantenimiento",
+          "bolsa de horas",
+          "evolutivo"
+        ],
+        "values": {
+          "tipo_proyecto": "Soporte y mantenimiento",
+          "estado": "En mantenimiento",
+          "servicios": [
+            "Soporte",
+            "Mantenimiento"
+          ],
+          "tipo_contrato": "Bolsa de horas",
+          "pais": "España",
+          "moneda": "EUR",
+          "idioma": "es",
+          "visibilidad": "Interna",
+          "destacado": "No"
+        }
+      }
+    ],
+    "hidden": [
+      "codigo"
+    ],
+    "options": {
+      "tecnologias": [
+        "ArcGIS Online",
+        "ArcGIS Enterprise",
+        "ArcGIS Pro",
+        "ArcGIS Experience Builder",
+        "ArcGIS Maps SDK for JavaScript",
+        "ArcGIS Dashboards",
+        "ArcGIS StoryMaps",
+        "ArcGIS Instant Apps",
+        "ArcGIS Hub",
+        "ArcGIS Survey123",
+        "ArcGIS Field Maps",
+        "ArcGIS Insights",
+        "ArcGIS Urban",
+        "ArcGIS Indoors",
+        "ArcGIS Utility Network",
+        "ArcGIS Image Server",
+        "ArcGIS GeoEvent Server",
+        "ArcGIS Velocity",
+        "ArcGIS Knowledge",
+        "ArcGIS Workflow Manager",
+        "ArcGIS Data Interoperability",
+        "ArcGIS Data Pipelines",
+        "ArcGIS Notebooks",
+        "ArcGIS API for Python",
+        "ArcGIS AI Assistants",
+        "Python"
+      ],
+      "servicios": [
+        "Consultoría",
+        "Arquitectura",
+        "Implantación",
+        "Migración",
+        "Desarrollo",
+        "Integración",
+        "Análisis",
+        "Formación",
+        "Soporte",
+        "Mantenimiento",
+        "Gestión del proyecto",
+        "IA Boot Sprint",
+        "Health Check",
+        "Gobernanza del dato",
+        "Gobernanza IA",
+        "Soluciones Agénticas",
+        "Soluciones GeoIA",
+        "Servicios Gestionados",
+        "Transformación Inteligente"
+      ]
+    },
+    "aiBlock": {
+      "title": "Inteligencia artificial",
+      "fields": [
+        "implica_ia",
+        "ia_en_gis",
+        "gis_en_ia",
+        "acciones_ia"
+      ]
+    }
+  }
+}

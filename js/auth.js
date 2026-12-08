@@ -1,0 +1,135 @@
+// Autenticación OAuth 2.0 con el SDK de ArcGIS Maps para JavaScript.
+// El SDK solo se descarga cuando hace falta (página privada o sesión ya iniciada),
+// de modo que las páginas públicas siguen siendo ligeras.
+import { getConfig } from './config.js';
+
+const FLAG = 'refs.session';
+const DEMO = 'refs.demo';
+
+// owner: la persona que ha iniciado sesión es la propietaria del servicio principal (Insights).
+// editor: además de la propietaria, quien pertenece al grupo de edición (arcgis.editorsGroupId) — Editor.
+const state = { configured: false, signedIn: false, demo: false, owner: false, editor: false, user: null };
+let esriId = null;
+let credential = null;
+let sharingUrl = '';
+
+// Desde la versión 5 el SDK se sirve como módulo y expone $arcgis.import() para cargar piezas sueltas.
+function loadSdk(version) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.type = 'module';
+    s.src = `https://js.arcgis.com/${version}/`;
+    s.onload = () => window.$arcgis
+      .import(['@arcgis/core/identity/OAuthInfo.js', '@arcgis/core/identity/IdentityManager.js'])
+      .then(([OAuthInfo, id]) => resolve({ OAuthInfo, id }), reject);
+    s.onerror = () => reject(new Error('No se pudo cargar el SDK de ArcGIS'));
+    document.head.append(s);
+  });
+}
+
+async function ensureSdk() {
+  if (esriId) return esriId;
+  const { arcgis } = await getConfig();
+  const portalUrl = arcgis.portalUrl.replace(/\/+$/, '');
+  sharingUrl = `${portalUrl}/sharing`;
+  const { OAuthInfo, id } = await loadSdk(arcgis.sdkVersion);
+  id.registerOAuthInfos([new OAuthInfo({ appId: arcgis.oauthAppId, portalUrl, popup: false })]);
+  esriId = id;
+  return id;
+}
+
+async function describeUser(cred) {
+  const user = { username: cred.userId, fullName: cred.userId, groups: [] };
+  try {
+    const body = new URLSearchParams({ f: 'json', token: cred.token });
+    const r = await fetch(`${sharingUrl}/rest/community/self`, { method: 'POST', body });
+    const j = await r.json();
+    if (j.fullName) user.fullName = j.fullName;
+    user.groups = (j.groups || []).map((g) => g.id); // grupos a los que pertenece, privados incluidos
+    if (j.thumbnail) user.thumbnail = await avatar(cred, j.thumbnail);
+  } catch { /* el nombre completo y la foto son opcionales */ }
+  return user;
+}
+
+// La foto de perfil se pide por POST para que el token no viaje en la dirección de la imagen.
+async function avatar(cred, file) {
+  try {
+    const url = `${sharingUrl}/rest/community/users/${encodeURIComponent(cred.userId)}/info/${file.split('/').map(encodeURIComponent).join('/')}`;
+    const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ token: cred.token }) });
+    if (!r.ok) return '';
+    const blob = await r.blob();
+    return /^image\//.test(blob.type) ? URL.createObjectURL(blob) : '';
+  } catch { return ''; }
+}
+
+// Propietario del servicio principal: la capa editable o, si no hay, la pública.
+async function ownsService(cred, cfg) {
+  const id = cfg.arcgis.editItemId || cfg.arcgis.itemId;
+  if (!id) return false;
+  try {
+    const r = await fetch(`${sharingUrl}/rest/content/items/${encodeURIComponent(id)}`, { method: 'POST', body: new URLSearchParams({ f: 'json', token: cred.token }) });
+    const j = await r.json();
+    return Boolean(j.owner) && j.owner === cred.userId;
+  } catch { return false; }
+}
+
+/**
+ * Resuelve el estado de sesión.
+ * @param {boolean} force  true en páginas privadas: carga el SDK aunque no haya sesión previa.
+ */
+async function init(force = false) {
+  const cfg = await getConfig();
+  state.configured = Boolean(cfg.arcgis.oauthAppId);
+
+  if (!state.configured) {
+    if (cfg.demo?.enabled && sessionStorage.getItem(DEMO)) {
+      Object.assign(state, { signedIn: true, demo: true, owner: true, editor: true, user: { username: 'demo', fullName: 'Modo demo' } });
+    }
+    return state;
+  }
+
+  const returning = /[?&]code=/.test(location.search) || /access_token=/.test(location.hash);
+  if (!force && !returning && !sessionStorage.getItem(FLAG)) return state;
+
+  try {
+    const id = await ensureSdk();
+    credential = await id.checkSignInStatus(sharingUrl);
+    sessionStorage.setItem(FLAG, '1');
+    const [user, owner] = await Promise.all([describeUser(credential), ownsService(credential, cfg)]);
+    const team = cfg.arcgis.editorsGroupId;
+    Object.assign(state, { signedIn: true, owner, editor: owner || Boolean(team && user.groups.includes(team)), user });
+  } catch {
+    sessionStorage.removeItem(FLAG);
+  }
+  return state;
+}
+
+/** Redirige a la pantalla de inicio de sesión de ArcGIS y vuelve a esta misma página. */
+async function signIn() {
+  const id = await ensureSdk();
+  sessionStorage.setItem(FLAG, '1');
+  credential = await id.getCredential(sharingUrl);
+  location.reload();
+}
+
+function signOut() {
+  sessionStorage.removeItem(FLAG);
+  sessionStorage.removeItem(DEMO);
+  esriId?.destroyCredentials();
+  location.reload();
+}
+
+function enterDemo() {
+  sessionStorage.setItem(DEMO, '1');
+  location.reload();
+}
+
+export const auth = {
+  state,
+  init,
+  signIn,
+  signOut,
+  enterDemo,
+  /** Token vigente (el SDK lo renueva por su cuenta) o null. */
+  token: () => credential?.token ?? null,
+};

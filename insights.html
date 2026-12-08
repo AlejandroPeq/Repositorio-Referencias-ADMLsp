@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Insights — Referencias</title>
+  <link rel="icon" href="resources/images/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-insights" data-page="insights">
+
+  <header class="nav">
+    <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
+    <nav class="nav__links" aria-label="Principal">
+      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
+      <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
+      <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
+    </nav>
+    <button class="nav__auth" data-auth type="button"><i></i>Acceder</button>
+  </header>
+
+  <main>
+    <section class="gate" id="gate" hidden>
+      <p class="eyebrow">Zona privada · Insights</p>
+      <h1 class="display">Solo para el <span class="hl">equipo</span></h1>
+      <p class="lede">Los insights de las referencias están reservados a quien inicia sesión con su cuenta de ArcGIS.</p>
+      <p class="banner gate__note" hidden><b>OAuth sin configurar</b><span>Registra la aplicación en tu organización y copia su identificador en <code>config.json → arcgis.oauthAppId</code>. Mientras tanto puedes revisar la página con datos de ejemplo.</span></p>
+      <div class="gate__actions"></div>
+    </section>
+
+    <div class="insights" id="app" hidden>
+      <header class="insights__head">
+        <p class="eyebrow">Zona privada · Insights</p>
+        <h1 class="display"><span class="hl">Insights</span></h1>
+      </header>
+
+      <div class="ibar glass">
+        <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones">
+          <i class="tabs__ink" aria-hidden="true"></i>
+          <button type="button" role="tab" data-tab="resumen">Resumen</button>
+          <button type="button" role="tab" data-tab="proyectos">Proyectos</button>
+          <button type="button" role="tab" data-tab="tecnologia">Tecnología</button>
+          <button type="button" role="tab" data-tab="ia">IA <em id="aiCount"></em></button>
+          <button type="button" role="tab" data-tab="negocio">Negocio</button>
+          <button type="button" role="tab" data-tab="dato">Dato</button>
+        </nav>
+        <div class="ibar__f mono">
+          <label>Sector <select class="select" id="fSector"><option value="">Todos</option></select></label>
+          <label>Desde <select class="select" id="fFrom"></select></label>
+          <label>Hasta <select class="select" id="fTo"></select></label>
+          <span id="scope"></span>
+        </div>
+      </div>
+
+      <p class="banner" id="demo" hidden><b>Datos de ejemplo</b><span>Cifras ficticias. Conecta la capa real en <code>config.json</code>.</span></p>
+
+      <!-- Resumen: indicadores con su variación reciente, ritmo de entrega y cronograma -->
+      <section class="tabpane" data-pane="resumen" role="tabpanel">
+        <section class="kpis" id="kpis" aria-label="Indicadores"></section>
+        <div class="panels">
+          <article class="panel panel--w12" id="pTime"><div class="panel__head"><h2>Línea de tiempo</h2><span class="panel__note mono">Los proyectos abordados, año a año</span></div><div id="chTime"></div></article>
+          <article class="panel panel--w12" id="pRibbon"><div class="panel__head"><h2>Ritmo de proyectos</h2><span class="panel__note mono"><span id="ribNote"></span></span></div><div class="panel__tools mono"><div><small>Periodo</small><span class="panel__dims" id="ribPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="ribGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chRibbon"></div></article>
+          <article class="panel panel--w12" id="pGantt"><div class="panel__head"><h2>Cronograma de proyectos</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chGantt"></div></article>
+        </div>
+      </section>
+
+      <!-- Proyectos: cómo son, dónde y para quién -->
+      <section class="tabpane" data-pane="proyectos" role="tabpanel" hidden>
+        <div class="panels">
+          <article class="panel panel--w6" id="pMix"><div class="panel__head"><h2>Cómo trabajamos</h2><span class="panel__note mono">Elige por qué campo agrupar</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chMix"></div></article>
+          <article class="panel panel--w6" id="pGeo"><div class="panel__head"><h2>Dónde y para quién</h2><span class="panel__note mono">Ámbito nacional</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chGeo"></div></article>
+          <article class="panel panel--w7" id="pHeat"><div class="panel__head"><h2>Mapa de calor</h2><span class="panel__note mono">Dónde se concentra el trabajo · <span id="heatNote"></span></span></div><div class="panel__tools mono"><div><small>Filas</small><select class="select" id="heatRows" aria-label="Filas"></select></div><div><small>Columnas</small><select class="select" id="heatCols" aria-label="Columnas"></select></div></div><div id="chHeat"></div></article>
+          <article class="panel panel--w5" id="pSpider"><div class="panel__head"><h2>Quién va por delante</h2><span class="panel__note mono">Un vértice por valor del campo</span></div><div class="panel__tools mono"><div><small>Campo</small><select class="select" id="spField" aria-label="Campo"></select></div><div id="spMeasureBox"><small>Medida</small><select class="select" id="spMeasure" aria-label="Medida"></select></div></div><div id="chSpider"></div></article>
+          <article class="panel panel--w5" id="pRadar"><div class="panel__head"><h2>Perfil medio de los proyectos</h2><span class="panel__note mono">Media de las referencias filtradas</span></div><div id="chRadar"></div></article>
+          <article class="panel panel--w7" id="pBubble"><div class="panel__head"><h2>Importe frente a duración</h2><span class="panel__note mono">Tamaño: personas en el equipo</span></div><div id="chBubble"></div></article>
+          <article class="panel panel--w12" id="pTree"><div class="panel__head"><h2>Peso por sector y cliente</h2><span class="panel__note mono"><span id="treeUnit"></span></span></div><div id="chTree"></div></article>
+        </div>
+      </section>
+
+      <!-- Tecnología: qué usamos, qué servicios prestamos y qué va junto -->
+      <section class="tabpane" data-pane="tecnologia" role="tabpanel" hidden>
+        <section class="kpis" id="kpisTech" aria-label="Indicadores de tecnología"></section>
+        <div class="panels">
+          <article class="panel panel--w7" id="pPack"><div class="panel__head"><h2>Tecnologías utilizadas</h2><span class="panel__note mono">A mayor burbuja, más referencias</span></div><div id="chPack"></div></article>
+          <article class="panel panel--w5" id="pServ"><div class="panel__head"><h2>Servicios más prestados</h2><span class="panel__note mono">Nº de referencias por servicio</span></div><div id="chServ"></div></article>
+          <article class="panel panel--w5" id="pNet"><div class="panel__head"><h2>Tecnologías que trabajan juntas</h2><span class="panel__note mono">Señala una para ver con cuáles coincide</span></div><div id="chNet"></div></article>
+          <article class="panel panel--w7" id="pCloud"><div class="panel__head"><h2>Capacidades y palabras clave</h2><span class="panel__note mono">A mayor tamaño, más referencias</span></div><div id="chCloud"></div></article>
+        </div>
+      </section>
+
+      <!-- IA: los proyectos que aplican inteligencia artificial (campos de la capa indicados en config.json → insights.ai) -->
+      <section class="tabpane" data-pane="ia" role="tabpanel" hidden>
+        <div class="panels">
+          <article class="panel panel--w4" id="pAiHero"><div class="panel__head"><h2>Proyectos con IA</h2><span class="panel__note mono">Sobre las referencias filtradas</span></div><div class="aihero" id="chAiHero"></div></article>
+          <article class="panel panel--w8" id="pAiWorlds"><div class="panel__head"><h2>Los dos mundos de la IA</h2><span class="panel__note mono" id="aiLoose"></span></div><div id="chAiWorlds"></div></article>
+          <article class="panel panel--w12" id="pAiLines"><div class="panel__head"><h2>Línea a línea</h2><span class="panel__note mono">Las acciones de IA anotadas en cada proyecto</span></div><div class="lines" id="chAiLines"></div></article>
+          <article class="panel panel--w7" id="pAiTime"><div class="panel__head"><h2>Los dos mundos en el tiempo</h2><span class="panel__note mono">Proyectos por año y mundo</span></div><div id="chAiTime"></div></article>
+          <article class="panel panel--w5" id="pAiWhat"><div class="panel__head"><h2>Con qué la hacemos</h2><span class="panel__note mono">Tecnologías de los proyectos con IA</span></div><div id="chAiWhat"></div></article>
+          <article class="panel panel--w12" id="pAiWhere"><div class="panel__head"><h2>Dónde aplicamos cada línea</h2><span class="panel__note mono">Líneas de IA frente al campo elegido</span></div><div class="panel__tools mono"><div><small>Columnas</small><select class="select" id="aiCols" aria-label="Columnas"></select></div></div><div id="chAiWhere"></div></article>
+          <article class="panel panel--w12" id="pAiList"><div class="panel__head"><h2>Las referencias con IA</h2><span class="panel__note mono"><span class="ailist__f" id="aiFilter" hidden>Línea: <span></span> <button type="button" class="mv__tool mono" id="aiFilterOff">Quitar filtro</button></span></span></div><div class="aicards" id="chAiList"></div></article>
+          <article class="panel panel--w12" id="pAiNone"><div class="panel__head"><h2>Todavía sin proyectos con IA</h2><span class="panel__note mono">Con el filtro actual</span></div><p class="mono">Ninguna referencia del filtro tiene marcado «Implica IA». Se marca en el Editor, en el paso «Tecnología y alcance».</p></article>
+        </div>
+      </section>
+
+      <!-- Negocio: valor comercial, esfuerzo e importes -->
+      <section class="tabpane" data-pane="negocio" role="tabpanel" hidden>
+        <div class="panels">
+          <article class="panel panel--w6" id="pBids"><div class="panel__head"><h2>Referencias que más venden</h2><span class="panel__note mono">Uso en ofertas y ofertas ganadas</span></div><div id="chBids"></div></article>
+          <article class="panel panel--w6" id="pHours"><div class="panel__head"><h2>Desviación de horas</h2><span class="panel__note mono">Horas reales frente a estimadas</span></div><div id="chHours"></div></article>
+          <article class="panel panel--w5" id="pBudget"><div class="panel__head"><h2>Importe contratado por año</h2><span class="panel__note mono"><span id="budgetUnit"></span></span></div><div id="chBudget"></div></article>
+          <article class="panel panel--w7" id="pClients"><div class="panel__head"><h2>Clientes</h2><span class="panel__note mono">Ordenados por nº de proyectos</span></div><div id="chClients"></div></article>
+        </div>
+      </section>
+
+      <!-- Dato: qué falta por rellenar en la capa -->
+      <section class="tabpane" data-pane="dato" role="tabpanel" hidden>
+        <div class="panels">
+          <article class="panel panel--w12" id="pQuality"><div class="panel__head"><h2>Calidad del dato</h2><span class="panel__note mono">% de referencias con el campo informado · los 18 campos más vacíos</span></div><div id="chQuality"></div></article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <span>© <span data-year></span> <span data-team>Equipo</span> · <span data-org></span></span>
+    <span>Uso interno</span>
+    <a href="editor.html">Editor ↗</a>
+  </footer>
+
+
+  <script type="module" src="js/insights.js"></script>
+</body>
+</html>

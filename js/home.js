@@ -1,0 +1,125 @@
+// Portada a página completa: ciudad 3D de cristal con viento, relieve y partículas.
+// Los últimos proyectos aparecen como balizas sobre los edificios más altos y, al pulsar
+// «Últimas referencias», en un panel animado que entra desde la derecha.
+import { boot, loading, $, $$, esc, pad, countUp, toast } from './app.js';
+import { createCity } from './city.js';
+import { ParticleField } from './particles.js';
+import { loadReferences, coverFor } from './data.js';
+
+const { config } = await boot();
+
+// El botón de Atlas se coloca justo por encima del pie (cifras y capas), mida lo que mida
+const foot = $('.stage__foot');
+if (foot) new ResizeObserver(() => document.body.style.setProperty('--foot-h', `${Math.round(foot.offsetHeight)}px`)).observe(foot);
+const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// --- Escena
+let city = null;
+const canvas = $('#scene');
+try {
+  city = await createCity(canvas, {
+    ...config.scene,
+    colors: { bg: cssVar('--c-bg'), glass: cssVar('--c-glass-tint'), accent: cssVar('--c-accent'), accent2: cssVar('--c-accent-2') },
+  });
+} catch (e) {
+  // Sin WebGL o sin red para cargar three.js: se cae a la malla 2D de partículas.
+  console.warn('Escena 3D no disponible:', e);
+  const flat = canvas.cloneNode();
+  canvas.replaceWith(flat);
+  new ParticleField(flat, { ...config.particles, mode: 'flow' });
+  $('.layers').hidden = true;
+}
+
+// --- Términos que flotan sobre la ciudad (config.json → home.terms): cerca, más nítidos; al fondo, casi
+// transparentes; y se apagan al pasar por detrás del texto de la portada.
+const terms = (config.home?.terms || []).slice(0, 16);
+if (city && terms.length) {
+  const box = $('#terms');
+  city.setTags(terms.length);
+  box.innerHTML = terms.map((t) => `<span class="term">${esc(t)}</span>`).join('');
+  const els = $$('.term', box);
+  city.onTags = (pts) => {
+    const w = innerWidth, wide = w / innerHeight >= 0.9;
+    pts.forEach((p, k) => {
+      const clear = wide ? Math.min(1, Math.max(0, (p.x / w - 0.4) / 0.12)) : 1;
+      els[k].style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) scale(${(0.82 + p.near * 0.4).toFixed(3)})`;
+      els[k].style.opacity = p.visible ? ((0.38 + p.near * 0.5) * clear).toFixed(3) : '0';
+    });
+  };
+}
+
+$$('[data-layer]').forEach((b) => b.addEventListener('click', () => {
+  const on = b.getAttribute('aria-pressed') !== 'true';
+  b.setAttribute('aria-pressed', String(on));
+  city?.setLayer(b.dataset.layer, on);
+}));
+
+// --- Panel de últimas referencias
+const drawer = $('#latest'), opener = $('#latest-open');
+function setDrawer(open) {
+  document.body.classList.toggle('has-drawer', open);
+  drawer.inert = !open;
+  opener.setAttribute('aria-expanded', String(open));
+  if (open) { $('#recent').scrollTop = 0; $('#latest-close').focus({ preventScroll: true }); }
+  else if (drawer.contains(document.activeElement)) opener.focus();
+}
+opener.addEventListener('click', () => setDrawer(!document.body.classList.contains('has-drawer')));
+$('#latest-close').addEventListener('click', () => setDrawer(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
+
+// --- Datos
+const loaded = loading($('#recent'), 'Cargando referencias');
+try {
+  const { items, fallback } = await loadReferences();
+  const uniq = (key) => new Set(items.map((i) => i[key]).filter(Boolean)).size;
+  const totals = { projects: items.length, clients: uniq('client'), sectors: uniq('sector'), regions: uniq('region'), cities: uniq('city') };
+  $$('[data-stat]').forEach((n) => countUp(n, totals[n.dataset.stat]));
+
+  // Qué hay de nuevo en el último cuatrimestre (fecha de alta del registro o, si falta, de fin del proyecto)
+  const since = new Date();
+  since.setMonth(since.getMonth() - (config.home?.recentMonths || 4));
+  const when = (r) => { const a = r.attrs || {}; const k = Object.keys(a).find((n) => /^(creationdate|created_date|fecha_alta)$/i.test(n)); return Number(a[k]) || Number(a.fecha_fin) || 0; };
+  const before = items.filter((r) => when(r) < since.getTime());
+  if (items.some(when)) {
+    const was = (key) => new Set(before.map((i) => i[key]).filter(Boolean)).size;
+    const news = { projects: items.length - before.length, clients: totals.clients - was('client'), sectors: totals.sectors - was('sector'), regions: totals.regions - was('region'), cities: totals.cities - was('city') };
+    $$('[data-stat]').forEach((n) => { const d = news[n.dataset.stat]; if (d > 0) n.parentElement.insertAdjacentHTML('beforeend', `<em class="stat__d" title="Nuevos en el último cuatrimestre">▲ ${d}</em>`); });
+    $('#statsNote').hidden = !Object.values(news).some((d) => d > 0);
+  }
+
+  const count = config.home?.latestCount || 6;
+  const recent = [...items].sort((a, b) => (b.year || 0) - (a.year || 0) || b.id - a.id).slice(0, count);
+  const href = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
+  const list = $('#recent');
+  loaded();
+  list.innerHTML = recent.map((r, k) => `
+    <a class="lcard" href="${href(r)}" data-k="${k}" style="--k:${k}">
+      <span class="lcard__img"><img src="${esc(coverFor(r))}" alt="" loading="lazy"><b>${esc(r.year ?? '—')}</b></span>
+      <span class="lcard__body">
+        <small>${esc([r.client, r.city].filter(Boolean).join(' · '))}</small>
+        <strong>${esc(r.title)}</strong>
+        ${r.summary ? `<p>${esc(r.summary)}</p>` : ''}
+      </span>
+    </a>`).join('');
+  if (fallback) toast('El servicio configurado no es público: se muestran datos de ejemplo hasta iniciar sesión.');
+
+  if (city) {
+    const n = city.setBeacons(recent.length);
+    const box = $('#beacons');
+    box.innerHTML = recent.slice(0, n).map((r, k) => `
+      <a class="beacon is-off" href="${href(r)}" data-k="${k}" aria-label="${esc(r.title)}"><i>${k + 1}</i><span>${esc(r.title)}</span></a>`).join('');
+    const marks = $$('.beacon', box);
+    city.onBeacons = (pts) => pts.forEach((p, k) => {
+      marks[k].style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+      marks[k].classList.toggle('is-off', !p.visible);
+    });
+    // Pasar por una tarjeta del panel despliega su baliza en la ciudad
+    const light = (e, on) => marks[Number(e.target.closest('.lcard')?.dataset.k)]?.classList.toggle('is-on', on);
+    list.addEventListener('pointerover', (e) => light(e, true));
+    list.addEventListener('pointerout', (e) => light(e, false));
+    list.addEventListener('focusin', (e) => light(e, true));
+    list.addEventListener('focusout', (e) => light(e, false));
+  }
+} catch (e) {
+  toast(`No se pudieron cargar las referencias: ${e.message}`, 'err');
+}

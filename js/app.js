@@ -1,0 +1,413 @@
+// Piezas comunes a todas las páginas: arranque, navegación, sesión, utilidades de interfaz.
+import { getConfig } from './config.js';
+import { auth } from './auth.js';
+import { contours } from './topo.js';
+import { selects } from './select.js';
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
+export const pad = (n, len = 3) => String(n).padStart(len, '0');
+
+let locale = 'es-ES';
+let currency = 'EUR';
+export const fmt = (n, opts) => new Intl.NumberFormat(locale, opts).format(n);
+export const money = (n) => fmt(n, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 });
+
+// --- Cambio de página suavizado. La página que se va se funde antes de navegar y la que llega entra
+// con un fundido (css: page-in). Vale para cualquier enlace interno y para go(url).
+const LEAVE_MS = 300;
+const PAGE_NAMES = { inicio: 'Inicio', referencias: 'Referencias', insights: 'Insights', editor: 'Editor', agente: 'Atlas' };
+const leave = (then) => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { then(); return; }
+  document.documentElement.classList.add('is-leaving');
+  setTimeout(then, LEAVE_MS);
+  // Si la navegación no llega a producirse (aviso de cambios sin guardar cancelado), la página vuelve
+  setTimeout(() => document.documentElement.classList.remove('is-leaving'), LEAVE_MS + 1500);
+};
+/**
+ * Navega a otra página del sitio con el fundido de salida.
+ * remember: la página de destino ofrecerá «← Volver a …» hacia esta (por defecto, sí). Los enlaces
+ * del menú no lo piden: son cambios de sección, no un ir y volver.
+ */
+export function go(url, { remember = true } = {}) {
+  const page = document.body.dataset.page;
+  if (remember && PAGE_NAMES[page]) {
+    sessionStorage.setItem('refs.from', JSON.stringify({ to: new URL(url, location.href).pathname, url: location.href, page, label: PAGE_NAMES[page], y: Math.round(scrollY) }));
+  } else sessionStorage.removeItem('refs.from');
+  leave(() => { location.href = url; });
+}
+addEventListener('pageshow', () => document.documentElement.classList.remove('is-leaving'));
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href]');
+  if (!a || a.target || a.hasAttribute('download')) return;
+  const url = new URL(a.href, location.href);
+  if (url.origin !== location.origin || !/^https?:$/.test(url.protocol)) return;
+  if (url.pathname === location.pathname && url.search === location.search) return; // mismo documento: solo cambia el ancla
+  e.preventDefault();
+  go(url.href, { remember: !a.closest('.nav') });
+});
+
+// --- Volver al punto de partida. Si se llega a una página desde el contenido de otra (un gráfico,
+// una ficha, una baliza, Atlas), la cabecera ofrece «← Volver a …». Se vuelve por el historial del
+// navegador, así que la página de origen reaparece como estaba (pestaña, filtros, desplazamiento)
+// sin cargarse de nuevo siempre que el navegador la conserve en memoria.
+function restoreScroll() {
+  let r = null;
+  try { r = JSON.parse(sessionStorage.getItem('refs.restore')); } catch { /* nada que restaurar */ }
+  sessionStorage.removeItem('refs.restore');
+  if (!r || r.url !== location.href || !r.y) return;
+  // El contenido llega después (sesión, datos, gráficos): se espera a que la página deje de montarse
+  // (medio segundo sin cambios, sin indicador de carga) y sea lo bastante alta.
+  const t0 = performance.now();
+  let touched = false, last = performance.now();
+  const stop = () => { touched = true; };
+  ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach((ev) => addEventListener(ev, stop, { once: true, passive: true }));
+  const mo = new MutationObserver(() => { last = performance.now(); });
+  mo.observe(document.body, { childList: true, subtree: true });
+  const tick = () => {
+    const now = performance.now();
+    if (touched || now - t0 > 15000) { mo.disconnect(); return; }
+    const quiet = now - last > 500 && !document.querySelector('.loader');
+    if (quiet && document.documentElement.scrollHeight - innerHeight >= r.y - 2) { mo.disconnect(); scrollTo({ top: r.y, behavior: 'instant' }); return; }
+    setTimeout(tick, 150);
+  };
+  tick();
+}
+addEventListener('pageshow', (e) => { if (e.persisted) sessionStorage.removeItem('refs.restore'); });
+
+function backLink() {
+  const nav = $('.nav'), page = document.body.dataset.page, key = `refs.back.${location.pathname}`;
+  restoreScroll();
+  if (!nav || !PAGE_NAMES[page]) return;
+  let from = null;
+  try { from = JSON.parse(sessionStorage.getItem('refs.from')); } catch { /* sin origen */ }
+  sessionStorage.removeItem('refs.from');
+  const how = performance.getEntriesByType('navigation')[0]?.type;
+  if (from && from.to === location.pathname && from.page !== page) sessionStorage.setItem(key, JSON.stringify(from));
+  else if (how === 'navigate') sessionStorage.removeItem(key); // se ha llegado por el menú: no hay a dónde volver
+  try { from = JSON.parse(sessionStorage.getItem(key)); } catch { from = null; }
+  if (!from) return;
+  // En la cabecera y, si la página tiene ficha a pantalla completa (que la tapa), también en su barra
+  const hosts = [$('.nav__brand', nav) || nav.firstElementChild, $('.sheet__bar > :first-child')].filter(Boolean);
+  hosts.forEach((host) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'nav__back';
+    btn.innerHTML = `<i></i><span>Volver a ${esc(from.label)}</span>`;
+    host.after(btn);
+    btn.addEventListener('click', back);
+  });
+  function back() {
+    sessionStorage.removeItem(key);
+    // Por si el navegador no conserva la página de origen en memoria y tiene que cargarla de nuevo:
+    // se anota hasta dónde estaba desplazada para devolverla a ese punto.
+    sessionStorage.setItem('refs.restore', JSON.stringify({ url: from.url, y: from.y || 0 }));
+    leave(() => {
+      const n = window.navigation, cur = n?.currentEntry;
+      const hit = cur ? n.entries().slice(0, cur.index).reverse().find((en) => en.url === from.url) : null;
+      if (hit) n.traverseTo(hit.key); else location.href = from.url;
+    });
+  }
+}
+
+export function toast(message, kind = 'info') {
+  let box = $('.toasts');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'toasts';
+    box.setAttribute('role', 'status');
+    document.body.append(box);
+  }
+  const t = document.createElement('div');
+  t.className = `toast toast--${kind}`;
+  t.textContent = message;
+  box.append(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 8000 : 4000);
+}
+
+/** Cuenta animada hasta un número. */
+export function countUp(node, to, ms = 1400) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { node.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const tick = (now) => {
+    const k = Math.min(1, (now - t0) / ms);
+    node.textContent = fmt(Math.round(to * (1 - Math.pow(1 - k, 4))));
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/** Hace aparecer los elementos .reveal al entrar en pantalla. */
+export function reveal(root = document) {
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((e) => {
+      if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
+    });
+  }, { threshold: 0.15 });
+  $$('.reveal:not(.is-in)', root).forEach((n) => io.observe(n));
+}
+
+// Tooltip compartido: cualquier elemento con data-tip lo muestra al pasar o al enfocar.
+function tooltips() {
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.hidden = true;
+  document.body.append(tip);
+  const place = (x, y) => {
+    const r = tip.getBoundingClientRect();
+    tip.style.transform = `translate(${Math.min(x + 14, innerWidth - r.width - 8)}px, ${Math.max(8, y - r.height - 12)}px)`;
+  };
+  const show = (node, x, y) => {
+    const [head, ...rest] = node.dataset.tip.split('|');
+    tip.innerHTML = `<b>${esc(head)}</b>${rest.map((l) => `<br>${esc(l)}`).join('')}`;
+    tip.hidden = false;
+    place(x, y);
+  };
+  document.addEventListener('pointermove', (e) => {
+    const node = e.target.closest?.('[data-tip]');
+    if (node) show(node, e.clientX, e.clientY); else tip.hidden = true;
+  });
+  document.addEventListener('focusin', (e) => {
+    const node = e.target.closest?.('[data-tip]');
+    if (!node) return;
+    const r = node.getBoundingClientRect();
+    show(node, r.left + r.width / 2, r.top);
+  });
+  document.addEventListener('focusout', () => { tip.hidden = true; });
+}
+
+// Fondo de curvas de nivel para las páginas con scroll.
+function topo() {
+  const t = document.createElement('div');
+  t.className = 'topo';
+  t.setAttribute('aria-hidden', 'true');
+  t.style.backgroundImage = `url("${contours(document.body.dataset.page, { w: 1600, h: 1000, peaks: 3, rings: 26, step: 30, stroke: 1, marker: false, fill: false })}")`;
+  document.body.prepend(t);
+}
+
+function navAuth(state) {
+  // Enlaces del menú: los de sesión (Agente) se ven al entrar; Insights, solo si quien entra es la
+  // persona propietaria del servicio; Editor, también si pertenece al grupo de edición.
+  document.body.classList.toggle('is-auth', state.signedIn);
+  document.body.classList.toggle('is-owner', state.signedIn && state.owner);
+  document.body.classList.toggle('is-editor', state.signedIn && state.editor);
+  const btn = $('[data-auth]');
+  if (!btn) return;
+  if (state.signedIn) {
+    const name = state.user.fullName || state.user.username;
+    const initials = name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+    btn.classList.add('is-on');
+    btn.innerHTML = `${state.user.thumbnail ? `<img class="nav__avatar" src="${esc(state.user.thumbnail)}" alt="">` : `<b class="nav__avatar">${esc(initials)}</b>`}<span>${esc(name)} ·</span> Salir`;
+    btn.title = `Cerrar la sesión de ${name}`;
+    btn.onclick = () => auth.signOut();
+  } else {
+    btn.innerHTML = '<i></i>Acceder';
+    btn.onclick = () => (state.configured ? auth.signIn().catch((e) => toast(e.message, 'err')) : go('insights.html'));
+  }
+}
+
+/** Dibujo del indicador de carga (curvas de nivel alrededor de una baliza), para reutilizarlo suelto. */
+export const loaderMark = () => `
+    <svg class="loader__map" viewBox="0 0 120 120" aria-hidden="true">
+      ${[[50, 44, -18], [41, 35, 12], [31, 27, -30], [21, 17, 20], [11, 9, -8]].map(([rx, ry, rot], k) =>
+        `<ellipse cx="${60 + (k % 2 ? 3 : -2)}" cy="${60 + (k % 3) - 1}" rx="${rx}" ry="${ry}" transform="rotate(${rot} 60 60)" pathLength="100" style="--k:${k}"/>`).join('')}
+      <circle class="loader__pin" cx="60" cy="60" r="2.6"/>
+    </svg>`;
+
+/**
+ * Indicador de carga con curvas de nivel. Devuelve una función que lo retira.
+ * @param {Element} host   Dónde se coloca.
+ * @param {string} text    Qué se está cargando.
+ * @param {{page?: boolean}} opts  page: ocupa la pantalla entera.
+ */
+export function loading(host, text = 'Cargando', { page = false } = {}) {
+  const el = document.createElement('div');
+  el.className = `loader${page ? ' loader--page' : ''}`;
+  el.setAttribute('role', 'status');
+  el.innerHTML = `${loaderMark()}
+    <p class="mono">${esc(text)}<span class="loader__dots"><i>.</i><i>.</i><i>.</i></span></p>`;
+  host.append(el);
+  return () => {
+    el.classList.add('is-out');
+    setTimeout(() => el.remove(), 320);
+  };
+}
+
+// Acceso al agente desde cualquier página: un botón flotante con su caja de pregunta.
+function agentLauncher(config) {
+  const name = config.agent?.name || 'Agente';
+  const box = document.createElement('form');
+  box.className = 'ask';
+  box.innerHTML = `
+    <input class="ask__in" type="text" name="q" placeholder="Pregunta a ${esc(name)} por una referencia…" aria-label="Pregunta para ${esc(name)}" autocomplete="off" tabindex="-1">
+    <button class="ask__btn" type="submit" aria-label="Abrir ${esc(name)}"><svg class="ask__star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.9 5.6 3.9 8.6 10.5 10.5-6.6 1.9-9.6 4.9-10.5 10.5C11.1 16.9 8.1 13.9 1.5 12 8.1 10.1 11.1 7.1 12 1.5z"/></svg><i></i><i></i><span class="mono">${esc(name)}</span></button>`;
+  const input = box.elements.q;
+  const openBox = (on) => { box.classList.toggle('is-open', on); input.tabIndex = on ? 0 : -1; if (on) input.focus(); };
+  box.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!box.classList.contains('is-open')) { openBox(true); return; }
+    // La pregunta viaja en sessionStorage, no en la dirección de la página.
+    const q = input.value.trim();
+    if (q) sessionStorage.setItem('refs.agent.q', q);
+    go('agent_map.html');
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') openBox(false); });
+  document.addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) openBox(false); });
+  document.body.append(box);
+  nudges(config, box);
+}
+
+// Mientras se navega, Atlas asoma de vez en cuando con lo último que se ha hecho y con los
+// proyectos destacados (config.json → agent.nudges). Pocos avisos por sesión y se callan al cerrarlos.
+async function nudges(config, box) {
+  const n = config.agent?.nudges || {};
+  if (n.enabled === false || sessionStorage.getItem('refs.nudge.off')) return;
+  const seen = () => Number(sessionStorage.getItem('refs.nudge.n') || 0);
+  if (seen() >= (n.perSession ?? 6)) return;
+  let items = [];
+  try { items = (await (await import('./data.js')).loadReferences()).items; } catch { return; }
+  if (!items.length) return;
+  const href = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
+  const when = (r) => Number(r.attrs?.fecha_fin) || Number(r.attrs?.fecha_inicio) || (r.year || 0) * 4e10;
+  const sub = (r) => [r.client, r.city, r.year].filter(Boolean).join(' · ');
+  const yes = (v) => /^(s[ií]|true|1|yes)$/i.test(String(v ?? '').trim());
+  const latest = [...items].sort((a, b) => when(b) - when(a)).slice(0, 2);
+  const starred = items.filter((r) => yes(r.attrs?.[n.featuredField || 'destacado']))
+    .sort((a, b) => (Number(a.attrs?.[n.orderField || 'orden_destacado']) || 99) - (Number(b.attrs?.[n.orderField || 'orden_destacado']) || 99)).slice(0, 3);
+  const msgs = [
+    ...latest.map((r, k) => ({ tag: k ? 'También reciente' : 'Lo último que hemos hecho', title: r.title, text: sub(r), href: href(r) })),
+    ...starred.filter((r) => !latest.includes(r)).map((r) => ({ tag: 'Proyecto destacado', title: r.title, text: sub(r), href: href(r) })),
+  ];
+  // Se alternan uno reciente y uno destacado, empezando cada vez por donde se quedó la sesión
+  const order = [];
+  for (let k = 0; k < msgs.length; k++) order.push(msgs[k % 2 ? Math.floor(k / 2) + Math.ceil(msgs.length / 2) : k / 2] || msgs[k]);
+  const list = [...new Set(order)].filter(Boolean);
+  if (!list.length) return;
+  const tip = document.createElement('div');
+  tip.className = 'ask__tip';
+  tip.setAttribute('role', 'status');
+  box.append(tip);
+  let timer = 0;
+  const hide = () => tip.classList.remove('is-in');
+  const show = () => {
+    if (seen() >= (n.perSession ?? 6) || sessionStorage.getItem('refs.nudge.off')) return;
+    if (document.hidden || box.classList.contains('is-open') || document.body.classList.contains('has-drawer')) { timer = setTimeout(show, 8000); return; }
+    const m = list[seen() % list.length];
+    tip.innerHTML = `<small>${esc(config.agent?.name || 'Agente')} · ${esc(m.tag)}</small><strong>${esc(m.title)}</strong>${m.text ? `<p>${esc(m.text)}</p>` : ''}<a href="${esc(m.href)}">Ver la ficha →</a><button type="button" aria-label="No mostrar más avisos" title="No mostrar más avisos">×</button>`;
+    sessionStorage.setItem('refs.nudge.n', String(seen() + 1));
+    tip.classList.add('is-in');
+    timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);
+  };
+  tip.addEventListener('click', (e) => {
+    if (!e.target.closest('button')) return;
+    clearTimeout(timer);
+    hide();
+    sessionStorage.setItem('refs.nudge.off', '1');
+  });
+  timer = setTimeout(show, (n.delay ?? 6) * 1000);
+}
+
+function fatal(title, text) {
+  document.body.insertAdjacentHTML('beforeend',
+    `<div class="fatal"><p class="eyebrow">Error de arranque</p><h1>${esc(title)}</h1><p>${text}</p></div>`);
+}
+
+/**
+ * Arranque común. Devuelve { config, session, loaded }.
+ * @param {{gated?: boolean, wait?: string|((config: object) => string), hold?: boolean}} opts
+ *   gated: la página exige sesión. wait: texto del indicador de carga. hold: el indicador no se retira
+ *   al comprobar la sesión; lo retira la página con loaded() cuando su contenido está listo, de modo
+ *   que solo se ve un indicador de principio a fin.
+ */
+export async function boot({ gated = false, wait = 'Comprobando la sesión', hold = false } = {}) {
+  let config;
+  try {
+    config = await getConfig();
+  } catch (e) {
+    fatal('Sin configuración', location.protocol === 'file:'
+      ? 'Este sitio necesita servirse por HTTP. Lanza un servidor local en la carpeta del proyecto (por ejemplo <code>npx serve</code>) y abre la dirección que indique.'
+      : esc(e.message));
+    throw e;
+  }
+  locale = config.site.locale || locale;
+  currency = config.site.currency || currency;
+
+  $$('[data-team]').forEach((n) => { n.textContent = config.site.team; });
+  // Logotipo de la empresa en la cabecera (config.json → site.logo)
+  const nav = $('.nav');
+  if (config.site.logo && nav && !$('.nav__logo', nav)) {
+    // Lleva a la portada
+    const logo = document.createElement('a');
+    logo.className = 'nav__logo';
+    logo.href = 'index.html';
+    logo.setAttribute('aria-label', 'Ir a la portada');
+    const img = new Image();
+    img.alt = config.site.logoAlt || config.site.organization || '';
+    img.decoding = 'async';
+    img.src = config.site.logo;
+    logo.append(img);
+    nav.prepend(logo);
+  }
+  $$('[data-org]').forEach((n) => { n.textContent = config.site.organization || ''; });
+  $$('[data-year]').forEach((n) => { n.textContent = new Date().getFullYear(); });
+  const page = document.body.dataset.page;
+  $$('.nav__links a').forEach((a) => { if (a.dataset.page === page) a.setAttribute('aria-current', 'page'); });
+
+  if (page !== 'inicio') topo();
+  backLink();
+  tooltips();
+  reveal();
+  selects();
+
+  // En las páginas privadas, comprobar la sesión descarga el SDK: mientras tanto, indicador de carga.
+  const ready = gated ? loading(document.body, typeof wait === 'function' ? wait(config) : wait, { page: true }) : null;
+  const session = await auth.init(gated).catch(() => auth.state);
+  if (!hold) ready?.();
+  navAuth(session);
+  if (session.signedIn && !session.demo && page !== 'agente') agentLauncher(config);
+  return { config, session, loaded: () => ready?.() };
+}
+
+/**
+ * Puerta de las páginas privadas. Si hay sesión (y, con owner, si además es la persona propietaria
+ * del servicio; con editor, si es la propietaria o pertenece al grupo de edición) muestra #app; si no, deja visible #gate con las acciones de acceso.
+ * Devuelve true cuando se puede continuar.
+ * Es una barrera de interfaz: lo que protege los datos es que la capa editable sea privada.
+ */
+export function guard(config, session, { owner = false, editor = false } = {}) {
+  const gate = $('#gate'), app = $('#app');
+  if (session.signedIn && (!owner || session.owner) && (!editor || session.editor)) {
+    gate.remove();
+    app.hidden = false;
+    return true;
+  }
+  gate.hidden = false;
+  const actions = $('.gate__actions', gate);
+  if (session.signedIn) {
+    // Sesión válida, pero la página está reservada a la persona propietaria del servicio.
+    $('.lede', gate).textContent = editor
+      ? 'Esta sección está reservada al equipo que mantiene las referencias (el grupo de edición de ArcGIS). Tu sesión sigue abierta para el resto de la web.'
+      : 'Esta sección está reservada a la persona propietaria del servicio de referencias. Tu sesión sigue abierta para el resto de la web.';
+    actions.innerHTML = '<a class="btn btn--accent" href="referencias.html">Ir a referencias <span>→</span></a><a class="btn btn--ghost" href="agent_map.html">Abrir el agente</a>';
+    return false;
+  }
+  if (session.configured) {
+    actions.innerHTML = '<button class="btn btn--accent" data-act="in">Entrar con ArcGIS <span>→</span></button>';
+  } else {
+    $('.gate__note', gate).hidden = false;
+    actions.innerHTML = config.demo?.enabled
+      ? '<button class="btn btn--accent" data-act="demo">Entrar en modo demo <span>→</span></button>'
+      : '';
+  }
+  actions.insertAdjacentHTML('beforeend', '<a class="btn btn--ghost" href="referencias.html">Volver a referencias</a>');
+  actions.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'in') auth.signIn().catch((err) => toast(err.message, 'err'));
+    if (act === 'demo') auth.enterDemo();
+  });
+  return false;
+}

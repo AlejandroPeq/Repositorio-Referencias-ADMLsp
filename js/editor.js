@@ -1,0 +1,692 @@
+// Editor (privado): alta y modificación de referencias y de sus imágenes adjuntas.
+// El formulario se construye con la definición de la capa leída en ese momento: primero los campos
+// del modelo (config.json → fields) y después todos los demás campos editables que tenga.
+// La ubicación se fija sobre un mapa de ArcGIS (<arcgis-map>), distinguiendo la posición actual de la nueva.
+// Los campos se reparten en pasos (config.json → editor.sections); los que no figuren en ninguna
+// sección aparecen en «Otros datos», así que un campo nuevo del servicio nunca se queda fuera.
+// El autocompletado («Atlas») rellena los campos vacíos a partir de plantillas (editor.templates),
+// de lo que reconoce en una descripción o de otra referencia: son reglas locales, sin modelo externo.
+// Acceso: la persona propietaria del servicio y quien pertenezca al grupo de edición (arcgis.editorsGroupId).
+import { boot, guard, $, $$, esc, toast } from './app.js';
+import { loadReferences, saveReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer } from './data.js';
+
+useEditableLayer();
+
+const { config, session, loaded } = await boot({ gated: true, wait: 'Preparando el editor', hold: true });
+if (guard(config, session, { editor: true })) start().catch((e) => toast(e.message, 'err'));
+else loaded();
+
+async function start() {
+  const form = $('#form'), list = $('#elist');
+  const app = $('#app');
+  app.hidden = true;
+  let data;
+  try { data = await loadReferences(); } finally { loaded(); app.hidden = false; }
+  let currentId = null;
+  let dirty = false;
+  let queue = [];          // ficheros nuevos pendientes de subir
+  let gone = new Set();    // adjuntos marcados para borrar
+
+  $('#demo').hidden = data.source !== 'demo';
+  const { layer } = data;
+  const defs = FIELD_DEFS.filter((d) => layer.fields[d.key]);
+  // El resto de campos de la capa, tal como están definidos ahora mismo en el servicio
+  const used = new Set(defs.map((d) => layer.fields[d.key].name));
+  const extras = (layer.all || []).filter((f) => !used.has(f.name) && f.name !== layer.oid && f.editable !== false
+    && !/OID|GlobalID|Geometry|Blob|Raster|XML/i.test(f.type) && !/^(shape|globalid|creationdate|creator|editdate|editor)/i.test(f.name));
+  const xName = (f) => `x:${f.name}`;
+  const xWide = (f) => !f.domain?.codedValues && /String/.test(f.type) && (f.length || 0) > 255;
+  const xControl = (f) => {
+    const at = `id="x-${esc(f.name)}" name="${esc(xName(f))}"`;
+    if (f.domain?.codedValues) return `<select class="select" ${at}><option value=""></option>${f.domain.codedValues.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select>`;
+    if (/Date/.test(f.type)) return `<input class="input" ${at} type="date">`;
+    if (/Integer|Double|Single/.test(f.type)) return `<input class="input" ${at} type="number" step="${/Integer/.test(f.type) ? 1 : 'any'}" inputmode="decimal">`;
+    if (xWide(f)) return `<textarea class="textarea" ${at} rows="3"${f.length ? ` maxlength="${f.length}"` : ''}></textarea>`;
+    return `<input class="input" ${at} type="text"${f.length ? ` maxlength="${f.length}"` : ''} autocomplete="off">`;
+  };
+  const xValue = (f, v) => (v === null || v === undefined ? '' : /Date/.test(f.type) ? new Date(v).toISOString().slice(0, 10) : String(v));
+  let xStart = {}; // valor de partida de cada campo adicional: solo se envían los que cambian
+
+  // --- Formulario
+  const control = (d) => {
+    const f = layer.fields[d.key];
+    const id = `f-${d.key}`;
+    const req = d.required ? ' required' : '';
+    const max = f.length && d.type !== 'number' ? ` maxlength="${f.length}"` : '';
+    if (f.domain?.codedValues) {
+      return `<select class="select" id="${id}" name="${d.key}"><option value=""></option>${f.domain.codedValues.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select>`;
+    }
+    if (d.type === 'textarea') return `<textarea class="textarea" id="${id}" name="${d.key}" rows="${d.rows}"${max}></textarea>`;
+    if (d.type === 'number') return `<input class="input" id="${id}" name="${d.key}" type="number" step="any" inputmode="decimal">`;
+    const dl = d.suggest ? ` list="dl-${d.key}"` : '';
+    return `<input class="input" id="${id}" name="${d.key}" type="${d.type === 'url' ? 'url' : 'text'}"${req}${max}${dl} autocomplete="off">${d.suggest ? `<datalist id="dl-${d.key}"></datalist>` : ''}`;
+  };
+
+  // --- Pasos. Cada campo es un bloque identificado por su nombre real en la capa.
+  const ed = config.editor || {};
+  const norm = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const blocks = new Map();
+  // Campos que no se rellenan a mano (editor.hidden) y campos con opciones cerradas de selección
+  // múltiple (editor.options): así no aparecen duplicados por ortografía.
+  const hiddenFields = new Set((ed.hidden || []).map((n) => String(n).toLowerCase()));
+  const aiCfg = config.insights?.ai || {};
+  const aiActions = [...(aiCfg.worlds || []).flatMap((w) => w.actions || []), ...(aiCfg.global?.actions || [])];
+  const optionsOf = (f) => (aiActions.length && f.name.toLowerCase() === String(aiCfg.actions || '').toLowerCase() ? aiActions
+    : Object.entries(ed.options || {}).find(([n]) => n.toLowerCase() === f.name.toLowerCase())?.[1] || null);
+  const sep = config.multiValueSeparator || ',';
+  const multi = (id, name) => `
+        <div class="multi" data-multi>
+          <input type="hidden" id="${id}" name="${esc(name)}">
+          <div class="multi__find">
+            <input class="input multi__add" type="search" autocomplete="off" placeholder="Buscar una opción…" aria-label="Buscar o añadir una opción">
+            <small class="mono multi__hint"></small>
+          </div>
+          <div class="multi__chips" role="group"></div>
+        </div>`;
+  // Bloque de IA (editor.aiBlock): sus campos Sí/No son conmutadores y el primero gobierna el resto
+  const aiNames = (ed.aiBlock?.fields || []).map((n) => String(n).toLowerCase());
+  const yesNo = (f) => { const cv = f.domain?.codedValues || []; const y = cv.find((c) => /^s[ií]/i.test(c.name)), n = cv.find((c) => /^no/i.test(c.name)); return cv.length === 2 && y && n ? { y: String(y.code), n: String(n.code) } : null; };
+  const toggle = (f) => `
+        <div class="tog" data-toggle data-y="${esc(yesNo(f).y)}" data-n="${esc(yesNo(f).n)}">
+          <input type="hidden" id="x-${esc(f.name)}" name="${esc(xName(f))}">
+          <button type="button" role="switch" aria-checked="false" aria-labelledby="l-${esc(f.name)}"><i></i></button>
+          <span id="l-${esc(f.name)}">${esc(f.alias || f.name)}</span>
+        </div>`;
+  for (const d of defs) {
+    const f = layer.fields[d.key];
+    if (hiddenFields.has(f.name.toLowerCase())) continue;
+    const opts = optionsOf(f);
+    blocks.set(f.name.toLowerCase(), { label: d.label, ctl: d.key, field: f, list: d.type === 'list', options: opts, html: `
+      <div class="form__f${d.wide || opts ? ' is-wide' : ''}">
+        <label class="mono" for="f-${d.key}">${d.label}${d.required ? ' <b>*</b>' : ''}</label>
+        ${opts ? multi(`f-${d.key}`, d.key) : control(d)}
+        ${d.type === 'list' && !opts ? '<small>Separa los valores con comas</small>' : ''}
+      </div>` });
+  }
+  for (const f of extras) {
+    if (hiddenFields.has(f.name.toLowerCase())) continue;
+    const opts = optionsOf(f);
+    if (aiNames.includes(f.name.toLowerCase()) && yesNo(f)) { blocks.set(f.name.toLowerCase(), { label: f.alias || f.name, ctl: xName(f), field: f, toggle: true, html: toggle(f) }); continue; }
+    blocks.set(f.name.toLowerCase(), { label: f.alias || f.name, ctl: xName(f), field: f, options: opts, html: `
+      <div class="form__f${xWide(f) || opts ? ' is-wide' : ''}">
+        <label class="mono" for="x-${esc(f.name)}" title="${esc(f.name)}">${esc(f.alias || f.name)}</label>
+        ${opts ? multi(`x-${esc(f.name)}`, xName(f)) : xControl(f)}
+      </div>` });
+  }
+  const taken = new Set();
+  const steps = (ed.sections || []).map((sec) => ({
+    name: sec.name, hint: sec.hint || '', kind: sec.kind || '',
+    names: (sec.fields || []).map((n) => String(n).toLowerCase()).filter((n) => blocks.has(n) && !taken.has(n) && taken.add(n)),
+  }));
+  if (layer.isPoint && !steps.some((st) => st.kind === 'location')) steps.push({ name: 'Ubicación', hint: '', kind: 'location', names: [] });
+  if (layer.hasAttachments && !steps.some((st) => st.kind === 'media')) steps.push({ name: 'Imágenes y vídeos', hint: '', kind: 'media', names: [] });
+  const rest = [...blocks.keys()].filter((n) => !taken.has(n));
+  if (rest.length) {
+    const at = steps.findIndex((st) => st.kind === 'media');
+    steps.splice(at < 0 ? steps.length : at, 0, { name: 'Otros datos', hint: 'Campos de la capa que no están asignados a ninguna sección.', kind: '', names: rest });
+  }
+  for (let k = steps.length - 1; k >= 0; k--) {
+    const st = steps[k];
+    if ((st.kind === 'location' && !layer.isPoint) || (st.kind === 'media' && !layer.hasAttachments)) st.kind = '';
+    if (!st.names.length && !st.kind) steps.splice(k, 1);
+  }
+
+  const locHtml = `
+      <fieldset class="loc" id="loc">
+        <div class="loc__bar">
+          <span class="loc__state mono" id="locState"></span>
+          <span class="loc__keys mono"><i></i>Posición actual <i class="is-b"></i>Nueva posición</span>
+          <button type="button" class="btn btn--small" id="locMove">Cambiar la posición</button>
+          <button type="button" class="btn btn--small btn--ghost" id="locCancel" hidden>Mantener la actual</button>
+        </div>
+        <div class="loc__map calcite-mode-dark" id="locmap" hidden></div>
+        <div class="pair">
+          <div class="form__f"><label class="mono" for="f-lon">Longitud</label><input class="input" id="f-lon" name="lon" type="number" step="any" min="-180" max="180"></div>
+          <div class="form__f"><label class="mono" for="f-lat">Latitud</label><input class="input" id="f-lat" name="lat" type="number" step="any" min="-90" max="90"></div>
+        </div>
+      </fieldset>`;
+  const mediaHtml = `
+      <fieldset>
+        <div class="shots" id="shots"></div>
+        <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv" multiple>
+          <span>Arrastra imágenes o vídeos aquí, o pulsa para elegirlos</span><small class="mono">Se suben al guardar · vídeo en MP4 (H.264) o WebM para que se vea en cualquier navegador</small></label>
+      </fieldset>`;
+
+  // Los campos de IA de un paso se agrupan en una sola caja: conmutadores arriba, acciones debajo
+  const stepHtml = (st) => {
+    const mine = st.names.filter((n) => aiNames.includes(n));
+    return st.names.map((n) => {
+      if (!aiNames.includes(n)) return blocks.get(n).html;
+      if (n !== mine[0]) return '';
+      const togs = mine.filter((x) => blocks.get(x).toggle), more = mine.filter((x) => !blocks.get(x).toggle);
+      return `
+      <fieldset class="aibox" id="aibox">
+        <legend>${esc(ed.aiBlock.title || 'Inteligencia artificial')}</legend>
+        <div class="aibox__togs">${togs.map((x, k) => (k ? `<span class="aibox__dep">${blocks.get(x).html}</span>` : blocks.get(x).html)).join('')}</div>
+        <div class="aibox__dep aibox__more">${more.map((x) => blocks.get(x).html).join('')}</div>
+      </fieldset>`;
+    }).join('');
+  };
+  const aiMaster = blocks.get(aiNames.find((n) => blocks.get(n)?.toggle));
+  const aiOn = () => Boolean(aiMaster) && /^s[ií]/i.test(form.elements[aiMaster.ctl]?.value || '');
+  // Un conmutador siempre tiene estado; los demás campos de IA no cuentan si el proyecto no implica IA
+  const filled = (b) => b.toggle || (aiMaster && b !== aiMaster && aiNames.includes(b.field.name.toLowerCase()) && !aiOn()) || form.elements[b.ctl]?.value !== '';
+
+  form.innerHTML = `
+    <nav class="steps" id="steps" aria-label="Pasos del formulario">
+      ${steps.map((st, k) => `<button type="button" data-go="${k}"><i>${k + 1}</i><span>${esc(st.name)}</span><em class="mono"></em></button>`).join('')}
+    </nav>
+    ${steps.map((st, k) => `
+      <section class="step" data-step="${k}" hidden>
+        <header class="step__head"><h3>${esc(st.name)}</h3>${st.hint ? `<p>${esc(st.hint)}</p>` : ''}</header>
+        ${stepHtml(st)}
+        ${st.kind === 'location' ? locHtml : ''}${st.kind === 'media' ? mediaHtml : ''}
+      </section>`).join('')}
+    <div class="form__foot">
+      <button class="btn btn--small btn--ghost" type="button" id="prev">← Anterior</button>
+      <button class="btn btn--small" type="button" id="next">Siguiente →</button>
+      <button class="btn btn--small btn--accent" type="submit" id="save">Guardar <span>→</span></button>
+      <button class="btn btn--small btn--ghost" type="button" id="discard">Descartar</button>
+      <span class="sv" id="sv" data-state="locked" role="status">
+        <span class="sv__ic" aria-hidden="true">
+          <svg class="sv__ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg>
+          <svg class="sv__check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.4l2.8 2.8L16.2 9.6"/></svg>
+          <svg class="sv__lock" viewBox="0 0 24 24"><path class="sv__bow" d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><rect x="6.5" y="10.5" width="11" height="8.5" rx="2"/></svg>
+        </span>
+        <span class="mono" id="status"></span>
+      </span>
+      <div class="prog" id="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Campos completados">
+        <span class="prog__say mono" id="progSay"></span>
+        <span class="prog__t"><i id="progBar"></i></span>
+        <b id="progPct">0 %</b>
+      </div>
+    </div>`;
+
+  // Estado de los cambios en la barra fija: en curso (hay cambios), guardando, hecho (visto) y candado
+  // (todo guardado). Sustituye al aviso emergente de «Referencia guardada».
+  const SAY = { locked: 'Guardado', dirty: 'Cambios sin guardar', saving: 'Guardando…', saved: 'Guardado', error: 'No se pudo guardar' };
+  let svTimer = 0;
+  function mark(state, text) {
+    clearTimeout(svTimer);
+    $('#sv').dataset.state = state;
+    $('#status').textContent = text || (state === 'locked' && currentId === null ? 'Sin cambios' : SAY[state]);
+    if (state === 'saved') svTimer = setTimeout(() => mark('locked'), 1700);
+  }
+  let step = 0, mapAsked = false;
+  const panes = $$('.step', form), tabs = $$('#steps button', form);
+  const stepOf = (el) => Number(el.closest('.step')?.dataset.step ?? 0);
+  function go(k) {
+    step = Math.max(0, Math.min(steps.length - 1, k));
+    panes.forEach((pn, i) => { pn.hidden = i !== step; });
+    tabs.forEach((t, i) => t.setAttribute('aria-current', i === step ? 'step' : 'false'));
+    tabs[step].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    $('#prev').disabled = step === 0;
+    $('#next').hidden = step === steps.length - 1;
+    // El mapa se monta la primera vez que se abre su paso: oculto no puede medir su tamaño
+    if (steps[step].kind === 'location') { if (!mapAsked) { mapAsked = true; mountMap(); } else setTimeout(lookAt, 60); }
+  }
+  // Selección múltiple: el valor vive en un campo oculto (lista separada por comas) y las opciones se
+  // pintan como botones. Lo que ya tenga la referencia y no esté entre las opciones se conserva.
+  const parts = (v) => String(v ?? '').split(sep).map((x) => x.trim()).filter(Boolean);
+  const canon = (opts, v) => opts.find((o) => norm(o) === norm(v)) || v;
+  function syncMulti() {
+    for (const box of $$('[data-multi]', form)) {
+      const input = $('input[type="hidden"]', box);
+      if (box.dataset.sig === input.value && box.dataset.ready) continue;
+      box.dataset.sig = input.value;
+      box.dataset.ready = '1';
+      const opts = [...blocks.values()].find((b) => b.ctl === input.name).options;
+      const on = parts(input.value).map((v) => canon(opts, v));
+      const all = [...opts, ...on.filter((v) => !opts.includes(v))];
+      $('.multi__chips', box).innerHTML = all.map((o) => `<button type="button" class="chip" data-opt="${esc(o)}" aria-pressed="${on.includes(o)}">${esc(o)}</button>`).join('');
+      sift(box);
+    }
+  }
+  // Buscador: deja a la vista solo las opciones que contienen lo escrito
+  function sift(box) {
+    const q = norm($('.multi__add', box).value), chips = $$('[data-opt]', box);
+    let seen = 0;
+    chips.forEach((c) => { c.hidden = Boolean(q) && !norm(c.dataset.opt).includes(q); if (!c.hidden) seen += 1; });
+    const on = chips.filter((c) => c.getAttribute('aria-pressed') === 'true').length;
+    $('.multi__hint', box).textContent = !q ? (on ? `${on} ${on === 1 ? 'elegida' : 'elegidas'}` : '')
+      : seen === 0 ? 'Sin coincidencias · Intro para añadirla como valor nuevo'
+        : seen === 1 ? 'Intro para marcarla' : `${seen} coincidencias`;
+  }
+  const setMulti = (box, list) => {
+    const input = $('input[type="hidden"]', box);
+    input.value = [...new Set(list)].join(`${sep} `);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  form.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-multi] [data-opt]');
+    if (!chip) return;
+    const box = chip.closest('[data-multi]'), opts = [...blocks.values()].find((b) => b.ctl === $('input[type="hidden"]', box).name).options;
+    const on = parts($('input[type="hidden"]', box).value).map((v) => canon(opts, v));
+    setMulti(box, on.includes(chip.dataset.opt) ? on.filter((v) => v !== chip.dataset.opt) : [...on, chip.dataset.opt]);
+  });
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('.multi__add')) return;
+    e.preventDefault();
+    const box = e.target.closest('[data-multi]'), v = e.target.value.trim();
+    if (!v) return;
+    const opts = [...blocks.values()].find((bl) => bl.ctl === $('input[type="hidden"]', box).name).options;
+    const on = parts($('input[type="hidden"]', box).value).map((x) => canon(opts, x));
+    // Una sola coincidencia a la vista: se marca esa. Ninguna: se añade lo escrito como valor nuevo.
+    const seen = $$('[data-opt]', box).filter((c) => !c.hidden);
+    const pick = seen.length === 1 ? seen[0].dataset.opt : seen.find((c) => norm(c.dataset.opt) === norm(v))?.dataset.opt ?? (seen.length ? null : v);
+    if (!pick) return;
+    e.target.value = '';
+    if (on.includes(pick)) sift(box); else setMulti(box, [...on, pick]);
+    sift(box);
+  });
+  form.addEventListener('input', (e) => { if (e.target.matches?.('.multi__add')) sift(e.target.closest('[data-multi]')); });
+
+  // Progreso de la ficha: campos rellenos sobre todos los campos que tiene hoy el servicio
+  function progress() {
+    const all = [...blocks.values()], done = all.filter(filled).length;
+    const pct = all.length ? Math.round((done / all.length) * 100) : 0;
+    const box = $('#prog');
+    box.setAttribute('aria-valuenow', pct);
+    box.dataset.tip = `${done} de ${all.length} campos del servicio completados`;
+    box.classList.toggle('is-full', pct === 100);
+    $('#progBar').style.width = `${pct}%`;
+    $('#progPct').textContent = `${pct} %`;
+    $('#progSay').textContent = pct === 100 ? 'Ficha completa ✦' : pct >= 75 ? `Casi está · faltan ${all.length - done}` : pct >= 45 ? 'Va tomando forma' : pct >= 15 ? 'Buen comienzo' : 'Empieza por lo esencial';
+  }
+  function syncToggles() {
+    $$('[data-toggle]', form).forEach((t) => $('button', t).setAttribute('aria-checked', String($('input', t).value === t.dataset.y)));
+    $('#aibox')?.classList.toggle('is-on', aiOn());
+  }
+  form.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (!t) return;
+    const input = $('input', t);
+    input.value = input.value === t.dataset.y ? t.dataset.n : t.dataset.y;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  function tally() {
+    syncMulti();
+    syncToggles();
+    progress();
+    if (dirty && /^(locked|saved|error)$/.test($('#sv').dataset.state)) mark('dirty');
+    steps.forEach((st, k) => {
+      const done = st.names.filter((n) => filled(blocks.get(n))).length;
+      const bits = [];
+      if (st.names.length) bits.push(`${done}/${st.names.length}`);
+      if (st.kind === 'location') bits.push(loc.next || loc.saved ? 'situada' : 'sin situar');
+      if (st.kind === 'media') bits.push(`${stored().filter((m) => !gone.has(m.id)).length + queue.length}`);
+      $('em', tabs[k]).textContent = bits.join(' · ');
+      tabs[k].classList.toggle('is-done', st.names.length > 0 && done === st.names.length);
+    });
+  }
+
+  const suggestions = () => defs.filter((d) => d.suggest && !layer.fields[d.key].domain).forEach((d) => {
+    const values = [...new Set(data.items.map((r) => r[d.key]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
+    $(`#dl-${d.key}`).innerHTML = values.map((v) => `<option value="${esc(v)}">`).join('');
+  });
+
+  const item = () => data.items.find((r) => r.id === currentId) || null;
+
+  // --- Ubicación sobre el mapa. saved: posición guardada de la referencia; next: la nueva, aún sin
+  // guardar. En una referencia existente el mapa no cambia nada hasta que se pide «Cambiar la posición».
+  const loc = { saved: null, next: null, moving: false };
+  const locBox = $('#locmap');
+  let locMap = null, Graphic = null;
+  const cssRgb = (n) => { const h = getComputedStyle(document.documentElement).getPropertyValue(n).trim().replace('#', ''); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)); };
+  function drawLoc() {
+    if (!form.elements.lon) return;
+    const it = item();
+    $('#locState').textContent = !it
+      ? (loc.next ? 'Nueva ubicación · se insertará al guardar' : 'Pulsa en el mapa para situar la nueva referencia')
+      : loc.moving ? (loc.next ? 'Nueva posición · sustituirá a la actual al guardar' : 'Pulsa en el mapa para elegir la nueva posición')
+        : loc.saved ? 'Posición actual · sin cambios' : 'Esta referencia aún no tiene ubicación';
+    $('#locMove').hidden = !it || loc.moving;
+    $('#locMove').textContent = loc.saved ? 'Cambiar la posición' : 'Situar en el mapa';
+    $('#locCancel').hidden = !(it && loc.moving);
+    form.elements.lon.readOnly = form.elements.lat.readOnly = Boolean(it) && !loc.moving;
+    $('#loc').classList.toggle('is-moving', loc.moving);
+    if (!locMap) return;
+    const g = locMap.view.graphics, a = cssRgb('--c-accent'), b = cssRgb('--c-accent-2'), dark = [6, 10, 17];
+    const point = (p) => ({ type: 'point', longitude: p[0], latitude: p[1] });
+    g.removeAll();
+    if (loc.saved && loc.next) g.add(new Graphic({ geometry: { type: 'polyline', paths: [[loc.saved, loc.next]], spatialReference: { wkid: 4326 } }, symbol: { type: 'simple-line', color: [...b, 0.8], width: 1.5, style: 'short-dash' } }));
+    if (loc.saved) g.add(new Graphic({ geometry: point(loc.saved), symbol: { type: 'simple-marker', size: loc.next ? 12 : 17, color: [...a, loc.next ? 0.45 : 1], outline: { color: loc.next ? [...a, 0.9] : dark, width: 2 } } }));
+    if (loc.next) g.add(new Graphic({ geometry: point(loc.next), symbol: { type: 'simple-marker', size: 19, color: [...b, 1], outline: { color: dark, width: 2.5 } } }));
+  }
+  const setNext = (lon, lat) => {
+    loc.next = [lon, lat];
+    form.elements.lon.value = lon.toFixed(6);
+    form.elements.lat.value = lat.toFixed(6);
+    dirty = true;
+    drawLoc();
+    tally();
+  };
+  const lookAt = () => {
+    const p = loc.next || loc.saved, ed = config.editor || {};
+    locMap?.view.goTo(p ? { center: p, zoom: ed.pointZoom || 12 } : { center: ed.center || [-3.7, 40.2], zoom: ed.zoom || 5 }, { duration: 900 }).catch(() => {});
+  };
+  // El mapa es el componente <arcgis-map> del SDK (plantilla en editor.html). Sin SDK (modo demo)
+  // quedan solo las casillas de longitud y latitud.
+  async function mountMap() {
+    if (!locBox || !window.$arcgis) return;
+    const el = $('#tplLocMap').content.firstElementChild.cloneNode(true);
+    el.setAttribute('basemap', config.editor?.basemap || 'dark-gray-vector');
+    locBox.hidden = false;
+    locBox.append(el);
+    try {
+      await Promise.race([customElements.whenDefined('arcgis-map'), new Promise((_, ko) => setTimeout(() => ko(new Error('El SDK no ha cargado el mapa')), 20000))]);
+      await el.componentOnReady?.();
+      await el.viewOnReady();
+      [Graphic] = await window.$arcgis.import(['@arcgis/core/Graphic.js']);
+      locMap = el;
+      el.addEventListener('arcgisViewClick', (e) => { const p = e.detail?.mapPoint; if (loc.moving && p) setNext(p.longitude, p.latitude); });
+      drawLoc();
+      lookAt();
+    } catch (e) {
+      locBox.hidden = true;
+      toast(`No se pudo abrir el mapa de ubicación: ${e.message}`, 'err');
+    }
+  }
+
+  // Adjuntos ya guardados de la referencia (las láminas generadas del modo demo no cuentan).
+  const stored = () => (item()?.media || []).filter((m) => !m.generated);
+  const thumb = (kind, url, name) => (kind === 'video'
+    ? `<video src="${esc(url)}#t=0.1" preload="metadata" muted playsinline></video><em class="mono">Vídeo</em>`
+    : `<img src="${esc(url)}" alt="${esc(name || '')}">`);
+
+  function shots() {
+    const box = $('#shots');
+    if (!box) return;
+    const it = item();
+    box.innerHTML = [
+      ...stored().map((m) => `<div class="shot${gone.has(m.id) ? ' is-gone' : ''}" data-kind="${m.kind}" title="${esc(m.name || '')}">${thumb(m.kind, m.url, m.name)}<button type="button" data-gone="${esc(m.id)}" title="${gone.has(m.id) ? 'Conservar' : 'Eliminar'}">${gone.has(m.id) ? '↺' : '✕'}</button></div>`),
+      ...queue.map((q, k) => `<div class="shot is-new" data-kind="${q.kind}" title="${esc(q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}<button type="button" data-unqueue="${k}" title="Quitar">✕</button></div>`),
+    ].join('');
+  }
+
+  function fill() {
+    const it = item();
+    for (const d of defs) {
+      const input = form.elements[d.key];
+      if (!input) continue;
+      const v = !it ? '' : layer.fields[d.key].domain?.codedValues ? it.raw[d.key] : d.type === 'list' ? it[d.key].join(', ') : it[d.key];
+      input.value = v ?? '';
+    }
+    xStart = {};
+    for (const f of extras) {
+      const input = form.elements[xName(f)];
+      if (!input) continue;
+      input.value = it ? xValue(f, it.rawAttrs?.[f.name]) : '';
+      xStart[f.name] = input.value;
+    }
+    if (form.elements.lon) {
+      form.elements.lon.value = it && Number.isFinite(it.lon) ? it.lon : '';
+      form.elements.lat.value = it && Number.isFinite(it.lat) ? it.lat : '';
+      loc.saved = it && Number.isFinite(it.lon) && Number.isFinite(it.lat) ? [it.lon, it.lat] : null;
+      loc.next = null;
+      loc.moving = !it; // una referencia nueva se sitúa directamente; una existente, solo si se pide
+    }
+    queue.forEach((q) => URL.revokeObjectURL(q.preview));
+    queue = [];
+    gone = new Set();
+    dirty = false;
+    $('#kicker').textContent = it ? `Editando · registro ${it.id}` : 'Nueva referencia';
+    $('#heading').innerHTML = it ? esc(it.title) : 'Nueva <span class="hl">referencia</span>';
+    mark('locked');
+    $$('.is-auto', form).forEach((n) => n.classList.remove('is-auto'));
+    autoUndo = [];
+    if ($('#autoOut')) $('#autoOut').hidden = true;
+    const allowed = it ? layer.canUpdate : layer.canCreate;
+    $('#readonly').hidden = allowed;
+    $('#save').disabled = !allowed;
+    shots();
+    drawLoc();
+    lookAt();
+    tally();
+    $$('button', list).forEach((b) => b.setAttribute('aria-current', String(b.dataset.id === String(currentId))));
+  }
+
+  function renderList() {
+    const q = $('#eq').value.trim().toLowerCase();
+    const rows = data.items
+      .filter((r) => !q || `${r.title} ${r.client}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title));
+    list.innerHTML = rows.map((r) => `
+      <button type="button" data-id="${esc(r.id)}" aria-current="${r.id === currentId}">
+        <strong>${esc(r.title)}</strong><span class="mono">${esc(r.client)}</span><em class="mono">${esc(r.year ?? '')}</em>
+      </button>`).join('') || '<p class="mono" style="padding:16px 24px">Sin resultados.</p>';
+  }
+
+  const leave = () => !dirty || confirm('Hay cambios sin guardar. ¿Descartarlos?');
+  const select = (id) => { if (leave()) { currentId = id; fill(); if (id === null) go(0); } };
+
+  // --- Autocompletado («Atlas»). Solo escribe en campos vacíos y deja marcado lo que ha puesto.
+  let autoUndo = [];
+  const templates = ed.templates || [];
+  const hasWord = (text, w) => new RegExp(`(^|[^a-z0-9])${norm(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(text);
+  const today = () => new Date().toISOString().slice(0, 10);
+  // plan: nombre de campo → valor (las listas se van sumando; en el resto manda el primero)
+  const plan = () => {
+    const m = new Map();
+    return { m, add(name, v) {
+      const k = String(name).toLowerCase();
+      if (v === null || v === undefined || v === '' || !blocks.has(k)) return;
+      if (Array.isArray(v)) m.set(k, [...new Set([...(Array.isArray(m.get(k)) ? m.get(k) : []), ...v])]);
+      else if (!m.has(k)) m.set(k, v);
+    } };
+  };
+  function apply(pl, source) {
+    const filled = [];
+    for (const [k, value] of pl.m) {
+      const b = blocks.get(k), el = form.elements[b.ctl];
+      if (!el || el.value !== '') continue;
+      let v = value;
+      const cv = b.field.domain?.codedValues;
+      if (cv) {
+        const hit = cv.find((c) => norm(c.name) === norm(v) || String(c.code) === String(v));
+        if (!hit) continue;
+        v = hit.code;
+      } else if (/Date/.test(b.field.type)) v = typeof v === 'number' ? new Date(v).toISOString().slice(0, 10) : v === 'hoy' ? today() : v;
+      else if (Array.isArray(v)) v = v.join(', ');
+      el.value = String(v);
+      if (el.value === '') continue;
+      el.closest('.form__f')?.classList.add('is-auto');
+      autoUndo.push(el);
+      filled.push(b.label);
+    }
+    const out = $('#autoOut');
+    const left = (ed.review || []).map((n) => blocks.get(String(n).toLowerCase())).filter((b) => b && form.elements[b.ctl]?.value === '').map((b) => b.label);
+    out.hidden = false;
+    out.innerHTML = filled.length
+      ? `<b>${esc(source)}</b> · ${filled.length} ${filled.length === 1 ? 'campo completado' : 'campos completados'}: ${esc(filled.slice(0, 8).join(', '))}${filled.length > 8 ? '…' : ''}.${left.length ? ` <span>Te queda por rellenar: ${esc(left.join(', '))}.</span>` : ''} <button type="button" id="autoUndo">Deshacer</button>`
+      : `<b>${esc(source)}</b> · no había nada que completar: los campos que cubre ya tienen valor${templates.length ? '' : ' o no hay plantillas configuradas'}.`;
+    if (filled.length) dirty = true;
+    tally();
+  }
+  const fromTemplate = (pl, t) => Object.entries(t.values || {}).forEach(([k, v]) => pl.add(k, v));
+  function fromText(text) {
+    const t = norm(text), pl = plan();
+    if (!t) return null;
+    // 1. Valores de las listas cerradas que se mencionan tal cual («ArcGIS Enterprise», «Administración local»…)
+    for (const [k, b] of blocks) {
+      const hit = (b.field.domain?.codedValues || []).filter((c) => norm(c.name).length >= 5 && hasWord(t, c.name)).sort((x, y) => String(y.name).length - String(x.name).length)[0];
+      if (hit) pl.add(k, hit.code);
+    }
+    // 2. Lo que ya se conoce por otras referencias: clientes, lugares y tecnologías
+    const known = (key) => [...new Set(data.items.flatMap((r) => r[key] ?? []).filter(Boolean).map(String))].filter((v) => norm(v).length >= 4 && hasWord(t, v)).sort((x, y) => y.length - x.length);
+    for (const key of ['client', 'region', 'city', 'country']) { const v = known(key)[0]; if (v && layer.fields[key]) pl.add(layer.fields[key].name, v); }
+    for (const key of ['technologies', 'services']) { const v = known(key); if (v.length && layer.fields[key]) pl.add(layer.fields[key].name, v); }
+    const year = (t.match(/\b(?:19|20)\d{2}\b/) || [])[0];
+    if (year && layer.fields.year) pl.add(layer.fields.year.name, year);
+    // 3. Plantillas cuyas palabras clave aparecen, de más a menos coincidencias
+    const scored = templates.map((tp) => ({ tp, n: (tp.keywords || []).filter((w) => hasWord(t, w)).length })).filter((x) => x.n).sort((x, y) => y.n - x.n);
+    scored.forEach((x) => fromTemplate(pl, x.tp));
+    if (text.trim().length >= 60 && layer.fields.summary) pl.add(layer.fields.summary.name, text.trim().replace(/^./, (ch) => ch.toUpperCase()));
+    return { pl, names: scored.map((x) => x.tp.name) };
+  }
+  const autoBox = $('#auto');
+  if (autoBox) {
+    autoBox.hidden = false;
+    autoBox.innerHTML = `
+      <button type="button" class="auto__toggle" id="autoToggle" aria-expanded="false" aria-controls="autoBody">
+        <small>${esc(config.agent?.name || 'Atlas')} · Autocompletado</small>
+        <span>Rellena lo previsible con una frase o una plantilla</span><i></i>
+      </button>
+      <div class="auto__body" id="autoBody" inert><div>
+      <p class="auto__lede">Describe el proyecto en una frase o elige una plantilla: se rellena todo lo previsible y tú completas el resto. Nunca se pisa lo que ya esté escrito.</p>
+      <div class="auto__ask">
+        <input class="input" id="autoText" type="text" autocomplete="off" aria-label="Describe el proyecto" placeholder="${esc(ed.autoPlaceholder || 'Visor web de urbanismo para un ayuntamiento en ArcGIS Online')}">
+        <button type="button" class="btn btn--small btn--accent" id="autoGo">Autocompletar <span>✦</span></button>
+      </div>
+      <div class="auto__row">
+        ${templates.map((tp, k) => `<button type="button" class="chip" data-tpl="${k}" title="${esc(tp.hint || '')}">${esc(tp.name)}</button>`).join('')}
+        <select class="select" id="autoFrom" aria-label="Partir de otra referencia"><option value="">Partir de una referencia parecida…</option></select>
+      </div>
+      <p class="auto__out" id="autoOut" hidden></p>
+      </div></div>`;
+    $('#autoToggle').addEventListener('click', () => {
+      const open = !autoBox.classList.contains('is-open');
+      autoBox.classList.toggle('is-open', open);
+      $('#autoToggle').setAttribute('aria-expanded', String(open));
+      $('#autoBody').inert = !open;
+      if (open) setTimeout(() => $('#autoText').focus({ preventScroll: true }), 250);
+    });
+    const run = () => {
+      const r = fromText($('#autoText').value);
+      if (!r) { $('#autoText').focus(); return; }
+      apply(r.pl, r.names.length ? `Plantilla ${r.names.join(' + ')}` : 'Sin plantilla: solo lo reconocido en el texto');
+    };
+    $('#autoGo').addEventListener('click', run);
+    $('#autoText').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+    autoBox.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-tpl]');
+      if (chip) { const tp = templates[Number(chip.dataset.tpl)], pl = plan(); fromTemplate(pl, tp); apply(pl, `Plantilla ${tp.name}`); }
+      if (e.target.closest('#autoUndo')) {
+        autoUndo.forEach((el) => { el.value = ''; el.closest('.form__f')?.classList.remove('is-auto'); });
+        autoUndo = [];
+        $('#autoOut').hidden = true;
+        tally();
+      }
+    });
+    // Copia de otra referencia los campos genéricos (editor.copyFields): nunca nombre, cliente ni importes
+    $('#autoFrom').addEventListener('change', (e) => {
+      const from = data.items.find((r) => String(r.id) === e.target.value);
+      e.target.value = '';
+      if (!from) return;
+      const pl = plan();
+      (ed.copyFields || []).forEach((n) => { const key = Object.keys(from.rawAttrs || {}).find((k) => k.toLowerCase() === String(n).toLowerCase()); if (key) pl.add(n, from.rawAttrs[key]); });
+      apply(pl, `Como «${from.title}»`);
+    });
+  }
+  const autoSources = () => {
+    const sel = $('#autoFrom');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Partir de una referencia parecida…</option>' + [...data.items].sort((a, b) => a.title.localeCompare(b.title))
+      .map((r) => `<option value="${esc(r.id)}">${esc(r.title)}</option>`).join('');
+  };
+
+  // --- Eventos
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-id]');
+    if (b) select(data.items.find((r) => String(r.id) === b.dataset.id).id);
+  });
+  $('#new').addEventListener('click', () => { select(null); form.elements.title?.focus(); });
+  $('#discard').addEventListener('click', () => { if (leave()) fill(); });
+  $('#eq').addEventListener('input', renderList);
+  form.addEventListener('input', (e) => {
+    if (e.target.matches?.('.multi__add')) return; // la casilla de «añadir otro» no es un dato
+    dirty = true;
+    e.target.closest?.('.form__f')?.classList.remove('is-auto');
+    tally();
+  });
+  $('#steps').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(Number(b.dataset.go)); });
+  $('#prev').addEventListener('click', () => go(step - 1));
+  $('#next').addEventListener('click', () => go(step + 1));
+
+  addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+
+  if (form.elements.lon) {
+    $('#locMove').addEventListener('click', () => { loc.moving = true; drawLoc(); });
+    $('#locCancel').addEventListener('click', () => {
+      loc.moving = false;
+      loc.next = null;
+      form.elements.lon.value = loc.saved ? loc.saved[0] : '';
+      form.elements.lat.value = loc.saved ? loc.saved[1] : '';
+      drawLoc();
+      lookAt();
+    });
+    // También se puede escribir la posición a mano mientras se está situando o cambiando
+    ['lon', 'lat'].forEach((k) => form.elements[k].addEventListener('input', () => {
+      const lon = Number(form.elements.lon.value), lat = Number(form.elements.lat.value);
+      loc.next = form.elements.lon.value !== '' && form.elements.lat.value !== '' && Number.isFinite(lon) && Number.isFinite(lat) ? [lon, lat] : null;
+      drawLoc();
+    }));
+  }
+
+  const enqueue = (files) => {
+    const ok = [...files].map((file) => ({ file, kind: mediaKind(file.type, file.name) })).filter((f) => f.kind);
+    if (ok.length < files.length) toast('Solo se admiten imágenes y vídeos: el resto de ficheros se ha descartado.', 'err');
+    ok.forEach((f) => queue.push({ ...f, preview: URL.createObjectURL(f.file) }));
+    dirty = true;
+    shots();
+    tally();
+  };
+  const drop = $('#drop');
+  if (drop) {
+    $('#files').addEventListener('change', (e) => { enqueue(e.target.files); e.target.value = ''; });
+    ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+    ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
+    drop.addEventListener('drop', (e) => enqueue(e.dataTransfer.files));
+    $('#shots').addEventListener('click', (e) => {
+      const g = e.target.closest('[data-gone]'), u = e.target.closest('[data-unqueue]');
+      if (g) { const id = stored().find((m) => String(m.id) === g.dataset.gone).id; gone.has(id) ? gone.delete(id) : gone.add(id); }
+      if (u) { URL.revokeObjectURL(queue[u.dataset.unqueue].preview); queue.splice(Number(u.dataset.unqueue), 1); }
+      if (g || u) { dirty = true; shots(); tally(); }
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    // Si falta algo obligatorio, se abre el paso donde está antes de avisar
+    const bad = [...form.elements].find((el) => el.willValidate && !el.checkValidity());
+    if (bad) { go(stepOf(bad)); bad.reportValidity(); return; }
+    const values = Object.fromEntries(new FormData(form));
+    delete values.files;
+    // Campos adicionales de la capa: solo los que se han tocado
+    const extra = {};
+    for (const f of extras) {
+      const v = values[xName(f)];
+      delete values[xName(f)];
+      if (v !== undefined && v !== xStart[f.name]) extra[f.name] = v;
+    }
+    const save = $('#save');
+    save.disabled = true;
+    try {
+      mark('saving');
+      const id = await saveReference(values, currentId, extra);
+      await removeImages(id, [...gone]);
+      for (const [k, q] of queue.entries()) {
+        mark('saving', `Subiendo ${k + 1} de ${queue.length}…`);
+        await addImage(id, q.file);
+      }
+      data = await loadReferences({ fresh: true });
+      currentId = data.items.find((r) => String(r.id) === String(id))?.id ?? null;
+      renderList();
+      suggestions();
+      autoSources();
+      fill();
+      mark('saved');
+    } catch (err) {
+      mark('error');
+      toast(err.message, 'err');
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  renderList();
+  suggestions();
+  autoSources();
+  fill();
+  go(0);
+}

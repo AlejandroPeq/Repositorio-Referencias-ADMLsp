@@ -1,0 +1,544 @@
+// Agente de referencias (solo con sesión iniciada). Se apoya exclusivamente en los componentes
+// web del SDK de ArcGIS: <arcgis-map> y <arcgis-assistant> con sus agentes de navegación,
+// exploración de datos y ayuda (declarados en agent_map.html), que trabajan con el LLM de Esri
+// sobre el mapa web indicado en config.json → agent.webmapId (el que tiene los embeddings).
+// No se llama a ningún modelo externo.
+//
+// El asistente responde en la conversación y actúa sobre el mapa. Esta página, además:
+//  · traduce cada respuesta en fichas de referencia (lo que el agente ha filtrado y lo que nombra),
+//  · señala esas referencias con balizas animadas y atenúa el resto de puntos,
+//  · las une con conexiones animadas y permite verlas con simbología de smart mapping
+//    (valores únicos por un campo, mapa de calor, rejilla de celdas y clústeres); si la pregunta
+//    pide una de esas vistas («enséñame la densidad…»), se aplica sola,
+//  · y viste el asistente con piezas propias colocadas en sus ranuras (slots).
+import { boot, guard, loading, loaderMark, $, $$, esc, toast } from './app.js';
+import { loadReferences, artFor } from './data.js';
+import { Relief } from './relief.js';
+
+// Un solo indicador de carga, de la comprobación de sesión hasta que el mapa está listo.
+const { config, session, loaded } = await boot({ gated: true, hold: true, wait: (c) => `Despertando a ${c.agent?.name || 'el agente'}` });
+const agent = config.agent || {};
+$$('[data-agent]').forEach((n) => { n.textContent = agent.name || 'Agente'; });
+
+const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const defined = (tag, ms = 20000) => Promise.race([
+  customElements.whenDefined(tag),
+  new Promise((_, ko) => setTimeout(() => ko(new Error(`El SDK de ArcGIS no ha cargado el componente ${tag}`)), ms)),
+]);
+const MODES = ['solo', 'map', 'chat']; // solo: el mapa a pantalla completa, con la conversación plegada
+const RESULTS_ID = 'atlas-results'; // capa en memoria con los resultados, para el smart mapping
+// Campo por el que se agrupan los resultados en la vista de valores únicos (agent.results.groupBy)
+const GROUPS = { sector: 'Por sector', client: 'Por cliente', city: 'Por ciudad', year: 'Por año' };
+const groupBy = agent.results?.groupBy in GROUPS ? agent.results.groupBy : 'sector';
+const STYLES = [
+  { key: 'pins', label: 'Referencias' },
+  { key: 'type', label: GROUPS[groupBy], ask: groupBy === 'sector' ? /por sector|sectores/ : null },
+  { key: 'heat', label: 'Densidad', ask: /densidad|mapa de calor|concentraci|hot ?spots?|puntos calientes/ },
+  { key: 'bins', label: 'Rejilla', ask: /rejilla|celdas|malla|cuadricula/ },
+  { key: 'cluster', label: 'Clústeres', ask: /agrupa|cluster|cumulos/ },
+];
+// Colores de serie y de contraste, leídos de css/style.css para que el mapa use los mismos
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const rgb = (hex) => { const h = hex.replace('#', ''); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)); };
+
+if (session.demo) {
+  // El agente necesita una sesión real de ArcGIS: en modo demo no hay con qué hablar.
+  $('#gate').hidden = false;
+  $('.gate__note').hidden = false;
+  loaded();
+} else if (guard(config, session)) {
+  start().catch((e) => { loaded(); toast(e.message, 'err'); });
+} else {
+  loaded();
+}
+
+async function start() {
+  const root = $('#app'), host = $('#mapHost'), chat = $('#chatHost');
+  if (!agent.webmapId) throw new Error('Falta agent.webmapId en config.json');
+
+  // Curvas de nivel en movimiento: tras la conversación y, mientras el agente piensa, sobre el mapa.
+  new Relief($('#reliefStage'), { cell: 28, levels: 10 });
+  new Relief($('#reliefChat'), { cell: 24, levels: 8, speed: 0.8 });
+
+  // --- Componentes web de ArcGIS, declarados en las plantillas de agent_map.html
+  // El mapa web sale siempre de la configuración (agent.webmapId), con los embeddings ya generados.
+  const map = $('#tplMap').content.firstElementChild.cloneNode(true);
+  map.setAttribute('item-id', agent.webmapId);
+  host.append(map);
+
+  try {
+    await Promise.all([defined('arcgis-map'), defined('arcgis-assistant')]);
+  } catch (e) {
+    loaded();
+    host.insertAdjacentHTML('beforeend', `<p class="banner"><b>No se pudo iniciar el agente</b><span>${esc(e.message)}. Comprueba la conexión y que la versión del SDK en <code>config.json</code> incluya los componentes de IA.</span></p>`);
+    throw e;
+  }
+
+  // <arcgis-assistant reference-element="#atlas-map"> con sus agentes y nuestras piezas en sus ranuras
+  const assistant = $('#tplAssistant').content.firstElementChild.cloneNode(true);
+  Object.assign(assistant, {
+    heading: agent.name || 'Agente',
+    description: agent.description || '',
+    entryMessage: agent.entryMessage || '',
+    suggestedPrompts: agent.suggestedPrompts || [],
+  });
+  const send = $('[data-act="send"]', assistant), step = $('[data-step]', assistant);
+  $('[data-mark]', assistant).outerHTML = loaderMark();
+  const thinking = agent.thinking || 'Pensando';
+  step.textContent = `${thinking}…`;
+  // El asistente avisa con arcgisReady cuando él y sus agentes pueden recibir mensajes.
+  const assistantReady = new Promise((ok) => assistant.addEventListener('arcgisReady', ok, { once: true }));
+  chat.append(assistant);
+
+  // Botón propio de enviar: delega en la caja de texto del asistente. Si una versión del
+  // componente no la tuviera, se retira y vuelve a verse el botón original.
+  const entry = () => assistant.shadowRoot?.querySelector('arcgis-assistant-chat-entry');
+  send.addEventListener('click', () => entry()?.submitMessage?.());
+  assistantReady.then(() => { if (typeof entry()?.submitMessage !== 'function') send.remove(); });
+
+  map.addEventListener('arcgisViewReadyChange', () => loaded(), { once: true });
+  setTimeout(loaded, 15000);
+
+  // --- Conjunto de referencias sobre el que se reconocen las respuestas
+  // Públicas (para enlazar su ficha) y, en cuanto el mapa está listo, todas las entidades del mapa web.
+  const F = config.fields;
+  const pub = await loadReferences().then((d) => d.items, () => []);
+  const pool = new Map(); // título normalizado → referencia
+  const put = (ref) => { if (ref.title) pool.set(norm(ref.title), { ...pool.get(norm(ref.title)), ...ref }); };
+  pub.forEach((r) => put({ title: r.title, client: r.client, city: r.city, sector: r.sector, year: r.year, lon: r.lon, lat: r.lat, cover: r.images[0]?.url, href: `referencias.html#ref=${encodeURIComponent(r.id)}` }));
+  const fromFeature = (layer) => (f) => {
+    const a = f.attributes || {}, g = f.geometry;
+    return { title: a[F.title], client: a[F.client], city: a[F.city], sector: a[F.sector], year: a[F.year], short: a.titulo_corto, gid: a[Object.keys(a).find((k) => /^globalid$/i.test(k))], code: a.codigo, lon: g?.longitude ?? g?.x, lat: g?.latitude ?? g?.y, geom: g?.type === 'point' ? g : null, oid: a[layer.objectIdField], layer };
+  };
+  // Las capas del mapa web (la nuestra de resultados no cuenta)
+  const featureLayers = () => (map.view?.map?.allLayers?.toArray?.() ?? []).filter((l) => l.type === 'feature' && !String(l.id).startsWith(RESULTS_ID));
+  const query = async (layer, q) => {
+    q.outFields = ['*'];
+    q.returnGeometry = true;
+    q.outSpatialReference = { wkid: 4326 };
+    return (await layer.queryFeatures(q)).features.filter((f) => f.attributes?.[F.title]).map(fromFeature(layer));
+  };
+
+  await map.componentOnReady?.();
+  // --- Encuadre: el contexto es nacional. El agente de navegación acerca mucho el mapa cuando
+  // encuentra algo; como eso ocurre bajo el velo de «pensando», al llegar la respuesta se vuelve
+  // sin animación al encuadre de partida antes de descubrir el mapa: las balizas ya dicen dónde
+  // está cada referencia. Si la pregunta solo pedía navegar (sin referencias), se respeta su salto.
+  let home = null, go = null;
+  const mapReady = (map.viewOnReady?.() ?? Promise.resolve()).then(async () => {
+    const view = map.view;
+    fit();
+    home = { viewpoint: view.viewpoint.clone(), extent: view.extent.clone(), scale: view.scale };
+    go = view.goTo.bind(view);
+    for (const layer of featureLayers()) {
+      try { (await query(layer, layer.createQuery())).forEach(put); } catch { /* capa sin los campos de referencias */ }
+    }
+  }).catch(() => {});
+
+  // La conversación flota sobre el mapa: se reserva su ancho para que el centro y los controles
+  // del mapa queden en la parte visible.
+  function fit() {
+    const view = map.view;
+    if (!view || root.dataset.mode === 'chat') return;
+    const right = matchMedia('(max-width: 820px)').matches ? 0 : chat.offsetWidth;
+    view.padding = { top: 0, left: 0, bottom: 0, right };
+  }
+  addEventListener('resize', () => setTimeout(fit, 700));
+
+  // ¿Cae el punto (en grados) dentro del encuadre de partida?
+  const inHome = (p) => {
+    const e = home.extent, merc = e.spatialReference?.isWebMercator;
+    const lon = (x) => (merc ? x / 111319.49 : x), lat = (y) => (merc ? (Math.atan(Math.sinh(y / 6378137)) * 180) / Math.PI : y);
+    return p.longitude >= lon(e.xmin) && p.longitude <= lon(e.xmax) && p.latitude >= lat(e.ymin) && p.latitude <= lat(e.ymax);
+  };
+  function frame() {
+    if (!home || !go) return Promise.resolve();
+    const pts = shown.map((r) => r.geom).filter(Boolean);
+    if (!pts.length) return Promise.resolve();
+    // Todo dentro del encuadre de partida: se vuelve a él. Si algo queda fuera, se centra en los
+    // resultados sin acercarse más que ese encuadre.
+    return go(pts.every(inHome) ? home.viewpoint : { target: pts, scale: home.scale }, { animate: false }).catch(() => {});
+  }
+
+  // --- Modo: con mapa o solo conversación
+  function setMode(mode) {
+    const before = root.dataset.mode, view = mode === 'solo' ? 'map' : mode;
+    root.dataset.mode = view;
+    root.classList.toggle('is-wide', mode === 'solo');
+    $('#chatHost').inert = mode === 'solo';
+    $$('.viewtoggle [data-mode]', root).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+    localStorage.setItem('refs.agent.mode', mode);
+    // Al pasar de tira a cuadrícula (o al revés) las fichas vuelven a entrar escalonadas
+    if (before !== view && shown.length) cards.innerHTML = cardsHtml();
+    setTimeout(fit, 700);
+  }
+  $('.viewtoggle', root).addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+
+  // --- De la respuesta del agente a fichas, balizas y símbolos
+  const cards = $('#cards'), hits = $('#hits'), pins = $('#pins'), wires = $('#links'), legend = $('#legend'), clusters = $('#clusters');
+  // Tira de fichas: cuando no caben, se recorre con flechas (como la galería de una ficha)
+  const prevBtn = $('#hitsPrev'), nextBtn = $('#hitsNext');
+  const rail = () => {
+    const more = cards.scrollWidth - cards.clientWidth > 4;
+    prevBtn.hidden = !more || cards.scrollLeft < 4;
+    nextBtn.hidden = !more || cards.scrollLeft > cards.scrollWidth - cards.clientWidth - 4;
+  };
+  const slide = (dir) => cards.scrollBy({ left: dir * Math.max(280, cards.clientWidth * 0.8), behavior: 'smooth' });
+  prevBtn.addEventListener('click', () => slide(-1));
+  nextBtn.addEventListener('click', () => slide(1));
+  cards.addEventListener('scroll', rail, { passive: true });
+  new ResizeObserver(rail).observe(cards);
+  new MutationObserver(rail).observe(cards, { childList: true });
+  let knots = []; // estado de cada referencia en la vista de clústeres
+  const mine = new WeakMap(); // efecto que ponemos nosotros en cada vista de capa, para no confundirlo con el del agente
+  let shown = [], edges = [];
+
+  const cardsHtml = () => shown.map((r, k) => `
+    <article class="hit" style="--k:${k}" data-k="${k}">
+      <div class="hit__img"><img src="${esc(r.cover || artFor(`hit-${r.title}`))}" alt="" loading="lazy"><b>${k + 1}</b></div>
+      <div class="hit__body">
+        <small class="mono">${esc([r.sector, r.year].filter(Boolean).join(' · '))}</small>
+        <strong title="${esc(r.title)}">${esc(r.title)}</strong>
+        <p title="${esc([r.client, r.city].filter(Boolean).join(' · '))}">${esc([r.client, r.city].filter(Boolean).join(' · '))}</p>
+        <div class="hit__acts">
+          ${Number.isFinite(r.lon) ? `<button type="button" class="mv__tool mono" data-go="${k}">Situar</button>` : ''}
+          ${r.href ? `<a class="mv__tool mono" href="${esc(r.href)}">Ver ficha →</a>` : '<span class="mono hit__tag">Interna</span>'}
+        </div>
+      </div>
+    </article>`).join('');
+
+  function render(list) {
+    shown = list.slice(0, 12);
+    hits.hidden = !shown.length;
+    $('#atlasEmpty').hidden = shown.length > 0;
+    $('#hitsN').textContent = shown.length;
+    cards.innerHTML = cardsHtml();
+    pins.innerHTML = shown.map((r, k) => (r.geom ? `<div class="pin" data-k="${k}" style="--k:${k}"><button type="button" aria-label="${esc(r.title)}">${k + 1}</button><span>${esc(r.short || r.title)}</span></div>` : '')).join('');
+    // Clústeres: un círculo por referencia; los que quedan cerca viajan hasta fundirse en uno
+    knots = shown.map((r, k) => (r.geom ? { k, own: r.geom, at: r.geom.clone(), goal: r.geom.clone(), tx: r.geom.x, ty: r.geom.y, size: 22, alpha: 1, count: 1, lead: true, members: [k] } : null)).filter(Boolean);
+    clusters.innerHTML = knots.map((s) => `<button type="button" class="cl" data-k="${s.k}" aria-label="${esc(shown[s.k].title)}">${s.k + 1}</button>`).join('');
+    connect();
+    track();
+    emphasize().catch(() => {});
+    paint().catch(() => {});
+  }
+
+  // --- Conexiones: los resultados se unen por el camino más corto entre todos (árbol de
+  // expansión mínima), con un trazo que fluye y un destello que lo recorre.
+  let linked = localStorage.getItem('refs.agent.links') !== null ? localStorage.getItem('refs.agent.links') === '1' : agent.results?.links !== false;
+  function connect() {
+    edges = [];
+    const pts = shown.map((r, k) => ({ k, r })).filter((p) => p.r.geom);
+    const dist = (a, b) => Math.hypot((a.r.lon - b.r.lon) * Math.cos((a.r.lat * Math.PI) / 180), a.r.lat - b.r.lat);
+    if (linked && pts.length > 1) {
+      const inTree = [pts[0]], out = pts.slice(1);
+      while (out.length) {
+        let best = null;
+        inTree.forEach((a) => out.forEach((b) => { const d = dist(a, b); if (!best || d < best.d) best = { a, b, d }; }));
+        out.splice(out.indexOf(best.b), 1);
+        inTree.push(best.b);
+        if (best.d > 0.02) edges.push([best.a.k, best.b.k]); // dos referencias en el mismo sitio no se unen
+      }
+    }
+    wires.innerHTML = edges.map((_, i) => `
+      <path class="wire__base" data-e="${i}" style="--i:${i}"/>
+      <path class="wire__flow" data-e="${i}" id="wire${i}" style="--i:${i}"/>
+      <circle class="wire__spark" r="3.2" style="--i:${i}"><animateMotion dur="${(2.6 + (i % 3) * 0.5).toFixed(1)}s" begin="${(0.9 + i * 0.25).toFixed(2)}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.5 0 0.5 1"><mpath href="#wire${i}"/></animateMotion></circle>`).join('');
+  }
+
+  // Las balizas y las conexiones son HTML y SVG: se recolocan en cada fotograma mientras haya resultados.
+  let raf = 0;
+  function track() {
+    cancelAnimationFrame(raf);
+    const els = $$('.pin', pins), lines = $$('path', wires), dots = $$('.cl', clusters);
+    if (!els.length) return;
+    const at = new Map();
+    const reach = agent.results?.clusterRadius || 90;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const view = map.view;
+      if (!view?.ready || root.dataset.mode !== 'map') return;
+      if (style === 'cluster') {
+        // Se agrupan las referencias que en pantalla quedan a menos de `reach` píxeles. Cada una
+        // se desplaza con suavidad hacia el centro de su grupo (o de vuelta a su sitio al acercar),
+        // así que la fusión y la separación se ven como un movimiento, no como un salto.
+        const scr = knots.map((s) => view.toScreen(s.own));
+        const free = new Set(knots.keys());
+        for (const i of knots.keys()) {
+          if (!free.has(i) || !scr[i]) continue;
+          const group = [...free].filter((j) => scr[j] && Math.hypot(scr[i].x - scr[j].x, scr[i].y - scr[j].y) < reach);
+          group.forEach((j) => free.delete(j));
+          const cx = group.reduce((t, j) => t + knots[j].own.x, 0) / group.length, cy = group.reduce((t, j) => t + knots[j].own.y, 0) / group.length;
+          group.forEach((j, n) => Object.assign(knots[j], { tx: cx, ty: cy, count: group.length, lead: n === 0, members: group.map((g) => knots[g].k) }));
+        }
+        knots.forEach((s, i) => {
+          s.at.x += (s.tx - s.at.x) * 0.12;
+          s.at.y += (s.ty - s.at.y) * 0.12;
+          s.goal.x = s.tx;
+          s.goal.y = s.ty;
+          const p = view.toScreen(s.at), goal = view.toScreen(s.goal) || p;
+          if (!p) return;
+          const arrived = Math.hypot(p.x - goal.x, p.y - goal.y) < 6;
+          s.size += ((s.count > 1 ? (s.lead ? 30 + 9 * Math.sqrt(s.count) : 16) : 22) - s.size) * 0.14;
+          s.alpha += ((s.lead || !arrived ? 1 : 0) - s.alpha) * 0.18;
+          const el = dots[i], label = s.count > 1 ? (s.lead && arrived ? String(s.count) : '') : String(s.k + 1);
+          el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+          el.style.setProperty('--s', `${s.size.toFixed(1)}px`);
+          el.style.opacity = s.alpha.toFixed(2);
+          el.style.pointerEvents = s.alpha > 0.5 ? '' : 'none';
+          el.style.zIndex = s.lead ? 2 : 1;
+          if (el.textContent !== label) el.textContent = label;
+          el.classList.toggle('is-group', s.count > 1 && s.lead && arrived);
+        });
+        return;
+      }
+      els.forEach((el) => {
+        const k = Number(el.dataset.k), p = view.toScreen(shown[k].geom);
+        if (!p) return;
+        at.set(k, p);
+        el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)`;
+      });
+      lines.forEach((path) => {
+        const [i, j] = edges[Number(path.dataset.e)], a = at.get(i), b = at.get(j);
+        if (!a || !b) return;
+        // Arco: el punto de control se separa de la recta en proporción a su longitud
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dx = b.x - a.x, dy = b.y - a.y, bend = dx >= 0 ? -0.22 : 0.22;
+        path.setAttribute('d', `M${a.x.toFixed(1)} ${a.y.toFixed(1)} Q${(mx - dy * bend).toFixed(1)} ${(my + dx * bend).toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`);
+      });
+    };
+    tick();
+  }
+
+  // El resto de puntos se atenúa y los encontrados brillan: simbología distinta sin tocar la capa.
+  async function emphasize() {
+    const view = map.view;
+    if (!view) return;
+    const byLayer = new Map();
+    shown.forEach((r) => { if (r.layer && r.oid !== undefined) byLayer.set(r.layer, [...(byLayer.get(r.layer) || []), r.oid]); });
+    for (const layer of featureLayers()) {
+      const lv = await view.whenLayerView(layer).catch(() => null);
+      if (!lv) continue;
+      const ids = byLayer.get(layer);
+      if (ids?.length) {
+        lv.featureEffect = { filter: { objectIds: ids }, includedEffect: `drop-shadow(0px, 0px, 7px, ${css('--c-accent-2')}) brightness(1.25)`, excludedEffect: 'grayscale(100%) opacity(32%)' };
+        mine.set(lv, lv.featureEffect);
+      } else if (lv.featureEffect && lv.featureEffect === mine.get(lv)) {
+        lv.featureEffect = null;
+      }
+    }
+  }
+
+  // --- Smart mapping: los resultados se cargan en una capa en memoria y el SDK propone su
+  // simbología (valores únicos por el campo configurado o mapa de calor); aquí solo se le ponen
+  // los colores del sitio. La capa se retira mientras el agente trabaja para que solo vea las
+  // capas del mapa web.
+  let style = localStorage.getItem('refs.agent.style') || agent.results?.style || 'pins';
+  if (!STYLES.some((s) => s.key === style)) style = 'pins';
+  let mods = null, turn = 0;
+  const smart = () => (mods ??= window.$arcgis.import([
+    '@arcgis/core/layers/FeatureLayer.js', '@arcgis/core/Graphic.js',
+    '@arcgis/core/smartMapping/renderers/type.js', '@arcgis/core/smartMapping/renderers/heatmap.js',
+  ]).then(([FeatureLayer, Graphic, typeRenderer, heatRenderer]) => ({ FeatureLayer, Graphic, typeRenderer, heatRenderer })));
+  const resultLayers = () => (map.view?.map?.layers?.toArray?.() ?? []).filter((l) => String(l.id).startsWith(RESULTS_ID));
+  const dropLayer = () => resultLayers().forEach((l) => map.view.map.remove(l));
+  // Las capas de resultados entran y salen fundiéndose, sin saltos
+  const fade = (layer, to, ms = 500) => new Promise((ok) => {
+    const from = layer.opacity, t0 = performance.now();
+    const tick = (t) => { const k = Math.min(1, (t - t0) / ms); layer.opacity = from + (to - from) * k; if (k < 1) requestAnimationFrame(tick); else ok(); };
+    requestAnimationFrame(tick);
+  });
+  const say = (html) => { legend.classList.remove('is-in'); legend.innerHTML = html; void legend.offsetWidth; legend.classList.add('is-in'); };
+
+  async function paint() {
+    const mineTurn = ++turn;
+    root.dataset.style = style;
+    $$('#styles [data-style]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === style)));
+    $('#linksToggle').setAttribute('aria-pressed', String(linked));
+    const old = resultLayers();
+    old.forEach((l) => fade(l, 0, 350).then(() => map.view?.map?.remove(l)));
+    const view = map.view, pts = shown.map((r, k) => ({ r, k })).filter((p) => p.r.geom);
+    if (!view || style === 'pins' || !pts.length) { say(''); return; }
+    // Los clústeres se dibujan como elementos propios (track), para poder animar su fusión
+    if (style === 'cluster') { say('<span>Se funden y se separan según te alejas o te acercas · pulsa un grupo para abrirlo</span>'); return; }
+    try {
+      const { FeatureLayer, Graphic, typeRenderer, heatRenderer } = await smart();
+      if (mineTurn !== turn) return;
+      const layer = new FeatureLayer({
+        id: `${RESULTS_ID}-${mineTurn}`, title: 'Resultados', opacity: 0, listMode: 'hide', popupEnabled: false, legendEnabled: false,
+        objectIdField: 'oid', geometryType: 'point', spatialReference: { wkid: 4326 },
+        fields: [{ name: 'oid', type: 'oid' }, { name: 'titulo', type: 'string' }, { name: 'grupo', type: 'string' }],
+        source: pts.map(({ r, k }) => new Graphic({ geometry: { type: 'point', longitude: r.lon, latitude: r.lat, spatialReference: { wkid: 4326 } }, attributes: { oid: k + 1, titulo: r.title, grupo: String(r[groupBy] ?? 'Sin dato') } })),
+      });
+      view.map.add(layer);
+      await layer.when();
+      await view.whenLayerView(layer);
+      if (mineTurn !== turn) { view.map.remove(layer); return; }
+      if (style === 'type') {
+        const { renderer } = await typeRenderer.createRenderer({ layer, view, field: 'grupo', numTypes: 6, defaultSymbolEnabled: true });
+        const series = ['--s1', '--s2', '--s3', '--s4', '--s5'].map((v) => rgb(css(v))), other = rgb(css('--s-other'));
+        const halo = (c) => ({ type: 'simple-marker', size: 34, color: [...c, 0.3], outline: { color: [...c, 1], width: 2 } });
+        renderer.uniqueValueInfos.forEach((u, i) => { u.symbol = halo(series[i] || other); });
+        renderer.defaultSymbol = halo(other);
+        layer.renderer = renderer;
+        say(renderer.uniqueValueInfos.map((u, i) => `<span style="--i:${i}"><i style="--c:rgb(${(series[i] || other).join(' ')})"></i>${esc(u.label ?? u.value)}</span>`).join(''));
+      } else if (style === 'bins') {
+        // Rejilla: celdas geográficas coloreadas por cuántas referencias caen dentro
+        const cold = rgb(css('--c-accent')), hot = rgb(css('--c-accent-2'));
+        layer.renderer = { type: 'simple', symbol: { type: 'simple-marker', size: 6, color: [...hot, 1] } };
+        layer.featureReduction = {
+          type: 'binning', fixedBinLevel: agent.results?.binLevel || 3,
+          fields: [{ name: 'total', statisticType: 'count', onStatisticField: 'oid' }],
+          renderer: {
+            type: 'simple', symbol: { type: 'simple-fill', color: [...cold, 0.4], outline: { color: [...cold, 0.9], width: 1 } },
+            visualVariables: [{ type: 'color', field: 'total', stops: [{ value: 1, color: [...cold, 0.42] }, { value: Math.max(2, Math.ceil(pts.length / 2)), color: [...hot, 0.8] }] }],
+          },
+          labelingInfo: [{ deconflictionStrategy: 'none', labelExpressionInfo: { expression: 'Text($feature.total)' }, labelPlacement: 'always-horizontal', symbol: { type: 'text', color: [255, 255, 255], haloColor: [6, 10, 17], haloSize: 1.5, font: { size: 11, weight: 'bold' } } }],
+        };
+        say('<span class="is-ramp">1 <i></i> más referencias por celda</span>');
+      } else {
+        const { renderer } = await heatRenderer.createRenderer({ layer, view });
+        const cold = rgb(css('--c-accent')), hot = rgb(css('--c-accent-2'));
+        renderer.colorStops = [
+          { ratio: 0, color: [...cold, 0] }, { ratio: 0.12, color: [...cold, 0.35] }, { ratio: 0.45, color: [...cold, 0.75] },
+          { ratio: 0.8, color: [...hot, 0.85] }, { ratio: 1, color: [255, 244, 214, 0.95] },
+        ];
+        renderer.radius = Math.max(renderer.radius || 0, 34);
+        layer.renderer = renderer;
+        say('<span class="is-ramp">Menos <i></i> más referencias</span>');
+      }
+      if (mineTurn === turn) fade(layer, 1);
+    } catch (e) {
+      dropLayer();
+      say('');
+      toast(`No se pudo aplicar la simbología: ${e.message}`, 'err');
+    }
+  }
+
+  $('#styles').innerHTML = STYLES.map((s) => `<button type="button" class="chip" data-style="${s.key}" aria-pressed="${s.key === style}">${esc(s.label)}</button>`).join('');
+  $('#styles').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-style]');
+    if (!b) return;
+    style = b.dataset.style;
+    localStorage.setItem('refs.agent.style', style);
+    paint().catch(() => {});
+  });
+  $('#linksToggle').addEventListener('click', () => {
+    linked = !linked;
+    localStorage.setItem('refs.agent.links', linked ? '1' : '0');
+    $('#linksToggle').setAttribute('aria-pressed', String(linked));
+    connect();
+    track();
+  });
+
+  async function collect(message) {
+    const found = new Map();
+    const add = (r) => { const known = pool.get(norm(r.title)); found.set(norm(r.title), { ...known, ...r, cover: known?.cover, href: known?.href }); };
+
+    // 1) Lo que el agente ha dejado filtrado o resaltado en el mapa
+    for (const lv of map.view?.allLayerViews?.toArray?.() ?? []) {
+      const fx = lv.featureEffect;
+      const filter = lv.filter || (fx && fx !== mine.get(lv) ? fx.filter : null);
+      if (lv.layer?.type !== 'feature' || String(lv.layer.id).startsWith(RESULTS_ID) || !filter) continue;
+      try { (await query(lv.layer, filter.createQuery())).forEach(add); } catch { /* filtro no consultable */ }
+    }
+    // 2) Los proyectos que nombra en su respuesta, por título, título corto, código o identificador global
+    const text = norm(message?.content);
+    if (text) {
+      pool.forEach((r, key) => {
+        const names = [key, norm(r.short), norm(r.gid).replace(/[{}]/g, ''), norm(r.code)].filter((n) => n.length > 5);
+        if (names.some((n) => text.includes(n))) add(r);
+      });
+    }
+    // Si la pregunta pedía una forma de verlo (densidad, rejilla, clústeres…), Atlas la aplica
+    const asked = norm([...(assistant.messages || [])].reverse().find((m) => m.role === 'user')?.content);
+    const wanted = found.size && asked ? STYLES.find((s) => s.ask?.test(asked)) : null;
+    if (wanted) style = wanted.key;
+    render([...found.values()]);
+    await frame();
+  }
+
+  const focus = (k) => {
+    $$('.is-on', root).forEach((n) => n.classList.remove('is-on'));
+    $$(`[data-k="${k}"]`, root).forEach((n) => n.classList.add('is-on'));
+  };
+  // El velo se retira cuando las fichas, las balizas y el encuadre ya están en su sitio.
+  const settle = () => root.classList.remove('is-thinking');
+  assistant.addEventListener('arcgisResponse', (e) => { collect(e.detail).catch(() => {}).finally(settle); });
+  assistant.addEventListener('arcgisError', (e) => { settle(); toast(e.detail?.message || 'El agente no ha podido responder', 'err'); });
+  assistant.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-act="new"]')) return;
+    assistant.clearChatHistory?.();
+    render([]);
+  });
+  $('#hitsClear').addEventListener('click', () => render([]));
+  cards.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]');
+    if (!b) return;
+    const k = Number(b.dataset.go), r = shown[k];
+    focus(k);
+    if (root.dataset.mode === 'chat') setMode('map');
+    // «Situar» acerca hasta ver la provincia, no la calle: no se pierde el contexto
+    (go || map.view.goTo.bind(map.view))({ center: [r.lon, r.lat], scale: agent.situateScale || 1500000 }, { duration: 1200 }).catch(() => {});
+  });
+  clusters.addEventListener('click', (e) => {
+    const el = e.target.closest('.cl');
+    const s = el && knots.find((x) => String(x.k) === el.dataset.k);
+    if (!s) return;
+    if (s.count > 1) {
+      // Abrir un grupo: se encuadran sus referencias (sin pasar de la escala de «Situar»)
+      const view = map.view, pts = s.members.map((k) => shown[k].geom);
+      view.goTo(pts, { duration: 1100 }).then(() => { if (view.scale < (agent.situateScale || 1500000) / 3) return view.goTo({ scale: (agent.situateScale || 1500000) / 3 }, { duration: 500 }); }).catch(() => {});
+    } else {
+      focus(s.k);
+      $(`.hit[data-k="${s.k}"]`, cards)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  });
+  pins.addEventListener('click', (e) => {
+    const p = e.target.closest('.pin');
+    if (!p) return;
+    focus(p.dataset.k);
+    $(`.hit[data-k="${p.dataset.k}"]`, cards)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  });
+
+  // Mientras llega la respuesta: velo y relieve sobre el mapa, y el paso que el agente va dando.
+  let idle = 0;
+  setInterval(() => {
+    const on = Boolean(assistant.awaitingResponse);
+    send.disabled = on;
+    if (on) {
+      idle = 0;
+      if (!root.classList.contains('is-thinking')) { turn += 1; dropLayer(); } // el agente trabaja solo con las capas del mapa web
+      root.classList.add('is-thinking');
+      step.textContent = `${assistant.awaitingResponseStep || thinking}…`;
+    } else if (root.classList.contains('is-thinking')) {
+      // Lo normal es que lo retire settle(); esto es la red por si no llega el evento de respuesta
+      idle ||= Date.now();
+      if (Date.now() - idle > 3000) settle();
+    }
+  }, 200);
+
+  const saved = localStorage.getItem('refs.agent.mode');
+  setMode(MODES.includes(saved) ? saved : 'map');
+  await mapReady;
+
+  // --- Pregunta que llega desde el lanzador de otra página
+  // Se envía solo cuando el asistente, sus agentes y la vista del mapa están listos: antes de eso
+  // el componente acepta el texto pero no lo procesa.
+  const pending = sessionStorage.getItem('refs.agent.q');
+  sessionStorage.removeItem('refs.agent.q');
+  if (pending) {
+    const wait = loading(chat, 'Preparando tu pregunta');
+    try {
+      await assistant.componentOnReady?.();
+      await Promise.race([assistantReady, later(20000)]);
+      await Promise.race([map.viewOnReady?.() ?? Promise.resolve(), later(20000)]);
+      await Promise.all([...assistant.children].map((el) => el.componentOnReady?.()));
+      wait();
+      assistant.submitMessage(pending).catch((e) => toast(e.message, 'err'));
+    } catch (e) {
+      wait();
+      toast(e.message, 'err');
+    }
+  }
+}

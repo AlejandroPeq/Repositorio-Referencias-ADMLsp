@@ -1,0 +1,431 @@
+// Visor de medios de una referencia: imágenes y vídeos a toda la superficie de la ficha.
+//  · El medio siempre empieza rellenando el visor. «Encajar» lo muestra entero y, si el recorte es
+//    grande, el botón «Ampliar» (o «Encajar») se enfatiza para invitar a verlo completo.
+//  · Las pestañas separan imágenes y vídeos.
+//  · Imágenes: lupa con zoom hacia el cursor y desplazamiento.
+//  · Vídeos: arrancan solos y en silencio, como una portada viva. Una tira de fotogramas hace de
+//    línea de tiempo: se pulsa o se arrastra sobre ella para saltar. Al pulsar el vídeo, suena desde el principio.
+import { esc } from './app.js';
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const clock = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const LABEL = { all: 'Todo', image: 'Imágenes', video: 'Vídeos' };
+const FRAMES = 12;
+
+export class MediaViewer {
+  /**
+   * @param {HTMLElement} root
+   * @param {{onWide?: () => void}} opts  onWide: se pide ampliar o reducir el visor.
+   */
+  constructor(root, { onWide } = {}) {
+    this.root = root;
+    this.onWide = onWide;
+    root.classList.add('mv');
+    root.tabIndex = 0;
+    root.innerHTML = `
+      <div class="mv__stage"></div>
+      <button type="button" class="mv__arrow mv__arrow--prev" data-step="-1" aria-label="Medio anterior"><i></i></button>
+      <button type="button" class="mv__arrow mv__arrow--next" data-step="1" aria-label="Medio siguiente"><i></i></button>
+      <button type="button" class="mv__sound mono" data-act="sound">Pulsa para verlo con sonido</button>
+      <p class="mv__hint mono" aria-hidden="true"></p>
+      <div class="mv__top">
+        <div class="mv__tabs" role="group" aria-label="Tipo de medio"></div>
+        <span class="mv__count mono" aria-live="polite"></span>
+        <button type="button" class="mv__tool mono" data-act="fit" title="Ver el medio entero o rellenar el visor (A)">Encajar</button>
+        <button type="button" class="mv__tool mono" data-act="zoom" title="Lupa (Z)">Lupa</button>
+        <button type="button" class="mv__tool mono" data-act="wide" title="Ampliar el visor (F)">Ampliar</button>
+      </div>
+      <div class="mv__bottom">
+        <div class="mv__bar">
+          <span class="mv__kind mono"></span>
+          <span class="mv__name"></span>
+          <div class="mv__vc" hidden>
+            <button type="button" class="mv__pp" data-act="play" aria-label="Reproducir o pausar"><i></i></button>
+            <span class="mv__time mono">0:00 / 0:00</span>
+            <button type="button" class="mv__tool mono" data-act="mute">Sonido</button>
+          </div>
+        </div>
+        <div class="mv__film" hidden role="slider" tabindex="0" aria-label="Línea de tiempo del vídeo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="mv__frames"></div>
+          <span class="mv__head" aria-hidden="true"></span>
+          <span class="mv__peek mono" aria-hidden="true"></span>
+        </div>
+        <div class="mv__rail" role="group" aria-label="Medios del proyecto"></div>
+      </div>`;
+    const q = (s) => root.querySelector(s);
+    Object.assign(this, {
+      stage: q('.mv__stage'), tabs: q('.mv__tabs'), count: q('.mv__count'), hint: q('.mv__hint'), kind: q('.mv__kind'),
+      name: q('.mv__name'), vc: q('.mv__vc'), time: q('.mv__time'), rail: q('.mv__rail'), film: q('.mv__film'),
+      frames: q('.mv__frames'), peek: q('.mv__peek'), fitBtn: q('[data-act="fit"]'), zoomBtn: q('[data-act="zoom"]'),
+      muteBtn: q('[data-act="mute"]'),
+    });
+    this.items = [];
+    this.view = [];
+    this.slides = [];
+    this.filter = 'all';
+    this.idx = 0;
+    this.fit = false;
+    this.isWide = false;
+    this.zoom = { on: false, s: 1, x: 0, y: 0 };
+    this.engaged = new Set(); // vídeos que ya se han visto con sonido
+    this.strips = new Map(); // url → fotogramas ya generados
+    this.drag = null;
+    this.wheelAt = 0;
+    this.job = 0;
+
+    root.addEventListener('click', (e) => this.#click(e));
+    const st = this.stage;
+    st.addEventListener('pointerdown', (e) => this.#down(e));
+    st.addEventListener('pointermove', (e) => this.#move(e));
+    st.addEventListener('pointerup', (e) => this.#up(e));
+    st.addEventListener('pointercancel', () => { this.drag = null; });
+    st.addEventListener('wheel', (e) => this.#wheel(e), { passive: false });
+    st.addEventListener('dragstart', (e) => e.preventDefault());
+
+    // Tira de fotogramas: pulsar o arrastrar salta en el vídeo
+    const seekTo = (e) => {
+      const v = this.video();
+      const r = this.film.getBoundingClientRect();
+      const k = clamp((e.clientX - r.left) / r.width, 0, 1);
+      this.peek.style.left = `${k * 100}%`;
+      this.peek.textContent = clock(k * (v?.duration || 0));
+      if (v && Number.isFinite(v.duration) && e.buttons & 1) v.currentTime = k * v.duration;
+    };
+    this.film.addEventListener('pointerdown', (e) => { this.film.setPointerCapture(e.pointerId); seekTo(e); });
+    this.film.addEventListener('pointermove', seekTo);
+    this.film.addEventListener('keydown', (e) => {
+      const v = this.video(), d = { ArrowRight: 5, ArrowLeft: -5 }[e.key];
+      if (!v || !d) return;
+      v.currentTime = clamp(v.currentTime + d, 0, v.duration || 0);
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    new ResizeObserver(() => this.#assess()).observe(st);
+  }
+
+  /** El visor ocupa toda la ficha (lo decide la página). Cambia qué botón se enfatiza. */
+  set wide(on) { this.isWide = on; this.#assess(); }
+
+  /** Carga los medios de una referencia. items: [{kind: 'image'|'video', url, name}]. */
+  set(items, { fallback = '' } = {}) {
+    this.pause();
+    this.items = items.length ? items : [{ kind: 'image', url: fallback, name: 'Sin imágenes ni vídeos adjuntos', placeholder: true }];
+    this.filter = 'all';
+    this.engaged.clear();
+    this.#fit(false);
+    this.#build();
+  }
+
+  get current() { return this.view[this.idx]; }
+  video(k = this.idx) { return this.slides[k]?.querySelector('video') || null; }
+  pause() { this.slides.forEach((s) => s.querySelector('video')?.pause()); }
+
+  /** Va al medio k. */
+  go(k) {
+    k = (k + this.view.length) % this.view.length;
+    if (k === this.idx) return;
+    this.video()?.pause();
+    this.#zoom(false);
+    this.#fit(false);
+    this.idx = k;
+    this.#sync();
+  }
+
+  /** Teclas del visor. Devuelve true si la tecla se ha usado. */
+  key(e) {
+    const many = this.view.length > 1, k = e.key.toLowerCase();
+    if (e.target.matches?.('input, .mv__film')) return false;
+    if (e.key === 'ArrowRight' && many) this.go(this.idx + 1);
+    else if (e.key === 'ArrowLeft' && many) this.go(this.idx - 1);
+    else if (e.key === ' ' && this.current?.kind === 'video') this.#play();
+    else if (k === 'z' && this.#zoomable()) this.#zoom(!this.zoom.on);
+    else if (k === 'a' && !this.current?.placeholder) this.#fit(!this.fit);
+    else if (k === 'f') this.onWide?.();
+    else return false;
+    e.preventDefault();
+    return true;
+  }
+
+  /** Escape: sale de la lupa si está activa. Devuelve true si la ha consumido. */
+  escape() {
+    if (!this.zoom.on) return false;
+    this.#zoom(false);
+    return true;
+  }
+
+  // --- Construcción ---------------------------------------------------------
+  #build() {
+    const count = (k) => this.items.filter((m) => !m.placeholder && (k === 'all' || m.kind === k)).length;
+    const kinds = ['image', 'video'].filter((k) => count(k));
+    this.tabs.hidden = kinds.length < 2;
+    this.tabs.innerHTML = ['all', ...kinds].map((k) =>
+      `<button type="button" data-f="${k}" aria-pressed="${k === this.filter}">${LABEL[k]}<b>${count(k)}</b></button>`).join('');
+
+    this.view = this.items.filter((m) => this.filter === 'all' || m.kind === this.filter);
+    this.zoom.on = false;
+    this.root.classList.remove('is-zoom');
+    this.root.classList.toggle('is-single', this.view.length < 2);
+    this.stage.innerHTML = this.view.map((m, k) => (m.kind === 'video'
+      ? `<figure class="mv__slide" data-k="${k}" data-kind="video">
+           <video src="${esc(m.url)}#t=0.1" preload="metadata" playsinline muted loop></video>
+           <span class="mv__err mono">Este navegador no puede reproducir el formato del vídeo</span>
+         </figure>`
+      : `<figure class="mv__slide" data-k="${k}" data-kind="image" style="--src:url('${esc(m.url)}')">
+           <img src="${esc(m.url)}" alt="${esc(m.name || '')}" draggable="false"${k > 1 ? ' loading="lazy"' : ''}>
+         </figure>`)).join('');
+    this.slides = [...this.stage.children];
+    this.slides.forEach((s) => s.querySelector('img')?.addEventListener('load', () => this.#assess()));
+
+    this.slides.forEach((slide, k) => {
+      const v = slide.querySelector('video');
+      if (!v) return;
+      ['loadedmetadata', 'timeupdate', 'play', 'pause', 'volumechange'].forEach((ev) => v.addEventListener(ev, () => { if (k === this.idx) this.#controls(); }));
+      v.addEventListener('loadedmetadata', () => this.#assess());
+      v.addEventListener('error', () => slide.classList.add('is-error'));
+    });
+
+    this.rail.hidden = this.view.length < 2;
+    this.rail.innerHTML = this.view.map((m, k) => `
+      <button type="button" data-k="${k}" data-kind="${m.kind}" aria-label="${esc(`${m.kind === 'video' ? 'Vídeo' : 'Imagen'} ${k + 1}`)}">
+        ${m.kind === 'video' ? `<video src="${esc(m.url)}#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video><i></i>` : `<img src="${esc(m.url)}" alt="" loading="lazy" draggable="false">`}
+      </button>`).join('');
+
+    this.idx = 0;
+    this.#sync();
+  }
+
+  #sync() {
+    const m = this.current, n = this.view.length, video = m.kind === 'video';
+    const two = (v) => String(v).padStart(2, '0');
+    this.count.textContent = m.placeholder ? '' : `${two(this.idx + 1)} / ${two(n)}`;
+    this.kind.textContent = m.placeholder ? '' : video ? 'Vídeo' : 'Imagen';
+    this.name.textContent = m.name || '';
+    this.root.dataset.kind = m.kind;
+    this.root.classList.toggle('is-empty', Boolean(m.placeholder));
+    this.zoomBtn.hidden = !this.#zoomable();
+    this.fitBtn.hidden = Boolean(m.placeholder);
+    this.slides.forEach((s, k) => s.classList.toggle('is-active', k === this.idx));
+    [...this.rail.children].forEach((b, k) => b.setAttribute('aria-current', String(k === this.idx)));
+    const th = this.rail.children[this.idx];
+    if (th) this.rail.scrollTo({ left: th.offsetLeft - (this.rail.clientWidth - th.offsetWidth) / 2, behavior: calm.matches ? 'auto' : 'smooth' });
+
+    this.film.hidden = !video;
+    if (video) {
+      const v = this.video();
+      // Portada viva: el vídeo arranca solo y en silencio hasta que se pide el sonido
+      if (!this.engaged.has(this.idx)) { v.muted = true; v.loop = true; }
+      if (!calm.matches) v.play().catch(() => {});
+      this.#strip(m.url);
+    }
+    this.#hint(m.placeholder || video ? '' : 'Pulsa para abrir la lupa');
+    this.#controls();
+    this.#assess();
+  }
+
+  #controls() {
+    const v = this.video();
+    this.vc.hidden = !v;
+    this.root.classList.toggle('is-ambient', Boolean(v) && !this.engaged.has(this.idx));
+    this.root.classList.toggle('is-playing', Boolean(v) && !v.paused);
+    if (!v) return;
+    const d = v.duration, p = Number.isFinite(d) && d > 0 ? v.currentTime / d : 0;
+    this.film.style.setProperty('--p', `${p * 100}%`);
+    this.film.setAttribute('aria-valuenow', Math.round(p * 100));
+    this.film.setAttribute('aria-valuetext', `${clock(v.currentTime)} de ${clock(d)}`);
+    this.time.textContent = `${clock(v.currentTime)} / ${clock(d)}`;
+    this.muteBtn.textContent = v.muted ? 'Sin sonido' : 'Sonido';
+    this.muteBtn.setAttribute('aria-pressed', String(!v.muted));
+  }
+
+  #hint(text) {
+    this.hint.textContent = text;
+    this.hint.classList.remove('is-on');
+    if (!text) return;
+    void this.hint.offsetWidth;
+    this.hint.classList.add('is-on');
+  }
+
+  // Tira de fotogramas de un vídeo. Se dibuja una vez con un segundo reproductor oculto y se reutiliza.
+  async #strip(url) {
+    const job = ++this.job;
+    let cells = this.strips.get(url);
+    if (cells) { this.frames.replaceChildren(...cells); return; }
+    cells = Array.from({ length: FRAMES }, () => document.createElement('canvas'));
+    this.strips.set(url, cells);
+    this.frames.replaceChildren(...cells);
+
+    const src = document.createElement('video');
+    Object.assign(src, { muted: true, preload: 'auto', playsInline: true, src: url });
+    const once = (ev) => new Promise((ok, ko) => {
+      src.addEventListener(ev, ok, { once: true });
+      src.addEventListener('error', ko, { once: true });
+    });
+    try {
+      if (src.readyState < 1) await once('loadedmetadata');
+      const dpr = Math.min(devicePixelRatio || 1, 2);
+      for (let i = 0; i < FRAMES; i++) {
+        if (job !== this.job && !cells[0].isConnected) break; // se cambió de medio: se deja para la próxima visita
+        src.currentTime = ((i + 0.5) / FRAMES) * src.duration;
+        await once('seeked');
+        const c = cells[i];
+        const w = Math.max(40, Math.round((c.clientWidth || 80) * dpr)), h = Math.max(30, Math.round((c.clientHeight || 46) * dpr));
+        c.width = w; c.height = h;
+        const k = Math.max(w / src.videoWidth, h / src.videoHeight);
+        const dw = src.videoWidth * k, dh = src.videoHeight * k;
+        c.getContext('2d').drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        c.classList.add('is-in');
+      }
+      if (!cells[FRAMES - 1].classList.contains('is-in')) this.strips.delete(url);
+    } catch {
+      this.strips.delete(url);
+    } finally {
+      src.removeAttribute('src');
+      src.load();
+    }
+  }
+
+  // --- Encuadre -------------------------------------------------------------
+  // Si al rellenar se pierde buena parte del medio, se enfatiza el botón que lo deja ver entero:
+  // «Ampliar» mientras el visor comparte la ficha con los datos; «Encajar» cuando ya está ampliado.
+  #assess() {
+    const el = this.slides[this.idx]?.querySelector('img, video');
+    const w = el?.naturalWidth || el?.videoWidth, h = el?.naturalHeight || el?.videoHeight;
+    const r = this.stage.getBoundingClientRect();
+    let shown = 1;
+    if (w && h && r.width && r.height) {
+      const a = w / h, b = r.width / r.height;
+      shown = Math.min(a / b, b / a);
+    }
+    const cropped = shown < 0.78 && !this.fit && !this.zoom.on && !this.current?.placeholder;
+    this.root.querySelector('[data-act="wide"]').classList.toggle('is-nudge', cropped && !this.isWide);
+    this.fitBtn.classList.toggle('is-nudge', cropped && this.isWide);
+  }
+
+  #fit(on) {
+    this.fit = on;
+    this.root.classList.toggle('is-fit', on);
+    this.fitBtn.textContent = on ? 'Rellenar' : 'Encajar';
+    this.fitBtn.setAttribute('aria-pressed', String(on));
+    this.#assess();
+  }
+
+  // --- Interacción ----------------------------------------------------------
+  #click(e) {
+    const f = e.target.closest('[data-f]');
+    if (f && f.dataset.f !== this.filter) { this.pause(); this.filter = f.dataset.f; this.engaged.clear(); this.#build(); return; }
+    const th = e.target.closest('.mv__rail [data-k]');
+    if (th) { this.go(Number(th.dataset.k)); return; }
+    const step = e.target.closest('[data-step]');
+    if (step) { this.go(this.idx + Number(step.dataset.step)); return; }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'zoom') this.#zoom(!this.zoom.on);
+    if (act === 'fit') this.#fit(!this.fit);
+    if (act === 'wide') this.onWide?.();
+    if (act === 'play') this.#play();
+    if (act === 'sound') this.#engage();
+    if (act === 'mute') { const v = this.video(); if (v) { v.muted = !v.muted; this.engaged.add(this.idx); this.#controls(); } }
+  }
+
+  #down(e) {
+    if (e.button !== 0) return;
+    this.drag = { x: e.clientX, y: e.clientY, zx: this.zoom.x, zy: this.zoom.y, moved: false };
+    this.stage.setPointerCapture(e.pointerId);
+  }
+
+  #move(e) {
+    const g = this.drag;
+    if (!g) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (Math.abs(dx) + Math.abs(dy) > 6) g.moved = true;
+    if (g.moved && this.zoom.on) {
+      this.zoom.x = g.zx + dx;
+      this.zoom.y = g.zy + dy;
+      this.#applyZoom();
+    }
+  }
+
+  #up(e) {
+    const g = this.drag;
+    if (!g) return;
+    this.drag = null;
+    const dx = e.clientX - g.x;
+    if (!g.moved) { this.#tap(e); return; }
+    if (!this.zoom.on && Math.abs(dx) > 50 && this.view.length > 1) this.go(this.idx - Math.sign(dx));
+  }
+
+  #tap(e) {
+    const m = this.current;
+    if (m.placeholder) return;
+    if (m.kind === 'video') { this.engaged.has(this.idx) ? this.#play() : this.#engage(); return; }
+    if (!this.zoom.on) { this.#zoom(true); return; }
+    this.#zoomAt(e.clientX, e.clientY, this.zoom.s > 1.05 ? 1 : 2.6);
+  }
+
+  #wheel(e) {
+    e.preventDefault();
+    if (this.zoom.on) { this.#zoomAt(e.clientX, e.clientY, this.zoom.s * Math.exp(-e.deltaY * 0.0016)); return; }
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const now = performance.now();
+    if (this.view.length < 2 || Math.abs(d) < 8 || now - this.wheelAt < 320) return;
+    this.wheelAt = now;
+    this.go(this.idx + Math.sign(d));
+  }
+
+  // --- Vídeo ----------------------------------------------------------------
+  // Pasa de portada silenciosa a reproducción con sonido desde el principio.
+  #engage() {
+    const v = this.video();
+    if (!v) return;
+    this.engaged.add(this.idx);
+    v.loop = false;
+    v.muted = false;
+    v.currentTime = 0;
+    v.play().catch(() => this.slides[this.idx].classList.add('is-error'));
+    this.#controls();
+  }
+
+  #play() {
+    const v = this.video();
+    if (!v) return;
+    if (v.paused) v.play().catch(() => this.slides[this.idx].classList.add('is-error'));
+    else v.pause();
+  }
+
+  // --- Lupa -----------------------------------------------------------------
+  #zoomable() { const m = this.current; return Boolean(m) && m.kind === 'image' && !m.placeholder; }
+
+  #zoom(on) {
+    if (on === this.zoom.on || (on && !this.#zoomable())) return;
+    Object.assign(this.zoom, { on, s: 1, x: 0, y: 0 });
+    this.root.classList.toggle('is-zoom', on);
+    this.zoomBtn.setAttribute('aria-pressed', String(on));
+    this.zoomBtn.textContent = on ? 'Cerrar lupa' : 'Lupa';
+    this.#applyZoom();
+    this.#hint(on ? 'Rueda para acercar · arrastra para mover · Esc para salir' : '');
+    this.#assess();
+  }
+
+  #zoomAt(cx, cy, s) {
+    const z = this.zoom, r = this.stage.getBoundingClientRect();
+    s = clamp(s, 1, 8);
+    const px = cx - (r.left + r.width / 2), py = cy - (r.top + r.height / 2);
+    z.x = px - (px - z.x) * (s / z.s);
+    z.y = py - (py - z.y) * (s / z.s);
+    z.s = s;
+    this.#applyZoom();
+    this.#hint(`× ${s.toFixed(1).replace('.', ',')}`);
+  }
+
+  #applyZoom() {
+    const z = this.zoom, img = this.slides[this.idx]?.querySelector('img');
+    if (!img) return;
+    const r = this.stage.getBoundingClientRect();
+    const mx = ((z.s - 1) * r.width) / 2, my = ((z.s - 1) * r.height) / 2;
+    z.x = clamp(z.x, -mx, mx);
+    z.y = clamp(z.y, -my, my);
+    img.style.transform = z.on ? `translate(${z.x.toFixed(1)}px, ${z.y.toFixed(1)}px) scale(${z.s.toFixed(3)})` : '';
+    this.stage.classList.toggle('is-pan', z.on && z.s > 1.01);
+  }
+}

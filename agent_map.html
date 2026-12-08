@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas — Agente de referencias</title>
+  <meta name="description" content="Agente que localiza, sobre el mapa o en conversación, las referencias que mejor encajan con lo que se pide.">
+  <link rel="icon" href="resources/images/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-agent" data-page="agente">
+
+  <header class="nav">
+    <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
+    <nav class="nav__links" aria-label="Principal">
+      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
+      <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
+      <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
+    </nav>
+    <button class="nav__auth" data-auth type="button"><i></i>Acceder</button>
+  </header>
+
+  <main>
+    <section class="gate" id="gate" hidden>
+      <p class="eyebrow">Con sesión · Agente</p>
+      <h1 class="display">Pregunta a <span class="hl" data-agent>Atlas</span></h1>
+      <p class="lede">El agente usa la inteligencia artificial de ArcGIS para encontrar las referencias que mejor encajan con lo que necesitas. Para usarlo hay que iniciar sesión con una cuenta de la organización.</p>
+      <p class="banner gate__note" hidden><b>OAuth sin configurar</b><span>Copia el identificador de la aplicación en <code>config.json → arcgis.oauthAppId</code>. El agente no funciona en modo demo.</span></p>
+      <div class="gate__actions"></div>
+    </section>
+
+    <div class="atlas calcite-mode-dark" id="app" data-mode="map" hidden>
+      <section class="atlas__stage">
+        <div class="atlas__view" id="mapHost"></div>
+        <canvas class="atlas__relief" id="reliefStage" aria-hidden="true"></canvas>
+        <div class="atlas__scan" aria-hidden="true"></div>
+        <svg class="wires" id="links" aria-hidden="true"></svg>
+        <div class="pins" id="pins"></div>
+        <div class="clusters" id="clusters"></div>
+
+        <header class="atlas__head">
+          <div>
+            <p class="eyebrow">Agente · IA de ArcGIS</p>
+            <h1 data-agent>Atlas</h1>
+          </div>
+          <div class="viewtoggle" role="group" aria-label="Modo">
+            <button type="button" data-mode="solo" aria-pressed="false">Solo mapa</button>
+            <button type="button" data-mode="map" aria-pressed="true">Mapa y conversación</button>
+            <button type="button" data-mode="chat" aria-pressed="false">Solo conversación</button>
+          </div>
+        </header>
+
+        <section class="atlas__hits" id="hits" aria-live="polite" hidden>
+          <header>
+            <p class="eyebrow">Referencias que encajan · <span id="hitsN">0</span></p>
+            <div class="atlas__styles" role="group" aria-label="Cómo se ven en el mapa"><span id="styles" class="panel__dims"></span><i></i><button type="button" class="chip" id="linksToggle" aria-pressed="true">Conexiones</button></div>
+            <p class="atlas__legend" id="legend"></p>
+            <button type="button" class="mv__tool mono" id="hitsClear">Limpiar</button>
+          </header>
+          <div class="atlas__rail">
+            <button type="button" class="mv__arrow mv__arrow--prev" id="hitsPrev" aria-label="Referencias anteriores" hidden><i></i></button>
+            <div class="atlas__cards" id="cards"></div>
+            <button type="button" class="mv__arrow mv__arrow--next" id="hitsNext" aria-label="Más referencias" hidden><i></i></button>
+          </div>
+        </section>
+
+        <p class="atlas__empty" id="atlasEmpty">Pregunta por un sector, una tecnología, un cliente o un lugar.<br>Las referencias que encajen aparecerán aquí.</p>
+      </section>
+
+      <aside class="atlas__chat" id="chatHost" aria-label="Conversación con el agente">
+        <canvas class="atlas__relief" id="reliefChat" aria-hidden="true"></canvas>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Componentes web de ArcGIS (SDK 5.x), tal como los documenta Esri. Van en plantillas porque
+       solo se montan con sesión iniciada; js/agent.js les pone el mapa web de config.json → agent.webmapId
+       (nunca se escribe el identificador aquí) y los textos de config.json → agent. -->
+  <template id="tplMap">
+    <arcgis-map id="atlas-map">
+      <arcgis-zoom slot="top-left"></arcgis-zoom>
+      <arcgis-home slot="top-left"></arcgis-home>
+    </arcgis-map>
+  </template>
+  <!-- El asistente admite piezas propias en sus ranuras (slots): aquí, el indicador de espera,
+       el botón de enviar y el de conversación nueva, con el estilo del sitio. -->
+  <template id="tplAssistant">
+    <arcgis-assistant reference-element="#atlas-map" copy-enabled>
+      <arcgis-assistant-navigation-agent></arcgis-assistant-navigation-agent>
+      <arcgis-assistant-data-exploration-agent></arcgis-assistant-data-exploration-agent>
+      <arcgis-assistant-help-agent></arcgis-assistant-help-agent>
+      <button type="button" slot="header-actions-end" class="atlas-new" data-act="new">Nueva</button>
+      <div slot="message-loading" class="atlas-wait" role="status"><span data-mark></span><p class="mono" data-step></p></div>
+      <button type="button" slot="entry-actions-end" class="atlas-send" data-act="send">Preguntar <span>→</span></button>
+    </arcgis-assistant>
+  </template>
+
+  <script type="module" src="js/agent.js"></script>
+</body>
+</html>

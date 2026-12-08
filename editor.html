@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Editor — Referencias</title>
+  <link rel="icon" href="resources/images/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-editor" data-page="editor">
+
+  <header class="nav">
+    <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
+    <nav class="nav__links" aria-label="Principal">
+      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
+      <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
+      <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
+    </nav>
+    <button class="nav__auth" data-auth type="button"><i></i>Acceder</button>
+  </header>
+
+  <main>
+    <section class="gate" id="gate" hidden>
+      <p class="eyebrow">Zona privada · Editor</p>
+      <h1 class="display">Editar <span class="hl">referencias</span></h1>
+      <p class="lede">Añadir proyectos o corregir los existentes requiere iniciar sesión con una cuenta de ArcGIS del equipo que mantiene las referencias.</p>
+      <p class="banner gate__note" hidden><b>OAuth sin configurar</b><span>Copia el identificador de la aplicación en <code>config.json → arcgis.oauthAppId</code>. En modo demo los cambios solo viven en esta pestaña.</span></p>
+      <div class="gate__actions"></div>
+    </section>
+
+    <div class="editor" id="app" hidden>
+      <aside class="editor__list">
+        <header>
+          <h1>Editor</h1>
+          <button class="btn btn--small btn--accent" id="new" type="button">+ Nueva</button>
+        </header>
+        <input class="input" id="eq" type="search" placeholder="Filtrar por nombre o cliente…" aria-label="Filtrar referencias">
+        <div class="elist" id="elist"></div>
+      </aside>
+
+      <section class="editor__form">
+        <p class="banner" id="demo" hidden><b>Modo demo</b><span>Los cambios se guardan solo en esta pestaña y las imágenes no se conservan.</span></p>
+        <p class="banner" id="readonly" hidden><b>Sin permiso</b><span>La capa no admite esta operación con tu usuario. Revisa la configuración de edición del servicio.</span></p>
+        <p class="eyebrow" id="kicker">Nueva referencia</p>
+        <h2 id="heading">Nueva <span class="hl">referencia</span></h2>
+        <!-- Autocompletado con plantillas (config.json → editor.templates). Lo rellena js/editor.js -->
+        <section class="auto" id="auto" hidden></section>
+        <form class="form" id="form" novalidate></form>
+      </section>
+    </div>
+  </main>
+
+  <!-- Mapa de ArcGIS (componente web del SDK) para situar la referencia. El mapa base sale de
+       config.json → editor.basemap. -->
+  <template id="tplLocMap">
+    <arcgis-map id="loc-map">
+      <arcgis-zoom slot="top-left"></arcgis-zoom>
+      <arcgis-search slot="top-right"></arcgis-search>
+    </arcgis-map>
+  </template>
+
+  <script type="module" src="js/editor.js"></script>
+</body>
+</html>

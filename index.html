@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Referencias — Servicios profesionales</title>
+  <meta name="description" content="Archivo de referencias del equipo de servicios profesionales: qué hicimos, dónde y con quién.">
+  <link rel="icon" href="resources/images/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-home" data-page="inicio">
+  <canvas id="scene" class="scene" aria-hidden="true"></canvas>
+  <div class="terms" id="terms" aria-hidden="true"></div>
+  <div class="beacons" id="beacons"></div>
+
+  <header class="nav">
+    <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
+    <nav class="nav__links" aria-label="Principal">
+      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
+      <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
+      <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
+    </nav>
+    <button class="nav__auth" data-auth type="button"><i></i>Acceder</button>
+  </header>
+
+  <main class="stage">
+    <section class="stage__hero">
+      <p class="eyebrow"><span data-team>Equipo</span> · Servicios profesionales</p>
+      <h1 class="home-title">
+        <span class="line"><span>Donde las ideas</span></span>
+        <span class="line"><span>ya son <span class="hl">proyectos</span>.</span></span>
+      </h1>
+      <p class="home-lede">Descubre todas las referencias del equipo: proyectos reales, las soluciones que construimos y la tecnología que las hizo posibles.</p>
+      <div class="home-actions">
+        <a class="btn btn--accent" href="referencias.html">Explorar referencias <span>→</span></a>
+        <button class="btn" type="button" id="latest-open" aria-controls="latest" aria-expanded="false">Últimas referencias <span>+</span></button>
+      </div>
+    </section>
+
+    <footer class="stage__foot">
+      <div class="stats">
+        <div class="stat"><span class="stat__n" data-stat="projects">—</span><span class="mono">Proyectos</span></div>
+        <div class="stat"><span class="stat__n" data-stat="clients">—</span><span class="mono">Clientes</span></div>
+        <div class="stat"><span class="stat__n" data-stat="sectors">—</span><span class="mono">Sectores</span></div>
+        <div class="stat"><span class="stat__n" data-stat="regions">—</span><span class="mono">Regiones</span></div>
+        <div class="stat"><span class="stat__n" data-stat="cities">—</span><span class="mono">Ciudades</span></div>
+        <p class="stats__note mono" id="statsNote" hidden><b>▲</b> nuevos en el último cuatrimestre</p>
+      </div>
+      <div class="layers" role="group" aria-label="Capas de la escena">
+        <button type="button" data-layer="buildings" aria-pressed="true">Ciudad</button>
+        <button type="button" data-layer="wind" aria-pressed="true">Viento</button>
+        <button type="button" data-layer="relief" aria-pressed="true">Relieve</button>
+      </div>
+    </footer>
+  </main>
+
+  <aside class="drawer" id="latest" aria-labelledby="latest-title" inert>
+    <header class="drawer__head">
+      <div>
+        <p class="eyebrow">Recién entregado</p>
+        <h2 id="latest-title">Últimas referencias</h2>
+      </div>
+      <button class="drawer__close" type="button" id="latest-close" aria-label="Cerrar"><span></span></button>
+    </header>
+    <div class="drawer__grid" id="recent"></div>
+    <footer class="drawer__foot">
+      <a class="btn btn--ghost" href="referencias.html">Ver todas las referencias <span>→</span></a>
+    </footer>
+  </aside>
+
+  <script type="module" src="js/home.js"></script>
+</body>
+</html>

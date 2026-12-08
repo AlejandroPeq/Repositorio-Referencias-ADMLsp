@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Referencias — Índice de proyectos</title>
+  <meta name="description" content="Índice completo de proyectos entregados por el equipo de servicios profesionales.">
+  <link rel="icon" href="resources/images/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-refs" data-page="referencias">
+  <canvas id="field" class="field field--dim" aria-hidden="true"></canvas>
+
+  <header class="nav">
+    <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
+    <nav class="nav__links" aria-label="Principal">
+      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
+      <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
+      <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
+    </nav>
+    <button class="nav__auth" data-auth type="button"><i></i>Acceder</button>
+  </header>
+
+  <main class="refs">
+    <header class="refs__head">
+      <p class="eyebrow">Índice · <span id="shown">0</span> de <span id="total">0</span></p>
+      <h1 class="display">Referen<span class="hl">cias</span><sup id="count">000</sup></h1>
+    </header>
+
+    <div class="filters glass">
+      <input class="input" id="q" type="search" placeholder="Buscar proyecto, cliente, tecnología…" aria-label="Buscar">
+      <div class="chips" id="sectors" role="group" aria-label="Sector"></div>
+      <select class="select" id="year" aria-label="Año"><option value="">Todos los años</option></select>
+      <select class="select" id="sort" aria-label="Orden">
+        <option value="recent">Más recientes</option>
+        <option value="old">Más antiguas</option>
+        <option value="az">Nombre A–Z</option>
+        <option value="client">Cliente A–Z</option>
+      </select>
+      <div class="viewtoggle" role="group" aria-label="Vista">
+        <button type="button" data-view="strips" aria-pressed="true">Franjas</button>
+        <button type="button" data-view="list" aria-pressed="false">Lista</button>
+      </div>
+    </div>
+
+    <p class="banner" id="demo" hidden><b>Datos de ejemplo</b><span>Proyectos ficticios. Indica la capa real en <code>config.json → arcgis.featureLayerUrl</code>.</span></p>
+
+    <div class="deck" id="deck" aria-live="polite"></div>
+    <p class="empty" id="empty" hidden>Nada coincide con ese filtro.</p>
+  </main>
+
+  <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle">
+    <div class="sheet__bar">
+      <span id="sheetPos">001 / 000</span>
+      <button type="button" data-nav="-1">← Anterior</button>
+      <button type="button" data-nav="1">Siguiente →</button>
+      <button type="button" data-close>Cerrar ✕</button>
+    </div>
+    <div class="sheet__body">
+      <div class="sheet__gallery">
+        <div id="viewer"></div>
+      </div>
+      <article class="sheet__info" id="info"></article>
+    </div>
+  </dialog>
+
+  <footer class="footer">
+    <span>© <span data-year></span> <span data-team>Equipo</span> · <span data-org></span></span>
+    <a href="index.html">Inicio ↗</a>
+  </footer>
+
+  <script type="module" src="js/references.js"></script>
+</body>
+</html>

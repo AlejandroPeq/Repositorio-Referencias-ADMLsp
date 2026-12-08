@@ -1,0 +1,265 @@
+# Referencias
+
+Sitio web del equipo de servicios profesionales para enseñar sus referencias: qué proyectos se
+han hecho, dónde y con quién. Los datos y las imágenes salen de una capa de entidades alojada
+en ArcGIS Online; el sitio es estático, sin build ni dependencias que instalar.
+
+## Páginas
+
+| Página | Acceso | Qué hace |
+|---|---|---|
+| `index.html` | Público | Portada a página completa, sin scroll: una ciudad 3D de edificios de cristal sobre un relieve de curvas de nivel, con corrientes de viento y partículas que reaccionan al puntero. Los últimos proyectos aparecen como balizas sobre la ciudad. |
+| `referencias.html` | Público | Galería en franjas: cada fila es un abanico de láminas que se abren al pasar por ellas. Con búsqueda, filtros, vista de lista y ficha de detalle con las imágenes adjuntas. |
+| `insights.html` | Propietario | Insights en pestañas (Resumen, Proyectos, Tecnología, IA, Negocio, Dato): indicadores con su variación reciente, cintas de proyectos por periodo, tecnologías, servicios, los dos mundos de la IA y sus líneas, importes, clientes y calidad del dato. |
+| `editor.html` | Propietario o grupo de edición | Alta y modificación de referencias por pasos: los campos de la capa repartidos en secciones, autocompletado con plantillas, ubicación sobre un mapa de ArcGIS, imágenes y vídeos, y el enlace de valoración para el cliente. |
+
+## Estructura
+
+```
+├── index.html · referencias.html · insights.html · editor.html
+├── config.json            Todo lo configurable
+├── MODELO_DATOS.md        Modelo de datos propuesto para el servicio
+├── scripts/
+│   ├── crear_servicio.py  Crea la capa en ArcGIS Online (API de ArcGIS para Python)
+│   └── esquema-capa.json  Campos, alias, dominios y descripciones de la capa
+├── css/style.css          Hoja de estilos única, gobernada por variables globales
+├── js/
+│   ├── config.js          Lectura de config.json
+│   ├── auth.js            OAuth con el SDK de ArcGIS Maps para JavaScript
+│   ├── data.js            Consulta, adjuntos y edición de la capa (REST)
+│   ├── demo-data.js       Proyectos ficticios para el modo demo
+│   ├── app.js             Arranque común, navegación, puerta de páginas privadas
+│   ├── city.js            Escena 3D de la portada (three.js)
+│   ├── particles.js       Partículas 2D: fondo de referencias y globo de insights
+│   ├── topo.js            Curvas de nivel generadas (fondos y portadas sin imagen)
+│   ├── charts.js          Gráficos sin dependencias
+│   └── home.js · references.js · insights.js · editor.js
+└── resources/
+    ├── images/ · videos/ · fonts/
+```
+
+## Arrancar en local
+
+El sitio lee `config.json` y usa módulos ES, así que hay que servirlo por HTTP (no funciona
+abriendo el fichero con doble clic). Desde la carpeta del proyecto, cualquiera de estos:
+
+```powershell
+npx serve -l 5173
+```
+
+```powershell
+python -m http.server 5173
+```
+
+Y abre `http://localhost:5173`.
+
+Recién clonado funciona en **modo demo**: muestra 14 proyectos ficticios y permite entrar a
+Insights y al Editor sin iniciar sesión (los cambios solo viven en la pestaña). El modo demo se
+apaga solo al indicar la capa real, o poniendo `demo.enabled` a `false`.
+
+## Configuración (`config.json`)
+
+| Clave | Descripción |
+|---|---|
+| `site.team` | Nombre del equipo que aparece en la navegación, la portada y el pie. |
+| `site.locale`, `site.currency` | Formato de números e importes. |
+| `arcgis.portalUrl` | Portal contra el que se inicia sesión (`https://www.arcgis.com` o el de tu organización). |
+| `arcgis.oauthAppId` | Identificador de cliente de la aplicación OAuth. |
+| `arcgis.itemId` | Identificador del elemento del servicio en el portal. La web obtiene de él la dirección de la capa (`arcgis.layerIndex`, por defecto 0). Si el elemento no es público, los datos solo se leen con sesión iniciada. |
+| `arcgis.editItemId` | Identificador de la capa editable y privada. Insights y Editor la usan con sesión iniciada; las páginas públicas siguen leyendo `itemId` (la vista pública). |
+| `arcgis.featureLayerUrl` | Alternativa a `itemId` (tiene prioridad): URL directa de la capa, terminada en el índice: `…/FeatureServer/0`. |
+| `home.latestCount` | Cuántos proyectos muestra el panel «Últimas referencias» de la portada. |
+| `insights.ai` | Campos de la capa de los que sale toda la pestaña IA de Insights: `field` (Sí/No, implica IA), `actions` (lista de acciones de IA) y `worlds` (nombre, lema y campo Sí/No de cada mundo: «IA en el GIS» y «GIS en la IA»). No se interpreta ningún texto. |
+| `editor.aiBlock` | Campos que el Editor agrupa en la caja dorada «Inteligencia artificial» (los Sí/No salen como conmutadores; el primero gobierna el resto). Las opciones de `acciones_ia` salen de `insights.ai`. |
+| `home.terms` | Términos que flotan sobre la ciudad de la portada (IA, gemelo digital…). Hasta 16; lista vacía para no mostrar ninguno. |
+| `home.recentMonths` | Meses que cuentan como «último cuatrimestre» en las flechas de novedades de los indicadores de la portada (por defecto 4). Usa la fecha de alta del registro (`CreationDate`) si la vista pública la expone; si no, la fecha de fin del proyecto. |
+| `agent.situateScale` | Escala a la que acerca el botón «Situar» de una ficha (por defecto 1:1.500.000, para no perder el contexto). |
+| `agent.name`, `agent.description`, `agent.entryMessage`, `agent.suggestedPrompts`, `agent.thinking` | Textos del agente: nombre, descripción, mensaje de entrada, preguntas sugeridas y texto de espera. |
+| `agent.webmapId` | Mapa web (con *embeddings*) sobre el que trabaja el agente. |
+| `agent.results` | Cómo se ven los resultados sobre el mapa: `style` (`pins` referencias, `type` valores únicos, `heat` densidad, `bins` rejilla, `cluster` clústeres), `binLevel` (tamaño de celda de la rejilla, de 1 a 9), `clusterRadius` (píxeles dentro de los que se agrupan los clústeres, que se recalculan con cada cambio de zoom), `groupBy` (campo de la vista de valores únicos: `sector`, `client`, `city` o `year`) y `links` (conexiones animadas entre resultados). |
+| `insights.recentDays` | Días que cuentan como «recientes» en la variación de los indicadores. |
+| `arcgis.where`, `arcgis.orderByFields`, `arcgis.maxRecords` | Filtro, orden y tope de la consulta. |
+| `arcgis.editorsGroupId` | Grupo de ArcGIS (puede ser privado) cuyas personas pueden entrar en el Editor, además de la propietaria del servicio. Insights sigue reservado a la propietaria. Para que puedan guardar, la capa editable (`arcgis.editItemId`) debe estar compartida con ese grupo con permiso de edición. |
+| `editor` | Mapa de ubicación del Editor: `basemap`, `center` y `zoom` de partida y `pointZoom` al abrir una referencia. |
+| `editor.sections` | Pasos del Editor: `name`, `hint` y `fields` (nombres reales de los campos, en orden). `kind: "location"` añade el mapa y `kind: "media"` los adjuntos. Los campos de la capa que no figuren en ninguna sección salen solos en «Otros datos». |
+| `editor.templates` | Plantillas del autocompletado: `name`, `hint`, `keywords` (palabras que la activan al describir el proyecto) y `values` (campo → valor; en campos con lista cerrada, el nombre del valor). |
+| `editor.options` | Opciones cerradas de selección múltiple por campo (hoy `tecnologias` y `servicios`): se eligen pulsando, sin escribir, para evitar duplicados por ortografía. Los valores que ya tenga una referencia y no estén en la lista se conservan y se pueden quitar. |
+| `editor.hidden` | Campos de la capa que no se muestran en el Editor (hoy `codigo`). |
+| `editor.copyFields` · `editor.review` | Campos que se copian al partir de otra referencia · campos que el autocompletado recuerda que quedan por rellenar. |
+| `site.logo` · `site.logoAlt` | Logotipo de la empresa que se muestra a la izquierda de la cabecera (PNG o SVG en blanco sobre transparente) y su texto alternativo. Vacío: sin logotipo. |
+| `agent.nudges` | Avisos de Atlas durante la navegación (últimos proyectos y destacados): retardo, duración, cadencia y máximo por sesión. |
+| `arcgis.sdkVersion` | Versión del SDK de ArcGIS Maps para JavaScript que se carga desde el CDN. Ahora, la **5.1**: con ella el asistente de IA responde bastante más rápido que con la 5.2. Antes de subirla, comprobar la velocidad de Atlas y las [notas de versión](https://developers.arcgis.com/javascript/latest/release-notes/). |
+| `fields` | Asocia cada dato del sitio con el nombre real del campo en la capa. |
+| `multiValueSeparator` | Separador de los campos con varios valores (tecnologías, servicios). |
+| `demo.enabled` | Permite el modo demo cuando falta la capa o el OAuth. |
+| `scene` | Escena 3D de la portada: URL de three.js, radio de la ciudad, tamaño de manzana y número de estelas de viento y de partículas. |
+| `particles` | Partículas 2D de las páginas interiores: número máximo, densidad, distancia de enlace y velocidad. |
+
+### La capa de referencias
+
+Una capa de entidades (idealmente de puntos) con **adjuntos habilitados**. Los nombres de campo
+son libres; se indican en `fields`, que viene relleno con los de [MODELO_DATOS.md](MODELO_DATOS.md),
+donde está el modelo completo: una única capa de puntos con 63 campos, sus dominios, las vistas
+y cómo explotarla en insights y con agentes. `scripts/crear_servicio.py` crea el servicio
+completo (y la vista pública con `--vista`) a partir de `scripts/esquema-capa.json`.
+Los que el sitio sabe usar hoy:
+
+| Clave | Tipo recomendado | Uso |
+|---|---|---|
+| `title` | Texto | Nombre del proyecto (obligatorio) |
+| `client`, `sector`, `status`, `country`, `city` | Texto (admite dominios) | Ficha, filtros e insights |
+| `year` | Entero (o fecha) | Orden, filtros y evolución |
+| `summary`, `description` | Texto largo | Ficha de detalle |
+| `technologies`, `services` | Texto con valores separados por comas | Etiquetas y rankings |
+| `budget`, `duration`, `team` | Numérico | Solo `duration` y `team` se muestran en público; `budget` solo en Insights |
+| `url` | Texto | Enlace externo del proyecto |
+
+Los campos que no existan en la capa simplemente no aparecen. Las imágenes del proyecto son los
+adjuntos de tipo imagen de cada registro; la primera hace de portada. Si un proyecto no tiene
+imágenes se le dibuja una portada de curvas de nivel propia.
+
+### Inicio de sesión (OAuth)
+
+1. En ArcGIS Online: **Contenido → Nuevo elemento → Credenciales de desarrollador → Credenciales OAuth 2.0**.
+2. Añade como **URL de redireccionamiento** cada dirección desde la que se sirva el sitio
+   (por ejemplo `http://localhost:5173` y la URL de producción).
+3. Copia el **Id. de cliente** en `arcgis.oauthAppId`.
+
+Con eso, el botón *Acceder* lleva a la pantalla de inicio de sesión de ArcGIS y devuelve al
+usuario a la página en la que estaba.
+
+### Permisos: lo que de verdad protege los datos
+
+La puerta de Insights y del Editor vive en el navegador y es una cuestión de experiencia de
+uso, no de seguridad. Quien protege los datos es ArcGIS Online:
+
+- Para que `referencias.html` sea pública, la capa (o una **vista** de solo lectura sin los
+  campos sensibles, como el importe) debe estar compartida con todo el mundo.
+- La edición debe estar permitida solo a los miembros del grupo editor. Lo habitual es apuntar
+  el sitio público a la vista y dejar la capa editable compartida solo con ese grupo.
+
+## Cambiar el aspecto
+
+Todo el diseño depende de las variables de `:root` al principio de `css/style.css`:
+
+- **Color**: `--c-bg`, `--c-ink`, `--c-accent`, `--c-accent-2`, `--c-glass-tint`… La escena 3D
+  y las partículas leen estas mismas variables, así que esas cinco deben ser hexadecimales.
+- **Cristal**: `--glass`, `--glass-strong`, `--glass-blur` gobiernan paneles, botones y campos.
+- **Tipografía**: `--f-display`, `--f-body`, `--f-mono`, la escala `--fs-*` y `--fw-display`.
+- **Espacio, forma y movimiento**: `--sp-*`, `--gutter`, `--radius`, `--ease-*`, `--dur-*`.
+
+Las fuentes (Sora, Manrope y JetBrains Mono) se cargan desde Google Fonts;
+`resources/fonts/LEEME.md` explica cómo servirlas desde el propio proyecto. La portada carga
+three.js desde un CDN (`scene.threeUrl`); si no hay WebGL o no hay red, cae a un fondo 2D.
+
+## Publicar
+
+Al ser estático vale cualquier alojamiento de ficheros (GitHub Pages, un bucket, IIS…). Basta
+con subir la carpeta y añadir la URL final a las URL de redireccionamiento de la aplicación OAuth.
+
+## Imágenes y vídeos
+
+Los adjuntos de cada referencia se clasifican por su tipo: imágenes (JPG, PNG, WebP, GIF, AVIF, SVG) y vídeos (MP4, WebM, MOV, M4V, OGV). El resto de ficheros se ignora. La ficha de detalle los muestra con el visor de `js/media.js`:
+
+- El medio ocupa toda la sección izquierda de la ficha, con los controles flotando encima. Al mover el cursor se desplaza el encuadre; «Encajar» (`A`) lo muestra entero.
+- Se pasa de un medio a otro con las flechas laterales o del teclado, la rueda, deslizando o desde la tira de miniaturas. Las pestañas separan imágenes y vídeos.
+- Imágenes: lupa (clic o `Z`) con zoom hacia el cursor y desplazamiento.
+- Vídeos: arrancan solos y en silencio como portada viva; al pulsar se ven con sonido desde el principio (`Espacio` pausa). La línea de tiempo es una tira de fotogramas del propio vídeo: se pulsa o se arrastra sobre ella para saltar.
+- `F` amplía el visor a toda la ficha; `Esc` cierra lupa, ampliación y ficha, por ese orden.
+
+Para que un vídeo se vea en cualquier navegador conviene MP4 con H.264 o WebM. El editor admite ambos tipos de adjunto.
+
+## Acceso por perfiles
+
+- **Sin sesión**: portada y referencias.
+- **Con sesión de ArcGIS** (cualquier usuario de la organización): además, el agente (`agent_map.html`) y su lanzador flotante en todas las páginas.
+- **Propietario del servicio** (`arcgis.editItemId` o, si no hay, `arcgis.itemId`): además, Insights y Editor.
+- **Grupo de edición** (`arcgis.editorsGroupId`, puede ser privado): además de lo anterior con sesión, el Editor. La pertenencia se lee de los grupos de la cuenta al iniciar sesión; es una barrera de interfaz, lo que de verdad autoriza a guardar es que la capa editable esté compartida con ese grupo con permiso de edición.
+
+La web oculta los enlaces y cierra las páginas según el perfil, pero eso es solo interfaz: lo que protege de verdad los datos es que la capa editable sea privada en ArcGIS Online.
+
+## Agente (`agent_map.html`)
+
+Usa únicamente los componentes de IA del SDK de ArcGIS (`arcgis-assistant` con los agentes de navegación, exploración de datos y ayuda) y el LLM de Esri; no llama a modelos externos. Trabaja sobre el mapa web de `config.json → agent.webmapId`, que debe tener generados los *embeddings* (Configuración del elemento → «Manage AI vector embeddings»).
+
+- Tres modos: solo mapa (la conversación se pliega y el mapa ocupa todo), mapa y conversación, y solo conversación. Las fichas son compactas (título a dos líneas, descripción a una, botones abajo) y, si no caben, la tira se recorre con flechas. En todos, las respuestas se convierten en fichas de las referencias que encajan (las entidades que el agente filtra en el mapa y los proyectos que nombra).
+- Sobre el mapa, cada referencia encontrada lleva una baliza numerada con ondas y el resto de puntos se atenúa; en la escena, balizas elevadas con su nombre.
+- El mapa no se acerca a cada resultado: al llegar la respuesta vuelve al encuadre de partida (ámbito nacional) y las balizas señalan dónde está cada referencia. «Situar» acerca solo hasta `agent.situateScale`.
+- Smart mapping: los resultados se cargan en una capa en memoria y el SDK propone su simbología (`smartMapping/renderers/type` para valores únicos por el campo de `agent.results.groupBy`, `smartMapping/renderers/heatmap` para densidad); la página solo le pone los colores del sitio. Hay además rejilla de celdas (`featureReduction` de tipo `binning`, coloreada por número de referencias) y clústeres. Se elige con los botones «Referencias · Por sector · Densidad · Rejilla · Clústeres» sobre las fichas, en una sola línea con su leyenda; las capas entran y salen fundiéndose. Si la pregunta pide una vista («enséñame la densidad…», «en una rejilla…», «agrupa…»), Atlas la aplica sola. La capa se retira mientras el agente trabaja, para que solo vea las capas del mapa web.
+- Conexiones: los resultados se unen por el camino más corto entre todos, con un trazo que fluye y un destello que lo recorre. Se apagan con el botón «Conexiones».
+- Las respuestas se reconocen por lo que el agente filtra en el mapa y por los proyectos que nombra (título, título corto, código o identificador global).
+- El asistente se viste con piezas propias en sus ranuras (*slots*): indicador de espera (`message-loading`), botón de enviar (`entry-actions-end`) y «Nueva» (`header-actions-end`); los colores se ajustan con variables de Calcite. Mientras responde, un relieve de curvas de nivel animado (`js/relief.js`) recorre el mapa y la conversación.
+- Desde cualquier página, el botón flotante abre el agente con la pregunta ya escrita.
+- Requisitos de Esri: usuario con sesión en una organización que tenga activadas las funciones de IA y los agentes (los componentes están en beta); los agentes solo leen capas de entidades y mapas 2D.
+
+## Insights (`insights.html`)
+
+- **Pestañas por concepto**: Resumen, Proyectos, Tecnología, IA, Negocio y Dato. La pestaña abierta va en la dirección (`#tab=ia`).
+- **Variación reciente**: cada indicador muestra cuánto ha cambiado en los últimos `insights.recentDays` días, según la fecha de alta del registro en la capa (`CreationDate`). Si la capa no la guarda, compara con el último año.
+- **Mapa de calor** (Proyectos): filas y columnas a elegir entre los campos de la capa, con el número en cada celda.
+- **Quién va por delante** (Proyectos): radar con un vértice por cada valor del campo elegido; destaca en dorado el que va primero.
+- **Línea de tiempo**: los proyectos de cada año a un lado y otro del eje; se dibuja al entrar y se reproduce año a año con el acumulado.
+- **Ritmo de proyectos**: gráfico de cintas por año, cuatrimestre, trimestre o mes (fecha de fin o, si falta, de inicio), separadas por sector, tipo de proyecto, tipo de cliente o estado.
+- **IA**: sale únicamente de cuatro campos de la capa (ver abajo).
+- Los gráficos con varias series usan la paleta `--s1`…`--s5` de `css/style.css`, validada para fondo oscuro y daltonismo; cámbiala allí.
+
+### Cómo se decide qué es IA
+
+Solo con datos de la capa, sin interpretar textos (`config.json → insights.ai`):
+
+| Campo | Tipo | Uso |
+|---|---|---|
+| `implica_ia` | Sí / No | El proyecto cuenta como «con IA». Si no es «Sí», los otros tres se ignoran. |
+| `ia_en_gis` | Sí / No | Pertenece al mundo «IA en el GIS». |
+| `gis_en_ia` | Sí / No | Pertenece al mundo «GIS en la IA». Puede estar en los dos. |
+| `acciones_ia` | Lista | Lo que se ha hecho con IA; son las «líneas» de los gráficos. |
+
+En el Editor están juntos en la caja dorada «Inteligencia artificial» del paso «Tecnología y alcance»:
+tres conmutadores y las acciones como selección múltiple.
+
+La lista de acciones es única para toda la aplicación y está en `insights.ai`: `worlds → actions`
+(las propias de cada mundo: sus satélites en el gráfico) y `global → actions` (acciones globales, que
+cubren los dos mundos y se dibujan como línea base bajo las esferas, cada una con su contador). El
+Editor ofrece la suma de las tres listas; una acción añadida a mano se trata como global.
+
+## Desplegables
+
+Cualquier `<select>` del sitio se muestra con un desplegable propio (`js/select.js`), acorde con el resto de la interfaz. El `<select>` nativo sigue debajo como fuente de verdad, así que el código lo usa igual que siempre (`value`, evento `change`).
+
+## Editor por pasos y autocompletado
+
+El formulario se reparte en pasos (`config.json → editor.sections`); cada paso muestra cuántos campos
+tiene rellenos y, al guardar, se abre solo el paso donde falte algo obligatorio. Un campo nuevo en el
+servicio aparece sin tocar código en «Otros datos» hasta que se le asigne una sección.
+
+El panel dorado **Atlas · Autocompletado** aparece plegado y se abre al pulsarlo. Rellena lo previsible de tres maneras: describiendo el
+proyecto en una frase, pulsando una plantilla o partiendo de otra referencia. Solo escribe en campos
+vacíos, marca con ✦ lo que ha puesto y se puede deshacer. Son reglas locales (plantillas, valores de
+las listas cerradas y clientes, lugares y tecnologías ya usados en otras referencias): no envía nada
+a ningún modelo. Para añadir una plantilla basta con otra entrada en `editor.templates`.
+
+## Cambio de página
+
+Cualquier enlace interno (menú, logotipo, fichas, balizas de la ciudad) cambia de página con un
+fundido: la que se va se apaga y la que llega entra suavemente. Lo resuelve `js/app.js` para todo el
+sitio; al navegar por código hay que usar `go(url)` en lugar de `location.href` para conservarlo.
+
+Cuando se llega a una página desde el contenido de otra (un proyecto pulsado en un gráfico de
+Insights, una baliza de la portada, «Ver ficha» en Atlas…), la cabecera muestra **← Volver a …**.
+Vuelve por el historial del navegador, de modo que la página de origen reaparece como estaba
+(pestaña, filtros, desplazamiento) y, si el navegador la conserva en memoria, sin recargarse. Los
+enlaces del menú no lo generan: son cambios de sección.
+
+## Barra del Editor
+
+La barra de acciones queda fija abajo, a la altura del botón de Atlas, e incluye el progreso de la
+ficha: campos rellenos sobre todos los campos editables que tenga el servicio en ese momento (si se
+añaden o quitan campos, el porcentaje se recalcula solo).
+
+## Exportar gráficos como imagen
+
+En Insights, cada panel tiene un botón (flecha de descarga, junto al título) que guarda ese gráfico
+como **PNG con fondo transparente** y a triple resolución, pensado para pegarlo en una presentación
+de fondo oscuro. La imagen lleva el título y el gráfico, sin controles ni tablas. No hay librerías ni
+servidor: `js/export.js` clona el panel con sus estilos calculados, lo mete en un SVG con las
+tipografías incrustadas y lo pinta en un lienzo.

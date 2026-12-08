@@ -1,0 +1,15 @@
+# Configuración local de Claude Code (skills, ajustes, lanzadores)
+.claude/
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Dependencias y temporales
+node_modules/
+__pycache__/
+*.pyc
+*.log
