@@ -1835,3 +1835,14 @@ body:not(.is-auth):not(.is-open) .nav__links a.is-signed { display: none; }
 @keyframes ask-clock { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 .ask__tip > button { position: absolute; right: 10px; top: 10px; z-index: 2; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: color-mix(in srgb, var(--c-bg) 70%, transparent); backdrop-filter: blur(8px); color: var(--c-ink-2); font-size: 15px; line-height: 1; transition: color var(--dur-1), background var(--dur-1); }
 .ask__tip > button:hover { color: var(--c-ink); background: var(--c-bg); }
+
+/* MENÚ: no se enseña nada de la sesión («Acceder», enlaces privados) hasta saber si la hay */
+.nav__links, .nav [data-auth] { transition: opacity 0.45s var(--ease-out); }
+body:not(.auth-ready) .nav__links, body:not(.auth-ready) .nav [data-auth] { opacity: 0; pointer-events: none; }
+
+/* PORTADA: la cifra de proyectos con IA, en el dorado de Atlas */
+.stat--ai .stat__n { color: var(--c-accent-2); }
+.stat[hidden] { display: none; }
+.stat--w0 .stat__n { color: var(--c-accent); }
+.stat--w1 .stat__n { color: var(--c-accent-2); }
+.stat--ai .stat__n { color: var(--c-ink); }

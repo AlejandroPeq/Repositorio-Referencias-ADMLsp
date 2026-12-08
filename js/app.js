@@ -192,6 +192,7 @@ function topo() {
 function navAuth(state) {
   // Enlaces del menú: los de sesión (Agente) se ven al entrar; Insights, solo si quien entra es la
   // persona propietaria del servicio; Editor, también si pertenece al grupo de edición.
+  document.body.classList.add('auth-ready'); // hasta aquí el menú no enseña nada: ni «Acceder» ni enlaces
   document.body.classList.toggle('is-auth', state.signedIn);
   document.body.classList.toggle('is-open', !state.configured);
   document.body.classList.toggle('is-owner', state.signedIn && state.owner);

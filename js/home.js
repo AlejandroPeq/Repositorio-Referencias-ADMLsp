@@ -87,20 +87,39 @@ if (locked) {
 const loaded = locked ? () => {} : loading($('#recent'), 'Cargando referencias');
 if (!locked) try {
   const { items } = await loadReferences();
-  const uniq = (key) => new Set(items.map((i) => i[key]).filter(Boolean)).size;
-  const totals = { projects: items.length, clients: uniq('client'), sectors: uniq('sector'), regions: uniq('region'), cities: uniq('city') };
+  // Cifras de la portada: proyectos, los del año en curso, los que llevan IA y cuántos en cada mundo
+  // (campos de config.json → insights.ai) y tecnologías distintas. Si la capa no expone un campo, su cifra no sale.
+  const aiField = String(config.insights?.ai?.field || '').toLowerCase();
+  const attr = (r, name) => { const a = r.attrs || {}; const k = Object.keys(a).find((n) => n.toLowerCase() === name); return k ? a[k] : undefined; };
+  const has = (f) => Boolean(f) && items.some((r) => attr(r, f) !== undefined);
+  const yes = (r, f) => /^(s[ií]|true|1|yes)$/i.test(String(attr(r, f) ?? '').trim());
+  const worlds = (config.insights?.ai?.worlds || []).slice(0, 2).map((w) => ({ name: w.name, field: String(w.field || '').toLowerCase() }));
+  const thisYear = new Date().getFullYear();
+  const totalsOf = (list) => ({
+    projects: list.length,
+    year: list.filter((r) => r.year === thisYear).length,
+    ai: list.filter((r) => yes(r, aiField)).length,
+    w0: worlds[0] ? list.filter((r) => yes(r, worlds[0].field)).length : 0,
+    w1: worlds[1] ? list.filter((r) => yes(r, worlds[1].field)).length : 0,
+    tech: new Set(list.flatMap((r) => r.technologies || [])).size,
+  });
+  const totals = totalsOf(items);
+  $('[data-stat="ai"]').parentElement.hidden = !has(aiField);
+  [0, 1].forEach((k) => {
+    $(`[data-stat="w${k}"]`).parentElement.hidden = !has(worlds[k]?.field);
+    if (worlds[k]) $(`[data-world="${k}"]`).textContent = worlds[k].name;
+  });
   $$('[data-stat]').forEach((n) => countUp(n, totals[n.dataset.stat]));
 
   // Qué hay de nuevo en el último cuatrimestre (fecha de alta del registro o, si falta, de fin del proyecto)
   const since = new Date();
   since.setMonth(since.getMonth() - (config.home?.recentMonths || 4));
   const when = (r) => { const a = r.attrs || {}; const k = Object.keys(a).find((n) => /^(creationdate|created_date|fecha_alta)$/i.test(n)); return Number(a[k]) || Number(a.fecha_fin) || 0; };
-  const before = items.filter((r) => when(r) < since.getTime());
   if (items.some(when)) {
-    const was = (key) => new Set(before.map((i) => i[key]).filter(Boolean)).size;
-    const news = { projects: items.length - before.length, clients: totals.clients - was('client'), sectors: totals.sectors - was('sector'), regions: totals.regions - was('region'), cities: totals.cities - was('city') };
-    $$('[data-stat]').forEach((n) => { const d = news[n.dataset.stat]; if (d > 0) n.parentElement.insertAdjacentHTML('beforeend', `<em class="stat__d" title="Nuevos en el último cuatrimestre">▲ ${d}</em>`); });
-    $('#statsNote').hidden = !Object.values(news).some((d) => d > 0);
+    const was = totalsOf(items.filter((r) => when(r) < since.getTime()));
+    let any = false;
+    $$('[data-stat]').forEach((n) => { const d = totals[n.dataset.stat] - was[n.dataset.stat]; if (d > 0) { any = true; n.parentElement.insertAdjacentHTML('beforeend', `<em class="stat__d" title="Nuevos en el último cuatrimestre">▲ ${d}</em>`); } });
+    $('#statsNote').hidden = !any;
   }
 
   const count = config.home?.latestCount || 6;
