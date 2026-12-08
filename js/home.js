@@ -6,7 +6,14 @@ import { createCity } from './city.js';
 import { ParticleField } from './particles.js';
 import { loadReferences, coverFor } from './data.js';
 
-const { config } = await boot();
+// La sesión se comprueba siempre: sin ella la portada se ve, pero no se piden datos
+const { config, session } = await boot({ gated: true });
+// Si se llegó aquí rebotado desde Referencias por no tener sesión, al entrar se vuelve a donde se iba
+const after = sessionStorage.getItem('refs.after');
+if (after && session.signedIn) {
+  sessionStorage.removeItem('refs.after');
+  if (/^referencias\.html(#[\w=%.-]*)?$/.test(after)) { location.replace(after); await new Promise(() => {}); }
+}
 
 // El botón de Atlas se coloca justo por encima del pie (cifras y capas), mida lo que mida
 const foot = $('.stage__foot');
@@ -67,10 +74,19 @@ opener.addEventListener('click', () => setDrawer(!document.body.classList.contai
 $('#latest-close').addEventListener('click', () => setDrawer(false));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setDrawer(false); });
 
-// --- Datos
-const loaded = loading($('#recent'), 'Cargando referencias');
-try {
-  const { items, fallback } = await loadReferences();
+// --- Datos: solo con sesión. Sin ella, la portada invita a entrar.
+const locked = session.configured && !session.signedIn;
+if (locked) {
+  opener.hidden = true;
+  $('#stats').hidden = true;
+  $('#statsLock').hidden = false;
+  const cta = $('#explore');
+  cta.innerHTML = 'Entrar con ArcGIS <span>→</span>';
+  cta.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); $('[data-auth]')?.click(); }, true);
+}
+const loaded = locked ? () => {} : loading($('#recent'), 'Cargando referencias');
+if (!locked) try {
+  const { items } = await loadReferences();
   const uniq = (key) => new Set(items.map((i) => i[key]).filter(Boolean)).size;
   const totals = { projects: items.length, clients: uniq('client'), sectors: uniq('sector'), regions: uniq('region'), cities: uniq('city') };
   $$('[data-stat]').forEach((n) => countUp(n, totals[n.dataset.stat]));
@@ -101,7 +117,6 @@ try {
         ${r.summary ? `<p>${esc(r.summary)}</p>` : ''}
       </span>
     </a>`).join('');
-  if (fallback) toast('El servicio configurado no es público: se muestran datos de ejemplo hasta iniciar sesión.');
 
   if (city) {
     const n = city.setBeacons(recent.length);
@@ -121,5 +136,10 @@ try {
     list.addEventListener('focusout', (e) => light(e, false));
   }
 } catch (e) {
+  loaded();
+  $('#stats').hidden = true;
+  $('#statsLock').hidden = false;
+  $('#statsLock').textContent = 'Tu cuenta no tiene acceso al servicio de referencias';
+  opener.hidden = true;
   toast(`No se pudieron cargar las referencias: ${e.message}`, 'err');
 }

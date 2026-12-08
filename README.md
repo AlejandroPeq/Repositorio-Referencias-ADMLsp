@@ -8,8 +8,8 @@ en ArcGIS Online; el sitio es estático, sin build ni dependencias que instalar.
 
 | Página | Acceso | Qué hace |
 |---|---|---|
-| `index.html` | Público | Portada a página completa, sin scroll: una ciudad 3D de edificios de cristal sobre un relieve de curvas de nivel, con corrientes de viento y partículas que reaccionan al puntero. Los últimos proyectos aparecen como balizas sobre la ciudad. |
-| `referencias.html` | Público | Galería en franjas: cada fila es un abanico de láminas que se abren al pasar por ellas. Con búsqueda, filtros, vista de lista y ficha de detalle con las imágenes adjuntas. |
+| `index.html` | Abierta; los datos, solo con sesión | Portada a página completa, sin scroll: una ciudad 3D de edificios de cristal sobre un relieve de curvas de nivel, con corrientes de viento y partículas que reaccionan al puntero. Los últimos proyectos aparecen como balizas sobre la ciudad. |
+| `referencias.html` | Con sesión y acceso al servicio | Galería en franjas: cada fila es un abanico de láminas que se abren al pasar por ellas. Con búsqueda, filtros, vista de lista y ficha de detalle con las imágenes adjuntas. |
 | `insights.html` | Propietario | Insights en pestañas (Resumen, Proyectos, Tecnología, IA, Negocio, Dato): indicadores con su variación reciente, cintas de proyectos por periodo, tecnologías, servicios, los dos mundos de la IA y sus líneas, importes, clientes y calidad del dato. |
 | `editor.html` | Propietario o grupo de edición | Alta y modificación de referencias por pasos: los campos de la capa repartidos en secciones, autocompletado con plantillas, ubicación sobre un mapa de ArcGIS, imágenes y vídeos, y el enlace de valoración para el cliente. |
 
@@ -65,8 +65,8 @@ apaga solo al indicar la capa real, o poniendo `demo.enabled` a `false`.
 | `site.locale`, `site.currency` | Formato de números e importes. |
 | `arcgis.portalUrl` | Portal contra el que se inicia sesión (`https://www.arcgis.com` o el de tu organización). |
 | `arcgis.oauthAppId` | Identificador de cliente de la aplicación OAuth. |
-| `arcgis.itemId` | Identificador del elemento del servicio en el portal. La web obtiene de él la dirección de la capa (`arcgis.layerIndex`, por defecto 0). Si el elemento no es público, los datos solo se leen con sesión iniciada. |
-| `arcgis.editItemId` | Identificador de la capa editable y privada. Insights y Editor la usan con sesión iniciada; las páginas públicas siguen leyendo `itemId` (la vista pública). |
+| `arcgis.itemId` | Identificador del elemento del servicio en el portal. La web obtiene de él la dirección de la capa (`arcgis.layerIndex`, por defecto 0). El servicio es privado: los datos solo se leen con sesión iniciada y con una cuenta que tenga acceso a él. |
+| `arcgis.editItemId` | Identificador de la capa editable y privada. Insights y Editor la usan con sesión iniciada; Referencias, portada y Atlas leen `itemId` (la vista de solo lectura, también privada). |
 | `arcgis.featureLayerUrl` | Alternativa a `itemId` (tiene prioridad): URL directa de la capa, terminada en el índice: `…/FeatureServer/0`. |
 | `home.latestCount` | Cuántos proyectos muestra el panel «Últimas referencias» de la portada. |
 | `insights.ai` | Campos de la capa de los que sale toda la pestaña IA de Insights: `field` (Sí/No, implica IA), `actions` (lista de acciones de IA) y `worlds` (nombre, lema y campo Sí/No de cada mundo: «IA en el GIS» y «GIS en la IA»). No se interpreta ningún texto. |
@@ -133,10 +133,10 @@ usuario a la página en la que estaba.
 La puerta de Insights y del Editor vive en el navegador y es una cuestión de experiencia de
 uso, no de seguridad. Quien protege los datos es ArcGIS Online:
 
-- Para que `referencias.html` sea pública, la capa (o una **vista** de solo lectura sin los
-  campos sensibles, como el importe) debe estar compartida con todo el mundo.
-- La edición debe estar permitida solo a los miembros del grupo editor. Lo habitual es apuntar
-  el sitio público a la vista y dejar la capa editable compartida solo con ese grupo.
+- Ni la capa ni su vista de lectura se comparten con todo el mundo. La **vista** de solo lectura
+  (`arcgis.itemId`, sin los campos sensibles) se comparte con quien deba consultar las referencias;
+  la capa editable (`arcgis.editItemId`), solo con el grupo de edición.
+- Quien entra con una cuenta sin acceso al servicio ve un aviso que lo explica, no datos.
 
 ## Cambiar el aspecto
 
@@ -171,9 +171,9 @@ Para que un vídeo se vea en cualquier navegador conviene MP4 con H.264 o WebM. 
 
 ## Acceso por perfiles
 
-- **Sin sesión**: portada y referencias.
-- **Con sesión de ArcGIS** (cualquier usuario de la organización): además, el agente (`agent_map.html`) y su lanzador flotante en todas las páginas.
-- **Propietario del servicio** (`arcgis.editItemId` o, si no hay, `arcgis.itemId`): además, Insights y Editor.
+- **Sin sesión**: solo la portada, sin cifras ni proyectos, y la invitación a entrar. No se pide ningún dato al servicio. Abrir `referencias.html` sin sesión lleva a la portada y, al entrar, se vuelve a la referencia a la que se iba.
+- **Con sesión de ArcGIS y acceso al servicio**: Referencias, los datos de la portada y Atlas (`agent_map.html`) con su lanzador flotante.
+- **Propietario del servicio** (`arcgis.editItemId` o, si no hay, `arcgis.itemId`): además, Insights (solo esa persona) y Editor.
 - **Grupo de edición** (`arcgis.editorsGroupId`, puede ser privado): además de lo anterior con sesión, el Editor. La pertenencia se lee de los grupos de la cuenta al iniciar sesión; es una barrera de interfaz, lo que de verdad autoriza a guardar es que la capa editable esté compartida con ese grupo con permiso de edición.
 
 La web oculta los enlaces y cierra las páginas según el perfil, pero eso es solo interfaz: lo que protege de verdad los datos es que la capa editable sea privada en ArcGIS Online.

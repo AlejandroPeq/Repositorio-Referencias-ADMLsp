@@ -1810,3 +1810,11 @@ arcgis-map:focus, arcgis-map:focus-visible, arcgis-scene:focus, arcgis-scene:foc
   .editor__form { max-width: none; }
   .step { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+/* PORTADA sin sesión: en lugar de las cifras, la invitación a entrar */
+.stats__lock { color: var(--c-ink-2); letter-spacing: 0.1em; text-transform: uppercase; }
+.stats[hidden], .stats__lock[hidden], #latest-open[hidden] { display: none; }
+.page-refs .gate { margin-inline: auto; }
+
+/* El enlace a Referencias solo aparece con sesión (o con OAuth sin configurar, para el modo demo) */
+body:not(.is-auth):not(.is-open) .nav__links a.is-signed { display: none; }

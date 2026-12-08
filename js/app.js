@@ -32,12 +32,12 @@ const leave = (then) => {
  * remember: la página de destino ofrecerá «← Volver a …» hacia esta (por defecto, sí). Los enlaces
  * del menú no lo piden: son cambios de sección, no un ir y volver.
  */
-export function go(url, { remember = true } = {}) {
+export function go(url, { remember = true, replace = false } = {}) {
   const page = document.body.dataset.page;
   if (remember && PAGE_NAMES[page]) {
     sessionStorage.setItem('refs.from', JSON.stringify({ to: new URL(url, location.href).pathname, url: location.href, page, label: PAGE_NAMES[page], y: Math.round(scrollY) }));
   } else sessionStorage.removeItem('refs.from');
-  leave(() => { location.href = url; });
+  leave(() => { if (replace) location.replace(url); else location.href = url; });
 }
 addEventListener('pageshow', () => document.documentElement.classList.remove('is-leaving'));
 document.addEventListener('click', (e) => {
@@ -193,6 +193,7 @@ function navAuth(state) {
   // Enlaces del menú: los de sesión (Agente) se ven al entrar; Insights, solo si quien entra es la
   // persona propietaria del servicio; Editor, también si pertenece al grupo de edición.
   document.body.classList.toggle('is-auth', state.signedIn);
+  document.body.classList.toggle('is-open', !state.configured);
   document.body.classList.toggle('is-owner', state.signedIn && state.owner);
   document.body.classList.toggle('is-editor', state.signedIn && state.editor);
   const btn = $('[data-auth]');
@@ -373,6 +374,27 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
 }
 
 /**
+ * Sesión válida, pero la cuenta no puede leer el servicio de referencias (no está compartido con ella).
+ * Sustituye el contenido de la página por la explicación y la salida.
+ */
+export function blocked(error) {
+  const app = $('#app');
+  if (app) app.hidden = true;
+  $('#gate')?.remove();
+  const box = document.createElement('section');
+  box.className = 'gate';
+  box.id = 'gate';
+  box.innerHTML = `
+    <p class="eyebrow">Sin acceso al servicio</p>
+    <h1 class="display">Tu cuenta no <span class="hl">llega</span></h1>
+    <p class="lede">Has iniciado sesión, pero tu cuenta de ArcGIS no tiene acceso al servicio de referencias. Pide a la persona propietaria que lo comparta contigo o entra con otra cuenta.</p>
+    ${error?.message ? `<p class="mono">${esc(error.message)}</p>` : ''}
+    <div class="gate__actions"><button class="btn btn--accent" type="button" data-act="out">Entrar con otra cuenta <span>→</span></button><a class="btn btn--ghost" href="index.html">Volver a la portada</a></div>`;
+  box.addEventListener('click', (e) => { if (e.target.closest('[data-act="out"]')) auth.signOut(); });
+  (app?.parentNode || document.body).insertBefore(box, app || null);
+}
+
+/**
  * Puerta de las páginas privadas. Si hay sesión (y, con owner, si además es la persona propietaria
  * del servicio; con editor, si es la propietaria o pertenece al grupo de edición) muestra #app; si no, deja visible #gate con las acciones de acceso.
  * Devuelve true cuando se puede continuar.
@@ -403,7 +425,7 @@ export function guard(config, session, { owner = false, editor = false } = {}) {
       ? '<button class="btn btn--accent" data-act="demo">Entrar en modo demo <span>→</span></button>'
       : '';
   }
-  actions.insertAdjacentHTML('beforeend', '<a class="btn btn--ghost" href="referencias.html">Volver a referencias</a>');
+  actions.insertAdjacentHTML('beforeend', '<a class="btn btn--ghost" href="index.html">Volver a la portada</a>');
   actions.addEventListener('click', (e) => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'in') auth.signIn().catch((err) => toast(err.message, 'err'));

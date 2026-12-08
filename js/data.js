@@ -3,7 +3,7 @@
 // o arcgis.featureLayerUrl (dirección directa de la capa, que tiene prioridad). Esa es la capa
 // pública, de solo lectura. arcgis.editItemId es la capa editable y privada que usan Insights
 // y Editor con sesión iniciada.
-// Sin servicio, o si no se puede leer sin sesión, y con demo.enabled, se usan datos de ejemplo.
+// Sin servicio configurado y con demo.enabled se usan datos de ejemplo. El servicio real exige sesión.
 import { getConfig } from './config.js';
 import { auth } from './auth.js';
 import { DEMO } from './demo-data.js';
@@ -226,14 +226,10 @@ export function loadReferences({ fresh = false } = {}) {
     }
     // Con sesión de demostración no hay token: se trabaja siempre sobre los datos de ejemplo.
     if (auth.state.demo) return fromDemo();
-    try {
-      return await fromService(cfg);
-    } catch (e) {
-      // Servicio no compartido públicamente y sin sesión: datos de ejemplo mientras tanto.
-      if (auth.token() || !cfg.demo?.enabled) throw e;
-      console.warn('Servicio no accesible sin sesión, se muestran datos de ejemplo:', e.message);
-      return { ...fromDemo(), fallback: e.message };
-    }
+    // El servicio es privado: se lee siempre con la sesión de quien ha entrado. Si su cuenta no
+    // tiene acceso, el error sube a la página, que lo explica (app.js → blocked).
+    if (!auth.token()) throw new Error('Hay que iniciar sesión para consultar las referencias');
+    return fromService(cfg);
   });
   cache.catch(() => { cache = null; });
   return cache;

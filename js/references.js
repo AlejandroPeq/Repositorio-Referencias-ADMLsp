@@ -1,11 +1,30 @@
-// Índice público de referencias: filtros, galería en franjas (o lista) y ficha de detalle
+// Índice de referencias (con sesión): filtros, galería en franjas (o lista) y ficha de detalle
 // con el visor de imágenes y vídeos (js/media.js).
-import { boot, loading, $, $$, esc, pad, toast } from './app.js';
+import { boot, guard, blocked, go, $, $$, esc, pad, toast } from './app.js';
+import { getConfig } from './config.js';
 import { ParticleField } from './particles.js';
 import { loadReferences, coverFor } from './data.js';
 import { MediaViewer } from './media.js';
 
-await boot();
+// Las referencias exigen sesión. Sin ella se vuelve a la portada, que es la que invita a entrar, y se
+// recuerda adónde se iba (p. ej. una ficha) para retomarlo al iniciar sesión.
+const toHome = (smooth) => {
+  sessionStorage.setItem('refs.after', location.pathname.split('/').pop() + location.hash);
+  if (smooth) go('index.html', { remember: false, replace: true }); else location.replace('index.html');
+  return new Promise(() => {});
+};
+// Si en esta pestaña no consta sesión, se redirige antes de pintar nada (referencias.html ya ha
+// ocultado la página): la portada comprueba la sesión y, si la hay, devuelve aquí.
+const hidden = document.documentElement.style.visibility === 'hidden';
+if (hidden) {
+  if ((await getConfig()).arcgis.oauthAppId) await toHome(false);
+  document.documentElement.style.cssText = '';
+}
+// Un solo indicador desde la comprobación hasta que están cargadas
+const { config, session, loaded } = await boot({ gated: true, hold: true, wait: 'Abriendo las referencias' });
+// La sesión constaba pero ha caducado: salida con fundido, sin retirar el indicador
+if (session.configured && !session.signedIn) await toHome(true);
+if (!guard(config, session)) { loaded(); await new Promise(() => {}); } // OAuth sin configurar: puerta con el modo demo
 new ParticleField($('#field'), { mode: 'flow', max: 260, density: 0.00022 });
 
 const deck = $('#deck'), sheet = $('#sheet');
@@ -195,7 +214,6 @@ $('.viewtoggle').addEventListener('click', (e) => {
 });
 
 // --- Carga
-const loaded = loading(deck, 'Cargando referencias');
 try {
   const { items, source } = await loadReferences();
   all = items.map((r) => ({ ...r, _hay: haystack(r) }));
@@ -213,7 +231,5 @@ try {
   fromHash();
 } catch (e) {
   loaded();
-  $('#empty').hidden = false;
-  $('#empty').textContent = 'No se pudo leer el servicio de referencias.';
-  toast(e.message, 'err');
+  blocked(e);
 }

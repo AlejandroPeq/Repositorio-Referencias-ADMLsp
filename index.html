@@ -19,7 +19,7 @@
   <header class="nav">
     <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
     <nav class="nav__links" aria-label="Principal">
-      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="referencias.html" data-page="referencias" class="is-signed">Referencias</a>
       <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
       <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
       <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
@@ -36,13 +36,14 @@
       </h1>
       <p class="home-lede">Descubre todas las referencias del equipo: proyectos reales, las soluciones que construimos y la tecnología que las hizo posibles.</p>
       <div class="home-actions">
-        <a class="btn btn--accent" href="referencias.html">Explorar referencias <span>→</span></a>
+        <a class="btn btn--accent" id="explore" href="referencias.html">Explorar referencias <span>→</span></a>
         <button class="btn" type="button" id="latest-open" aria-controls="latest" aria-expanded="false">Últimas referencias <span>+</span></button>
       </div>
     </section>
 
     <footer class="stage__foot">
-      <div class="stats">
+      <p class="stats__lock mono" id="statsLock" hidden>Inicia sesión con tu cuenta de ArcGIS para consultar las referencias</p>
+      <div class="stats" id="stats">
         <div class="stat"><span class="stat__n" data-stat="projects">—</span><span class="mono">Proyectos</span></div>
         <div class="stat"><span class="stat__n" data-stat="clients">—</span><span class="mono">Clientes</span></div>
         <div class="stat"><span class="stat__n" data-stat="sectors">—</span><span class="mono">Sectores</span></div>

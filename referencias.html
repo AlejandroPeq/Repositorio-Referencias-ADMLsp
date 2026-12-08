@@ -10,6 +10,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <!-- Sin sesión en esta pestaña no se pinta nada: js/references.js decide si redirige a la portada -->
+  <script>
+    if (!sessionStorage.getItem('refs.session') && !sessionStorage.getItem('refs.demo') && !/[?&]code=|access_token=/.test(location.search + location.hash)) {
+      document.documentElement.style.cssText = 'visibility:hidden;background:#060a11';
+    }
+  </script>
 </head>
 <body class="page-refs" data-page="referencias">
   <canvas id="field" class="field field--dim" aria-hidden="true"></canvas>
@@ -17,7 +23,7 @@
   <header class="nav">
     <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
     <nav class="nav__links" aria-label="Principal">
-      <a href="referencias.html" data-page="referencias">Referencias</a>
+      <a href="referencias.html" data-page="referencias" class="is-signed">Referencias</a>
       <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
       <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
       <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
@@ -25,7 +31,15 @@
     <button class="nav__auth" data-auth type="button"><i></i>Acceder</button>
   </header>
 
-  <main class="refs">
+  <section class="gate" id="gate" hidden>
+    <p class="eyebrow">Con sesión · Referencias</p>
+    <h1 class="display">Referen<span class="hl">cias</span></h1>
+    <p class="lede">Las referencias del equipo se consultan con una cuenta de ArcGIS que tenga acceso al servicio. Inicia sesión para verlas.</p>
+    <p class="banner gate__note" hidden><b>OAuth sin configurar</b><span>Copia el identificador de la aplicación en <code>config.json → arcgis.oauthAppId</code>. Mientras tanto puedes entrar en modo demo con datos de ejemplo.</span></p>
+    <div class="gate__actions"></div>
+  </section>
+
+  <main class="refs" id="app" hidden>
     <header class="refs__head">
       <p class="eyebrow">Índice · <span id="shown">0</span> de <span id="total">0</span></p>
       <h1 class="display">Referen<span class="hl">cias</span><sup id="count">000</sup></h1>
