@@ -2482,3 +2482,10 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .pick__o small { font-size: 10px; letter-spacing: 0.04em; color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick__all { border-bottom: var(--stroke) solid var(--c-line); border-radius: 8px 8px 0 0; margin-bottom: 2px; }
 .pick__none { padding: var(--sp-3); color: var(--c-ink-3); }
+
+/* Seguimiento · carga de trabajo: anillo de carga relativa en el avatar, persona más disponible y orden por disponibilidad */
+.wl__ring { flex: none; display: grid; place-items: center; padding: 4px; border-radius: 50%; background: conic-gradient(var(--c-accent) calc(var(--v, 0) * 1turn), var(--c-line-strong) 0); }
+.wl__ring .av { box-shadow: 0 0 0 2px var(--c-bg-2); }
+.wl__who small.wl__free { color: var(--c-accent-2); }
+.wl__find .chip { margin-left: auto; }
+.wl__key i[data-k="ring"] { border-radius: 50%; background: conic-gradient(var(--c-accent) 0.65turn, var(--c-line-strong) 0); }

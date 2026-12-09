@@ -31,17 +31,23 @@ export function workload(el, rows, { people = [], soonDays = 30, picked = [], on
     const mine = rows.filter((r) => norm(r.lead) === k || r.team.some((t) => norm(t) === k));
     const closed = mine.filter((r) => r.done), open = mine.filter((r) => !r.done);
     const late = open.filter((r) => due(r, soonDays, now) === 'late');
-    return { name, total: mine.length, closed: closed.length, open: open.length, late: late.length, lead: mine.filter((r) => norm(r.lead) === k).length, onTime: open.length - late.length };
+    // Carga: proyectos abiertos, y los que van con retraso cuentan el doble
+    return { name, total: mine.length, closed: closed.length, open: open.length, late: late.length, lead: mine.filter((r) => norm(r.lead) === k).length, onTime: open.length - late.length, load: open.length + late.length };
   });
   const top = Math.max(1, ...cards.map((c) => c.total));
+  // Disponibilidad relativa: la carga de cada persona frente a la más cargada del equipo
+  const peak = Math.max(...cards.map((c) => c.load), 0), least = Math.min(...cards.map((c) => c.load));
+  cards.forEach((c) => { c.rel = peak ? c.load / peak : 0; c.free = peak > 0 && c.load === least && least < peak; });
+  if (el._sort) cards.sort((a, b) => a.load - b.load || a.open - b.open);
+  const pct = (v) => `${Math.round(v * 100)} %`;
   const keep = el.querySelector('.wl')?.scrollLeft || 0;
   el.innerHTML = `
-    <div class="wl__find mono"><input class="input" type="search" data-find placeholder="Buscar persona" aria-label="Buscar persona" value="${esc(el._q || '')}"><span data-found></span></div>
+    <div class="wl__find mono"><input class="input" type="search" data-find placeholder="Buscar persona" aria-label="Buscar persona" value="${esc(el._q || '')}"><span data-found></span><button type="button" class="chip" data-sort aria-pressed="${Boolean(el._sort)}" title="Ordena las fichas de la persona más libre a la más cargada">Ordenar por disponibilidad</button></div>
     <div class="wl__rail">
     <button type="button" class="mv__arrow mv__arrow--prev" data-slide="-1" aria-label="Personas anteriores" hidden><i></i></button>
     <div class="wl${el._wl ? ' is-still' : ''}">${cards.map((c, i) => `
       <button type="button" class="wl__c${c.total ? '' : ' is-idle'}" data-person="${esc(c.name)}"${c.total ? '' : ' disabled'} aria-pressed="${on.has(norm(c.name))}" style="--k:${i}" title="${on.has(norm(c.name)) ? 'Quitar del filtro a' : 'Ver las referencias de'} ${esc(c.name)}">
-        <span class="wl__who">${avatar(c.name, ' av--l')}<span><b>${esc(c.name)}</b><small class="mono">${c.lead ? `Responsable de ${fmt(c.lead)}` : 'Sin proyectos a su cargo'}</small></span><em>${fmt(c.total)}<small class="mono">${c.total === 1 ? 'proyecto' : 'proyectos'}</small></em></span>
+        <span class="wl__who"><span class="wl__ring" style="--v:${c.rel.toFixed(3)}" title="Carga ${pct(c.rel)} respecto a la persona más cargada">${avatar(c.name, ' av--l')}</span><span><b>${esc(c.name)}</b>${c.free ? '<small class="mono wl__free">Más disponible</small>' : `<small class="mono">Carga ${pct(c.rel)}${c.lead ? ` · responsable de ${fmt(c.lead)}` : ''}</small>`}</span><em>${fmt(c.total)}<small class="mono">${c.total === 1 ? 'proyecto' : 'proyectos'}</small></em></span>
         <span class="wl__bar" style="--w:${(c.total / top).toFixed(3)}" role="img" aria-label="${c.open} abiertos, ${c.late} con retraso, ${c.closed} cerrados">
           ${c.onTime ? `<i data-k="open" style="flex:${c.onTime}"></i>` : ''}${c.late ? `<i data-k="late" style="flex:${c.late}"></i>` : ''}${c.closed ? `<i data-k="closed" style="flex:${c.closed}"></i>` : ''}
         </span>
@@ -50,7 +56,7 @@ export function workload(el, rows, { people = [], soonDays = 30, picked = [], on
     <button type="button" class="mv__arrow mv__arrow--next" data-slide="1" aria-label="Más personas" hidden><i></i></button>
     </div>
     <p class="wl__none mono" data-none hidden>Ninguna persona coincide con la búsqueda.</p>
-    <p class="wl__key mono"><i data-k="open"></i>Abiertos en plazo<i data-k="late"></i>Abiertos con retraso<i data-k="closed"></i>Cerrados · pulsa una o varias personas para ver solo sus referencias</p>`;
+    <p class="wl__key mono"><i data-k="open"></i>Abiertos en plazo<i data-k="late"></i>Abiertos con retraso<i data-k="closed"></i>Cerrados<i data-k="ring"></i>Anillo: carga frente a la persona más cargada (un retraso cuenta doble) · pulsa una o varias personas para ver solo sus referencias</p>`;
   const rail = el.querySelector('.wl');
   rail.scrollLeft = keep;
   const arrows = () => {
@@ -73,6 +79,7 @@ export function workload(el, rows, { people = [], soonDays = 30, picked = [], on
     el._wl = true;
     el.addEventListener('click', (e) => {
       const b = e.target.closest('[data-person]'), s = e.target.closest('[data-slide]');
+      if (e.target.closest('[data-sort]')) { el._sort = !el._sort; el.querySelector('.wl').scrollLeft = 0; el._redraw?.(); return; }
       if (b) el._onPick?.(b.dataset.person);
       if (s) { const r = el.querySelector('.wl'); r.scrollBy({ left: Number(s.dataset.slide) * Math.max(320, r.clientWidth * 0.8), behavior: 'smooth' }); }
     });
@@ -86,6 +93,7 @@ export function workload(el, rows, { people = [], soonDays = 30, picked = [], on
   }
   el._arrows = arrows;
   el._onPick = onPick;
+  el._redraw = () => workload(el, rows, { people, soonDays, picked, onPick });
 }
 
 const COLS = [
@@ -113,7 +121,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   // Una referencia terminada sin feedback recibido es un aviso: es el momento de pedírselo al cliente
   rows.forEach((r) => { r.done = isDone(r.state); r.due = due(r, soonDays, now); r.fbMiss = feedback && r.done && !r.fbDone; });
   el.classList.toggle('has-fb', feedback);
-  const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set() });
+  const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set([...states, ...rows.map((r) => r.state)].filter((x) => x && isDone(x))) }); // los estados cerrados empiezan plegados
   const date = (t) => (t === null ? '—' : new Date(t).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }));
   const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), locale));
   const yearsOf = (key) => uniq(rows.map((r) => (r[key] === null ? null : String(new Date(r[key]).getFullYear()))));
