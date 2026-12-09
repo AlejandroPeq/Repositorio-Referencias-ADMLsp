@@ -2275,7 +2275,14 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .wl__key i { width: 10px; height: 10px; border-radius: 2px; }
 .wl__key i:not(:first-child) { margin-left: var(--sp-4); }
 
-.trk { display: grid; gap: var(--sp-4); --trk: minmax(220px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px minmax(190px, 1.2fr); }
+.trk { display: grid; gap: var(--sp-4); --trk-h: ; --trk: minmax(220px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px var(--trk-h) minmax(190px, 1.2fr); }
+/* Columna opcional de horas estimadas, tras la fecha de fin */
+.trk.has-hours { --trk-h: 116px; }
+.trk.has-hours .trk__scroll > * { min-width: 1340px; }
+.trk__hours { justify-self: end; padding-right: var(--sp-4); font-size: 0.86rem; color: var(--c-ink); white-space: nowrap; }
+.trk__hours small { color: var(--c-ink-3); }
+.trk__hours.is-none { color: var(--c-ink-3); }
+.trk__head [data-sort="hours"] { justify-self: end; padding-right: var(--sp-4); }
 .trk__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-ink-3); }
 .trk__tools label { display: flex; align-items: center; gap: var(--sp-2); }
 .trk__tools .select { width: auto; min-width: 11em; min-height: 34px; border-radius: var(--radius-pill); padding-left: var(--sp-4); color: var(--c-ink); }
@@ -2285,7 +2292,7 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .trk__tools .panels__reset { margin-left: auto; }
 .trk__scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--c-line-strong) transparent; }
 .trk__scroll > * { min-width: 1040px; }
-.trk.has-fb { --trk: minmax(220px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px minmax(180px, 1.2fr) 170px; }
+.trk.has-fb { --trk: minmax(220px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px var(--trk-h) minmax(180px, 1.2fr) 170px; }
 .trk.has-fb .trk__scroll > * { min-width: 1220px; }
 .trk:not(.has-fb) [data-sort="fb"], .trk:not(.has-fb) .sel:has([data-f="fb"]), .trk:not(.has-fb) [data-f="fb"] { display: none; }
 .trk__fb { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: var(--stroke) solid var(--c-line); border-radius: var(--radius-pill); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--c-ink-3); }
@@ -2499,7 +2506,7 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 
 /* Listados de referencias: código junto al cliente y, en Proyectos, la valoración del cliente como última columna */
 .trk__code { margin-right: 0.6em; padding: 1px 6px; border: var(--stroke) solid var(--c-line); border-radius: var(--radius-s); font-size: 10px; letter-spacing: 0.04em; color: var(--c-ink-2); }
-.trk.is-rating { --trk: minmax(240px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px minmax(170px, 1.1fr) minmax(190px, 1.1fr); }
+.trk.is-rating { --trk: minmax(240px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px var(--trk-h) minmax(170px, 1.1fr) minmax(190px, 1.1fr); }
 .trk__rate { grid-template-columns: minmax(0, 1fr) 4.6em; }
 .trk__rate.is-none b small { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
 .kpi__n > span[title] { cursor: help; }

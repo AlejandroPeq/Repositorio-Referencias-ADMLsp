@@ -51,7 +51,7 @@ async function start() {
 
   const TRK = config.insights?.tracking || {};
   const soonDays = TRK.soonDays ?? 30;
-  const F = { lead: 'responsable', crew: 'equipo', start: 'fecha_inicio', end: 'fecha_fin', progress: TRK.progress || 'progreso', rating: 'satisfaccion', code: TRK.code || 'codigo', short: 'titulo_corto', ...(config.mine?.fields || {}) };
+  const F = { lead: 'responsable', crew: 'equipo', start: 'fecha_inicio', end: 'fecha_fin', progress: TRK.progress || 'progreso', rating: 'satisfaccion', code: TRK.code || 'codigo', short: 'titulo_corto', hours: 'horas_estimadas', ...(config.mine?.fields || {}) };
   const fields = new Map((layer?.all || []).map((f) => [f.name.toLowerCase(), f]));
   const raw = (r, name) => { const k = Object.keys(r.attrs || {}).find((x) => x.toLowerCase() === String(name).toLowerCase()); return k ? r.attrs[k] : null; };
   const num = (r, name) => { const v = raw(r, name); return v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v); };
@@ -60,6 +60,7 @@ async function start() {
   const stField = fields.get(String(config.fields?.status || 'estado').toLowerCase());
   const stNames = stField?.domain?.codedValues?.map((c) => c.name) || [...new Set(all.map((r) => r.status).filter(Boolean))];
   const canEdit = document.body.classList.contains('is-editor');
+  const hoursField = fields.has(String(F.hours).toLowerCase());
   const now = Date.now();
 
   if (!fields.has(F.lead) && !fields.has(F.crew)) {
@@ -75,7 +76,7 @@ async function start() {
     return {
       r, id: r.id, title: raw(r, F.short) || r.title, sub: [r.client, r.sector].filter(Boolean).join(' · '), code: String(raw(r, F.code) ?? '').trim(),
       find: r.title, lead, team, start: num(r, F.start), end: num(r, F.end), state: r.status || '', progress: num(r, F.progress),
-      rating: num(r, F.rating), href: canEdit ? `editor.html#ref=${encodeURIComponent(r.id)}` : `referencias.html#ref=${encodeURIComponent(r.id)}`,
+      rating: num(r, F.rating), hours: num(r, F.hours), href: canEdit ? `editor.html#ref=${encodeURIComponent(r.id)}` : `referencias.html#ref=${encodeURIComponent(r.id)}`,
       fb, fbDone: /recibido/i.test(fb),
     };
   });
@@ -147,7 +148,7 @@ async function start() {
     const poly = (ks) => ks.map((k, i) => pt(i, k).map((v) => v.toFixed(1)).join(',')).join(' ');
     const mine = top.map((d) => Math.max(0.05, d.n / total));
     const team = base ? top.map((d) => Math.max(0.05, (base.find((b) => b.label === d.label)?.n || 0) / all)) : null;
-    return `<svg class="who__hex" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}" style="--cx:${cx}px;--cy:${cy}px">
+    return `<svg class="who__hex" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}" style="--cx:${cx}px;--cy:${cy}px">
       <defs><radialGradient id="whoFill"><stop offset="0" stop-color="var(--c-accent)" stop-opacity=".05"/><stop offset="1" stop-color="var(--c-accent)" stop-opacity=".34"/></radialGradient></defs>
       ${[0.25, 0.5, 0.75, 1].map((k) => `<polygon class="who__ring" points="${poly(top.map(() => k))}"/>`).join('')}
       ${top.map((_, i) => { const [x, y] = pt(i, 1); return `<line class="who__ring" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`; }).join('')}
@@ -251,11 +252,14 @@ async function start() {
     const meanR = rated.length ? rated.reduce((s, x) => s + x.rating, 0) / rated.length : null;
     const noFb = done.filter((x) => fbField && !x.fbDone);
     const leads = list.filter((x) => x.role === 'lead').length;
+    const withH = list.filter((x) => x.hours !== null), sumH = withH.reduce((s, x) => s + x.hours, 0);
+    const openH = open.filter((x) => x.hours !== null).reduce((s, x) => s + x.hours, 0);
     $('#kpisMine').innerHTML = [
       kpi([{ n: fmt(list.length), label: list.length === 1 ? 'Referencia' : 'Referencias', note: everyone ? '' : `<em>${fmt(leads)} como responsable · ${fmt(list.length - leads)} en equipo</em>` }]),
       kpi([{ n: fmt(open.length), label: 'Abiertas' }, { n: fmt(done.length), label: 'Finalizadas' }], { meter: list.length ? done.length / list.length : NaN }),
       kpi([{ n: fmt(late.length), label: 'Con retraso' }, { n: fmt(soon.length), label: `Vencen en ${soonDays} días` }]),
       kpi([meanP === null ? null : { n: pct(meanP), label: 'Progreso medio de las abiertas' }], { meter: meanP === null ? NaN : meanP / 100 }),
+      hoursField && withH.length ? kpi([{ n: `${fmt(sumH, { maximumFractionDigits: 0 })}<small>h</small>`, label: 'Horas estimadas', note: `<em>${fmt(openH, { maximumFractionDigits: 0 })} h en las abiertas</em>` }]) : '',
       kpi([satField ? { n: meanR === null ? '—' : `${fmt(meanR, { maximumFractionDigits: 1 })}<small>/ 10</small>`, label: 'Valoración media de los clientes' } : null,
         fbField && done.length ? { n: fmt(noFb.length), label: 'Finalizadas sin feedback' } : null], { gold: true }),
     ].join('');
@@ -263,7 +267,7 @@ async function start() {
     // Lista por estado (la misma de Seguimiento) y calendario
     const listEl = $('#chMineList');
     // Los filtros de la lista se conservan al cambiar de persona o de papel
-    tracking(listEl, list.map(({ r, role: _, ...x }) => ({ ...x })), { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb' });
+    tracking(listEl, list.map(({ r, role: _, ...x }) => ({ ...x })), { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb', hours: hoursField });
     const timed = list.map((x) => {
       const s = x.start, e = x.end ?? (s !== null ? s + 30.44 * DAY : null);
       return s !== null && e > s ? { label: x.title, start: s, end: e, tip: `${x.r.title}|${day(s)} → ${day(e)}|${x.r.client || ''}` } : null;

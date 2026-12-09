@@ -123,7 +123,7 @@ const robot = (m) => `<svg class="trk__bot" viewBox="0 0 24 24" role="img" aria-
  *         fb (estado del feedback del cliente, texto), fbDone (¿recibido?)}]. Con feedback: false no hay columna de feedback.
  * states: orden de los estados (dominio de la capa); el resto van al final como «Sin estado».
  */
-export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', onChange } = {}) {
+export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', hours = false, onChange } = {}) {
   const now = Date.now();
   // last: qué enseña la última columna. 'fb', el estado del feedback; 'rating', la nota del cliente (0-10) con su barra
   const rating = last === 'rating';
@@ -132,6 +132,9 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   rows.forEach((r) => { r.done = isDone(r.state); r.due = due(r, soonDays, now); r.fbMiss = !rating && feedback && r.done && !r.fbDone; });
   el.classList.toggle('has-fb', feedback || rating);
   el.classList.toggle('is-rating', rating);
+  // hours: columna «Horas estimadas» tras la fecha de fin (cada fila trae r.hours, en horas, o null)
+  el.classList.toggle('has-hours', hours);
+  const hrs = (v) => (v === null || v === undefined ? '—' : `${fmt(v, { maximumFractionDigits: 0 })}<small> h</small>`);
   const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set([...states, ...rows.map((r) => r.state)].filter((x) => x && isDone(x))) }); // los estados cerrados empiezan plegados
   const date = (t) => (t === null ? '—' : new Date(t).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }));
   const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), locale));
@@ -147,13 +150,14 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         <button type="button" class="panels__reset" data-clear hidden>Limpiar filtros</button>
       </div>
       <div class="trk__scroll">
-        <div class="trk__head mono" role="row">${COLS.map((c) => ({ ...c, label: rating && c.key === 'fb' ? 'Valoración' : c.label })).map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
+        <div class="trk__head mono" role="row">${COLS.flatMap((c) => (c.key === 'end' && hours ? [c, { key: 'hours', label: 'Horas estimadas' }] : [c])).map((c) => ({ ...c, label: rating && c.key === 'fb' ? 'Valoración' : c.label })).map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
         <div class="trk__filters mono">
           <input class="input" type="search" data-f="q" placeholder="Buscar referencia, cliente o código" aria-label="Buscar por referencia, cliente, código o imputación">
           <select class="select" data-f="lead" aria-label="Responsable"></select>
           <select class="select" data-add aria-label="Añadir una persona al filtro"></select>
           <select class="select" data-f="start" aria-label="Año de inicio"></select>
           <select class="select" data-f="end" aria-label="Fecha de fin"></select>
+          ${hours ? '<span aria-hidden="true"></span>' : ''}
           <select class="select" data-f="progress" aria-label="Progreso"></select>
           <select class="select" data-f="fb" aria-label="${rating ? 'Valoración del cliente' : 'Feedback del cliente'}"></select>
         </div>
@@ -205,7 +209,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   const rated = (r, f) => (f === 'rated' ? has(r) : f === 'none' ? !has(r) : f === 'high' ? has(r) && r.rating >= 8 : has(r) && r.rating < 8);
   const sorters = {
     title: (r) => norm(r.title), lead: (r) => norm(r.lead) || '￿', team: (r) => -r.team.length,
-    start: (r) => r.start ?? Infinity, end: (r) => r.end ?? Infinity, progress: (r) => (r.progress === null ? -1 : r.progress),
+    start: (r) => r.start ?? Infinity, end: (r) => r.end ?? Infinity, hours: (r) => (r.hours ?? -1) * -1, progress: (r) => (r.progress === null ? -1 : r.progress),
     fb: rating ? (r) => (has(r) ? -r.rating : Infinity) : (r) => (r.fbMiss ? 0 : r.fbDone ? 2 : 1),
   };
 
@@ -244,6 +248,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         <span class="trk__team">${others.length ? `${others.slice(0, 5).map((t) => avatar(t)).join('')}${others.length > 5 ? `<i class="av av--more" data-tip="${esc(others.slice(5).join(', '))}">+${others.length - 5}</i>` : ''}` : '<small class="mono">—</small>'}</span>
         <span class="trk__date">${date(r.start)}</span>
         <span class="trk__date${r.due ? ` is-${r.due}` : ''}"><em>${date(r.end)}</em></span>
+        ${hours ? `<span class="trk__hours mono${r.hours === null || r.hours === undefined ? ' is-none' : ''}">${hrs(r.hours)}</span>` : ''}
         <span class="trk__prog${p === null ? ' is-none' : ''}${p !== null && p >= 100 ? ' is-full' : ''}" style="--v:${p === null ? 0 : (p / 100).toFixed(3)}${!r.done && span !== null ? `;--t:${(span / 100).toFixed(3)}` : ''}">
           <span class="trk__t${!r.done && span !== null ? ' has-mark' : ''}"><i></i></span><b>${p === null ? '—' : `${p}<small>%</small>`}</b></span>
         ${rating ? `<span class="trk__prog trk__rate${rv === null ? ' is-none' : ''}" data-mood="${mood(rv)}" style="--v:${rv === null ? 0 : (rv / 10).toFixed(3)}">${robot(mood(rv))}<span class="trk__t"><i></i></span><b>${rv === null ? '<small class="mono">Sin valorar</small>' : `${note(rv)}<small>/10</small>`}</b></span>`
@@ -255,10 +260,11 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       const mean = withP.length ? Math.round(withP.reduce((s, r) => s + clamp(r.progress), 0) / withP.length) : null;
       const late = g.list.filter((r) => r.due === 'late').length, miss = g.list.filter((r) => r.fbMiss).length;
       const votes = rating ? g.list.filter(has) : [];
+      const sumH = hours ? g.list.reduce((s, r) => s + (Number.isFinite(r.hours) ? r.hours : 0), 0) : 0;
       return `<section class="trk__g${isDone(g.name) ? ' is-done' : ''}">
         <button type="button" class="trk__gh" data-group="${esc(g.key)}" aria-expanded="${open}">
           <i aria-hidden="true"></i><b>${esc(g.name)}</b><span class="mono">${fmt(g.list.length)}</span>
-          <small class="mono">${[mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : '', votes.length ? `Valoración media ${note(votes.reduce((s, r) => s + r.rating, 0) / votes.length)}` : ''].filter(Boolean).join(' · ')}</small>
+          <small class="mono">${[mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : '', votes.length ? `Valoración media ${note(votes.reduce((s, r) => s + r.rating, 0) / votes.length)}` : '', sumH ? `${fmt(sumH, { maximumFractionDigits: 0 })} h estimadas` : ''].filter(Boolean).join(' · ')}</small>
           ${miss ? `<em class="trk__warn mono"><i aria-hidden="true">!</i>${fmt(miss)} sin feedback recibido</em>` : ''}
         </button>
         ${open ? (g.list.length ? g.list.map(row).join('') : '<p class="trk__empty mono">Ninguna referencia en este estado</p>') : ''}
