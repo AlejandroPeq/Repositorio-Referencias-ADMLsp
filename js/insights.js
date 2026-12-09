@@ -667,21 +667,20 @@ async function start() {
         $('#aiLoose').textContent = loose.length ? `${loose.length} con IA sin acciones anotadas · pulsa una línea para ver sus referencias` : 'Pulsa una línea para ver sus referencias';
       }
 
-      // Línea a línea: cuánto pesa, cuándo, en qué sectores y con qué tecnología
+      // Línea a línea: cuánto pesa, cuándo y en qué sectores (la tecnología va en «Con qué la hacemos»)
       const allLines = [...pair.flatMap((w, k) => (w.actions || []).map((name) => ({ name, world: w.name, k }))),
         ...globals.map((name) => ({ name, world: GLOBAL.name || 'Acciones globales', k: 2 }))];
       if (show('pAiLines', allLines.length > 0)) {
         $('#chAiLines').innerHTML = allLines.map((l, i) => {
           const li = inLine(l.name), peak = Math.max(1, ...span.map((y) => li.filter((r) => r.year === y).length));
           const sec = countBy(li, (r) => r.sector).slice(0, 2).map((s) => s.label).join(', ');
-          const tech = countBy(li, (r) => r.technologies).slice(0, 3).map((s) => s.label).join(', ');
           return `<article class="ailine${l.k === 1 ? ' is-b' : l.k === 2 ? ' is-g' : ''}${li.length ? '' : ' is-empty'}" tabindex="0" role="button" data-line="${esc(l.name)}" style="--k:${i}">
             <small>${esc(l.world)}</small>
             <h3>${esc(l.name)}</h3>
             <span class="ailine__n">${fmt(li.length)}<em>${li.length === 1 ? 'proyecto' : 'proyectos'} · ${Math.round((li.length / ai.length) * 100)} % de la IA</em></span>
             <span class="ailine__bar" style="--v:${li.length / ai.length}"><i></i></span>
             <span class="ailine__years" title="Proyectos por año">${span.map((y) => `<i style="--v:${li.filter((r) => r.year === y).length / peak};"></i>`).join('')}</span>
-            ${li.length ? `${sec ? `<p><b>Sectores</b>${esc(sec)}</p>` : ''}${tech ? `<p><b>Con</b>${esc(tech)}</p>` : ''}<p><b>Clientes</b>${fmt(countBy(li, (r) => r.client).length)}</p>` : '<p>Aún sin referencias en esta línea.</p>'}
+            ${li.length ? `${sec ? `<p><b>Sectores</b>${esc(sec)}</p>` : ''}<p><b>Clientes</b>${fmt(countBy(li, (r) => r.client).length)}</p>` : '<p>Aún sin referencias en esta línea.</p>'}
           </article>`;
         }).join('');
       }

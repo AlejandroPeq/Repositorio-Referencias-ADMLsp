@@ -906,7 +906,7 @@ body:not(.is-insights) .nav__links a.is-locked:not(.is-team), body:not(.is-edito
 .gantt__t i { position: absolute; top: -4px; bottom: -4px; border-left: var(--stroke) solid var(--c-line); }
 .gantt__t u { position: absolute; top: -4px; bottom: -4px; border-left: 1px dashed var(--c-accent-2); }
 .gantt__now { display: inline-block; height: 12px; border-left: 1px dashed var(--c-accent-2); }
-.gantt__t b { position: absolute; top: calc(50% - var(--bar) / 2); height: var(--bar); min-width: 4px; border-radius: 4px; background: var(--c-glass-tint); opacity: 0.6; transition: background var(--dur-1), opacity var(--dur-1); }
+.gantt__t b { position: absolute; top: calc(50% - var(--bar) / 2); height: var(--bar); min-width: 4px; border-radius: 4px; background: var(--c-accent); opacity: 0.85; transition: background var(--dur-1), opacity var(--dur-1); }
 .gantt__r:hover b, .gantt__r:focus-visible b { background: var(--c-accent); opacity: 1; }
 .gantt__r:hover .gantt__l { color: var(--c-ink); }
 .gantt__r--axis .gantt__t { height: 16px; }
