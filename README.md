@@ -349,3 +349,10 @@ tipografías incrustadas y lo pinta en un lienzo.
 - **Vistas en pestañas**: Referencias, Calendario e IA en un solo panel (una a la vez, sin scroll largo). La pestaña queda en la dirección (`#vista=cal`, `#vista=ai`); las que no tienen datos no aparecen.
 - **Filtrar desde el perfil**: pulsar un vértice del hexágono, una de las tecnologías o servicios de la derecha, o una línea del gráfico de IA filtra las vistas a las referencias que la tienen (la de IA abre la lista). El filtro se ve junto a las pestañas y se quita con ×. Los indicadores y el perfil no cambian.
 - En el gráfico de IA salen todas las acciones globales, también las que aún no tienen proyectos (atenuadas; esas no filtran).
+
+## Vista previa al compartir enlaces
+
+- Cada página lleva etiquetas Open Graph y Twitter con título, descripción e imagen (`resources/images/og-portada.jpg`, 1200 × 630, captura de la portada).
+- Las redes no ejecutan JavaScript: la dirección pública (`https://alejandropeq.github.io/Repositorio-Referencias-ADMLsp/`) está escrita en cada `<head>`. Si cambia `feedback.publicUrl`, hay que cambiarla también ahí.
+- Para regenerar la imagen: con el servidor local en marcha, `chrome --headless=new --window-size=1200,630 --virtual-time-budget=9000 --screenshot=og-portada.png http://localhost:5173/index.html` y pasarla a JPG.
+- Teams, WhatsApp o LinkedIn guardan la vista previa en caché: un enlace ya compartido puede tardar en cambiar (LinkedIn la refresca con su Post Inspector).
