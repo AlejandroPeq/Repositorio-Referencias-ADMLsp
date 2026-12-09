@@ -9,7 +9,7 @@
     "logoAlt": "Esri España"
   },
   "arcgis": {
-    "sdkVersion": "5.2",
+    "sdkVersion": "5.1",
     "portalUrl": "https://www.arcgis.com",
     "oauthAppId": "Pt7NimKPf8u3G1Zq",
     "itemId": "e1aa3e7ace964f6bbacca26a22442dc1",
@@ -76,7 +76,7 @@
       "navigation",
       "data-exploration"
     ],
-    "log": true
+    "log": false
   },
   "insights": {
     "recentDays": 30,
@@ -121,7 +121,9 @@
     },
     "tracking": {
       "progress": "progreso",
-      "soonDays": 30
+      "soonDays": 30,
+      "code": "codigo",
+      "search": []
     }
   },
   "home": {
@@ -173,7 +175,6 @@
           "titulo",
           "titulo_corto",
           "cliente",
-          "cliente_tipo",
           "sector",
           "subsector",
           "tipo_proyecto",
@@ -295,7 +296,6 @@
       "municipio"
     ],
     "copyFields": [
-      "cliente_tipo",
       "sector",
       "subsector",
       "tipo_proyecto",
@@ -325,7 +325,6 @@
           "local"
         ],
         "values": {
-          "cliente_tipo": "Administración local",
           "sector": "Administración local",
           "tipo_proyecto": "Desarrollo a medida",
           "despliegue": "ArcGIS Online",
@@ -503,7 +502,7 @@
           "emisiones"
         ],
         "values": {
-          "sector": "Transporte",
+          "sector": "Transportes y Logística",
           "tipo_proyecto": "Desarrollo a medida",
           "tecnologias": [
             "ArcGIS Online",
@@ -546,7 +545,7 @@
           "tipo_proyecto": "Desarrollo a medida",
           "tecnologias": [
             "ArcGIS Maps SDK for JavaScript",
-            "ArcGIS AI Assistants"
+            "IA"
           ],
           "servicios": [
             "Consultoría"
@@ -639,12 +638,11 @@
         "ArcGIS Hub",
         "ArcGIS Survey123",
         "ArcGIS Field Maps",
-        "ArcGIS Insights",
         "ArcGIS Urban",
         "ArcGIS Indoors",
         "ArcGIS Utility Network",
         "ArcGIS Image Server",
-        "ArcGIS GeoEvent Server",
+        "ArcGIS Apps",
         "ArcGIS Velocity",
         "ArcGIS Knowledge",
         "ArcGIS Workflow Manager",
@@ -652,8 +650,13 @@
         "ArcGIS Data Pipelines",
         "ArcGIS Notebooks",
         "ArcGIS API for Python",
-        "ArcGIS AI Assistants",
-        "Python"
+        "IA",
+        "Python",
+        "ArcGIS Network Analyst",
+        "ArcGIS 3D",
+        "ArcGIS Platform",
+        "ArcGIS Nova",
+        "ArcGIS Cowork"
       ],
       "servicios": [
         "SAT",
@@ -741,7 +744,10 @@
       "end": "fecha_fin",
       "year": "anio",
       "months": "duracion_meses",
-      "yearOf": "end"
+      "yearOf": "start"
+    },
+    "defaults": {
+      "estado_feedback_cliente": "Pendiente de envío"
     }
   },
   "feedback": {

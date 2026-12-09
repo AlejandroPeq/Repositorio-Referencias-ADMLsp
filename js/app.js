@@ -13,8 +13,10 @@ export const pad = (n, len = 3) => String(n).padStart(len, '0');
 
 let locale = 'es-ES';
 let currency = 'EUR';
-export const fmt = (n, opts) => new Intl.NumberFormat(locale, opts).format(n);
-export const money = (n) => fmt(n, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 });
+// Formato numérico único: punto para los miles (también en cifras de cuatro dígitos) y coma para los decimales
+export const fmt = (n, opts) => new Intl.NumberFormat(locale, { useGrouping: 'always', ...opts }).format(n);
+// Importes con la cifra completa, sin abreviar en «mil» o «M»
+export const money = (n) => fmt(n, { style: 'currency', currency, maximumFractionDigits: 0 });
 
 // --- Cambio de página suavizado. La página que se va se funde antes de navegar y la que llega entra
 // con un fundido (css: page-in). Vale para cualquier enlace interno y para go(url).

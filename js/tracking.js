@@ -2,6 +2,7 @@
 // con su responsable, su equipo, las fechas previstas y el progreso. La lista se filtra por cualquier columna
 // y se ordena pulsando su cabecera; las referencias terminadas pasan a la lista de su estado.
 import { esc, fmt } from './app.js';
+import { cap } from './cap.js';
 
 const DAY = 864e5;
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -110,17 +111,27 @@ const PROG = [
 ];
 const inProg = (p, f) => (f === 'none' ? p === null : p !== null && (f === '100' ? p >= 100 : p >= Number(f) && p < Math.min(100, Number(f) + 25)));
 
+// Valoración del cliente: cara de robot según la nota (contento desde 8, neutro desde 5, triste por debajo; apagado sin nota)
+const mood = (v) => (v === null ? 'off' : v >= 8 ? 'happy' : v >= 5 ? 'ok' : 'sad');
+const MOUTH = { happy: 'M8.5 14.6q3.5 3 7 0', ok: 'M9 15.6h6', sad: 'M8.5 16.6q3.5-3 7 0', off: 'M10 15.6h4' };
+const MOOD = { happy: 'Cliente contento', ok: 'Valoración normal', sad: 'Cliente descontento', off: 'Sin valorar' };
+const robot = (m) => `<svg class="trk__bot" viewBox="0 0 24 24" role="img" aria-label="${MOOD[m]}"><path d="M12 2.6v2.6"/><circle cx="12" cy="2.4" r="1" class="f"/><rect x="4.5" y="5.4" width="15" height="14.2" rx="4.2"/><path d="M2.4 11v3.4M21.6 11v3.4"/>${m === 'off' ? '<path d="M8 10.8h2.4M13.6 10.8H16"/>' : '<circle cx="9.2" cy="10.6" r="1.25" class="f"/><circle cx="14.8" cy="10.6" r="1.25" class="f"/>'}<path d="${MOUTH[m]}"/></svg>`;
+
 /**
  * Lista de seguimiento.
  * rows: [{id, title, sub, lead, team: [nombres], start, end (ms | null), state, progress (0–100 | null), href,
  *         fb (estado del feedback del cliente, texto), fbDone (¿recibido?)}]. Con feedback: false no hay columna de feedback.
  * states: orden de los estados (dominio de la capa); el resto van al final como «Sin estado».
  */
-export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, onChange } = {}) {
+export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', onChange } = {}) {
   const now = Date.now();
+  // last: qué enseña la última columna. 'fb', el estado del feedback; 'rating', la nota del cliente (0-10) con su barra
+  const rating = last === 'rating';
+  const note = (v) => fmt(v, { maximumFractionDigits: 1 });
   // Una referencia terminada sin feedback recibido es un aviso: es el momento de pedírselo al cliente
-  rows.forEach((r) => { r.done = isDone(r.state); r.due = due(r, soonDays, now); r.fbMiss = feedback && r.done && !r.fbDone; });
-  el.classList.toggle('has-fb', feedback);
+  rows.forEach((r) => { r.done = isDone(r.state); r.due = due(r, soonDays, now); r.fbMiss = !rating && feedback && r.done && !r.fbDone; });
+  el.classList.toggle('has-fb', feedback || rating);
+  el.classList.toggle('is-rating', rating);
   const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set([...states, ...rows.map((r) => r.state)].filter((x) => x && isDone(x))) }); // los estados cerrados empiezan plegados
   const date = (t) => (t === null ? '—' : new Date(t).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }));
   const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), locale));
@@ -136,15 +147,15 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         <button type="button" class="panels__reset" data-clear hidden>Limpiar filtros</button>
       </div>
       <div class="trk__scroll">
-        <div class="trk__head mono" role="row">${COLS.map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
+        <div class="trk__head mono" role="row">${COLS.map((c) => ({ ...c, label: rating && c.key === 'fb' ? 'Valoración' : c.label })).map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
         <div class="trk__filters mono">
-          <input class="input" type="search" data-f="q" placeholder="Buscar referencia o cliente" aria-label="Buscar referencia o cliente">
+          <input class="input" type="search" data-f="q" placeholder="Buscar referencia, cliente o código" aria-label="Buscar por referencia, cliente, código o imputación">
           <select class="select" data-f="lead" aria-label="Responsable"></select>
           <select class="select" data-add aria-label="Añadir una persona al filtro"></select>
           <select class="select" data-f="start" aria-label="Año de inicio"></select>
           <select class="select" data-f="end" aria-label="Fecha de fin"></select>
           <select class="select" data-f="progress" aria-label="Progreso"></select>
-          <select class="select" data-f="fb" aria-label="Feedback del cliente"></select>
+          <select class="select" data-f="fb" aria-label="${rating ? 'Valoración del cliente' : 'Feedback del cliente'}"></select>
         </div>
         <div class="trk__body"></div>
       </div>`;
@@ -184,27 +195,30 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
     options('start', yearsOf('start'), 'Cualquiera');
     options('end', [['late', 'Con retraso'], ['soon', `Vence en ${soonDays} días`], ['none', 'Sin fecha de fin'], ...yearsOf('end').map((y) => [y, y])], 'Cualquiera');
     options('progress', PROG.slice(1), PROG[0][1]);
-    options('fb', [['done', 'Recibido'], ['todo', 'Sin recibir'], ['miss', 'Finalizadas sin feedback']], 'Cualquiera');
+    options('fb', rating ? [['rated', 'Con valoración'], ['none', 'Sin valorar'], ['high', '8 o más'], ['low', 'Menos de 8']]
+      : [['done', 'Recibido'], ['todo', 'Sin recibir'], ['miss', 'Finalizadas sin feedback']], 'Cualquiera');
     el.querySelector('[data-f="q"]').value = st.f.q;
   };
   el._fill();
 
+  const has = (r) => r.rating !== null && r.rating !== undefined;
+  const rated = (r, f) => (f === 'rated' ? has(r) : f === 'none' ? !has(r) : f === 'high' ? has(r) && r.rating >= 8 : has(r) && r.rating < 8);
   const sorters = {
     title: (r) => norm(r.title), lead: (r) => norm(r.lead) || '￿', team: (r) => -r.team.length,
     start: (r) => r.start ?? Infinity, end: (r) => r.end ?? Infinity, progress: (r) => (r.progress === null ? -1 : r.progress),
-    fb: (r) => (r.fbMiss ? 0 : r.fbDone ? 2 : 1),
+    fb: rating ? (r) => (has(r) ? -r.rating : Infinity) : (r) => (r.fbMiss ? 0 : r.fbDone ? 2 : 1),
   };
 
   el._draw = () => {
     const f = st.f, q = norm(f.q);
-    const list = rows.filter((r) => (!q || norm(`${r.title} ${r.sub}`).includes(q))
+    const list = rows.filter((r) => (!q || norm(`${r.title} ${r.sub} ${r.code || ''} ${r.find || ''}`).includes(q))
       && (!f.state || r.state === f.state)
       && (!f.lead || r.lead === f.lead)
       && (!st.who.length || st.who.some((p) => norm(r.lead) === norm(p) || r.team.some((t) => norm(t) === norm(p))))
       && (!f.start || (r.start !== null && String(new Date(r.start).getFullYear()) === f.start))
       && (!f.end || (f.end === 'late' || f.end === 'soon' ? r.due === f.end : f.end === 'none' ? r.end === null : r.end !== null && String(new Date(r.end).getFullYear()) === f.end))
       && (!f.progress || inProg(r.progress, f.progress))
-      && (!f.fb || (f.fb === 'done' ? r.fbDone : f.fb === 'miss' ? r.fbMiss : !r.fbDone)));
+      && (!f.fb || (rating ? rated(r, f.fb) : f.fb === 'done' ? r.fbDone : f.fb === 'miss' ? r.fbMiss : !r.fbDone)));
     const pick = sorters[st.sort.key];
     list.sort((a, b) => { const x = pick(a), y = pick(b); return (x < y ? -1 : x > y ? 1 : 0) * st.sort.dir || norm(a.title).localeCompare(norm(b.title)); });
 
@@ -221,32 +235,41 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       const span = r.start !== null && r.end !== null && r.end > now && r.end > r.start ? clamp(((now - r.start) / (r.end - r.start)) * 100) : null;
       const tip = [r.title, p === null ? 'Progreso sin anotar' : `Progreso: ${p} %`, !r.done && span !== null ? `Plazo transcurrido: ${Math.round(span)} %` : '',
         r.due === 'late' ? `Con retraso: debía terminar el ${date(r.end)}` : r.due === 'soon' ? `Vence el ${date(r.end)}` : '',
-        r.fbMiss ? 'Terminada y sin feedback del cliente recibido' : ''].filter(Boolean).join('|');
+        r.fbMiss ? 'Terminada y sin feedback del cliente recibido' : '', rating ? (has(r) ? `Valoración del cliente: ${note(r.rating)} de 10` : 'Sin valoración del cliente') : ''].filter(Boolean).join('|');
+      const rv = has(r) ? Math.min(10, Math.max(0, r.rating)) : null;
       const others = r.team.filter((t) => norm(t) !== norm(r.lead));
       return `<a class="trk__row${r.done ? ' is-done' : ''}" role="row" href="${r.href}" style="--k:${Math.min(i, 14)}" data-tip="${esc(tip)}">
-        <span class="trk__name"><b>${esc(r.title)}</b><small>${esc(r.sub)}</small></span>
+        <span class="trk__name"><b>${esc(r.title)}</b><small>${r.code ? `<span class="trk__code mono">${esc(r.code)}</span>` : ''}${esc(r.sub)}</small></span>
         <span class="trk__lead">${r.lead ? `${avatar(r.lead, ' av--lead')}<span>${esc(r.lead)}</span>` : '<small class="mono">Sin responsable</small>'}</span>
         <span class="trk__team">${others.length ? `${others.slice(0, 5).map((t) => avatar(t)).join('')}${others.length > 5 ? `<i class="av av--more" data-tip="${esc(others.slice(5).join(', '))}">+${others.length - 5}</i>` : ''}` : '<small class="mono">—</small>'}</span>
         <span class="trk__date">${date(r.start)}</span>
         <span class="trk__date${r.due ? ` is-${r.due}` : ''}"><em>${date(r.end)}</em></span>
         <span class="trk__prog${p === null ? ' is-none' : ''}${p !== null && p >= 100 ? ' is-full' : ''}" style="--v:${p === null ? 0 : (p / 100).toFixed(3)}${!r.done && span !== null ? `;--t:${(span / 100).toFixed(3)}` : ''}">
           <span class="trk__t${!r.done && span !== null ? ' has-mark' : ''}"><i></i></span><b>${p === null ? '—' : `${p}<small>%</small>`}</b></span>
-        ${feedback ? `<span class="trk__fb mono" data-k="${r.fbMiss ? 'miss' : r.fbDone ? 'done' : 'todo'}">${r.fbMiss ? '<i aria-hidden="true">!</i>Falta feedback' : r.fbDone ? '<i aria-hidden="true"></i>Recibido' : esc(r.fb || 'Sin estado')}</span>` : ''}
+        ${rating ? `<span class="trk__prog trk__rate${rv === null ? ' is-none' : ''}" data-mood="${mood(rv)}" style="--v:${rv === null ? 0 : (rv / 10).toFixed(3)}">${robot(mood(rv))}<span class="trk__t"><i></i></span><b>${rv === null ? '<small class="mono">Sin valorar</small>' : `${note(rv)}<small>/10</small>`}</b></span>`
+        : feedback ? `<span class="trk__fb mono" data-k="${r.fbMiss ? 'miss' : r.fbDone ? 'done' : 'todo'}">${r.fbMiss ? '<i aria-hidden="true">!</i>Falta feedback' : r.fbDone ? '<i aria-hidden="true"></i>Recibido' : esc(r.fb || 'Sin estado')}</span>` : ''}
       </a>`;
     };
     el.querySelector('.trk__body').innerHTML = groups.length ? groups.map((g) => {
       const withP = g.list.filter((r) => r.progress !== null), open = !st.shut.has(g.key);
       const mean = withP.length ? Math.round(withP.reduce((s, r) => s + clamp(r.progress), 0) / withP.length) : null;
       const late = g.list.filter((r) => r.due === 'late').length, miss = g.list.filter((r) => r.fbMiss).length;
+      const votes = rating ? g.list.filter(has) : [];
       return `<section class="trk__g${isDone(g.name) ? ' is-done' : ''}">
         <button type="button" class="trk__gh" data-group="${esc(g.key)}" aria-expanded="${open}">
           <i aria-hidden="true"></i><b>${esc(g.name)}</b><span class="mono">${fmt(g.list.length)}</span>
-          <small class="mono">${[mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : ''].filter(Boolean).join(' · ')}</small>
+          <small class="mono">${[mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : '', votes.length ? `Valoración media ${note(votes.reduce((s, r) => s + r.rating, 0) / votes.length)}` : ''].filter(Boolean).join(' · ')}</small>
           ${miss ? `<em class="trk__warn mono"><i aria-hidden="true">!</i>${fmt(miss)} sin feedback recibido</em>` : ''}
         </button>
         ${open ? (g.list.length ? g.list.map(row).join('') : '<p class="trk__empty mono">Ninguna referencia en este estado</p>') : ''}
       </section>`;
     }).join('') : '<p class="trk__empty mono">Ninguna referencia cumple esos filtros.</p>';
+    // Cada estado enseña sus diez primeras referencias; lo que se haya ampliado se conserva al reordenar o filtrar
+    st.caps = st.caps || {};
+    el.querySelectorAll('.trk__g').forEach((g) => {
+      const key = g.querySelector('.trk__gh')?.dataset.group || '';
+      cap(g, '.trk__row', { state: st.caps[key] || (st.caps[key] = { n: 10 }) });
+    });
   };
   el._draw();
 

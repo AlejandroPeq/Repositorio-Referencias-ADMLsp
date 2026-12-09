@@ -657,6 +657,13 @@ async function start() {
       if (input.tagName === 'SELECT' && xv && ![...input.options].some((o) => o.value === xv)) input.add(new Option(xv, xv));
       input.value = xv;
       xStart[f.name] = input.value;
+      // Referencia nueva: valor por defecto de la configuración (editor.defaults). No cuenta como valor de
+      // partida, así que se guarda con el alta aunque no se toque.
+      const preset = it ? undefined : config.editor?.defaults?.[f.name];
+      if (preset !== undefined && preset !== null) {
+        if (input.tagName === 'SELECT' && ![...input.options].some((o) => o.value === String(preset))) input.add(new Option(preset, preset));
+        input.value = preset;
+      }
     }
     if (form.elements.lon) {
       form.elements.lon.value = it && Number.isFinite(it.lon) ? it.lon : '';

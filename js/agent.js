@@ -38,6 +38,7 @@ const STYLES = [
   { key: 'bins', label: 'Rejilla', ask: /rejilla|celdas|malla|cuadricula/ },
   { key: 'cluster', label: 'Clústeres', ask: /agrupa|cluster|cumulos/ },
 ];
+const SPREAD = new Set(['heat', 'bins', 'cluster']); // formas que solo tienen sentido con varios resultados
 // Colores de serie y de contraste, leídos de css/style.css para que el mapa use los mismos
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const rgb = (hex) => { const h = hex.replace('#', ''); return [0, 2, 4].map((k) => parseInt(h.slice(k, k + 2), 16)); };
@@ -153,7 +154,9 @@ async function start() {
     const view = map.view;
     if (!view || root.dataset.mode === 'chat') return;
     const right = matchMedia('(max-width: 820px)').matches ? 0 : chat.offsetWidth;
-    view.padding = { top: 0, left: 0, bottom: 0, right };
+    // Con resultados, la tira de fichas tapa la parte baja del mapa: también se reserva
+    const bottom = hits.hidden ? 0 : Math.round(hits.getBoundingClientRect().height);
+    view.padding = { top: 0, left: 0, bottom, right };
   }
   addEventListener('resize', () => setTimeout(fit, 700));
 
@@ -167,9 +170,26 @@ async function start() {
     if (!home || !go) return Promise.resolve();
     const pts = shown.map((r) => r.geom).filter(Boolean);
     if (!pts.length) return Promise.resolve();
-    // Todo dentro del encuadre de partida: se vuelve a él. Si algo queda fuera, se centra en los
-    // resultados sin acercarse más que ese encuadre.
-    return go(pts.every(inHome) ? home.viewpoint : { target: pts, scale: home.scale }, { animate: false }).catch(() => {});
+    // Zoom a la extensión de los resultados, con margen para las balizas y sus nombres. Nunca más cerca
+    // que la escala de «Situar» (provincia, no calle): con un solo resultado, se centra en él a esa escala.
+    fit();
+    const min = agent.situateScale || 1500000, opts = { duration: 1100 };
+    if (pts.length === 1) return go({ center: pts[0], scale: min }, opts).catch(() => {});
+    const view = map.view;
+    // Las referencias llegan en grados; el mapa trabaja en Web Mercator y goTo no proyecta una extensión en grados
+    const merc = view.spatialReference?.isWebMercator && pts[0].spatialReference?.isWGS84;
+    const X = (p) => (merc ? p.x * 111319.49 : p.x), Y = (p) => (merc ? Math.log(Math.tan(Math.PI / 4 + (p.y * Math.PI) / 360)) * 6378137 : p.y);
+    const xs = pts.map(X), ys = pts.map(Y);
+    let [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.1 || 1;
+    x0 -= pad; x1 += pad * 2.5; y0 -= pad; y1 += pad; // a la derecha, más: ahí van los nombres de las balizas
+    // Centro y escala calculados aquí (goTo con una extensión sin tipar solo centra): la escala es la que
+    // hace caber la extensión en la parte visible del mapa, descontando conversación y fichas
+    const pd = view.padding || {}, w = Math.max(200, view.width - (pd.left || 0) - (pd.right || 0)), h = Math.max(160, view.height - (pd.top || 0) - (pd.bottom || 0));
+    const scale = Math.max(min, Math.max((x1 - x0) / w, (y1 - y0) / h) * 96 * 39.37);
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const center = merc ? [cx / 111319.49, (Math.atan(Math.sinh(cy / 6378137)) * 180) / Math.PI] : { type: 'point', x: cx, y: cy, spatialReference: pts[0].spatialReference };
+    return go({ center, scale }, opts).catch(() => {});
   }
 
   // --- Modo: con mapa o solo conversación
@@ -224,6 +244,7 @@ async function start() {
     $('#atlasEmpty').hidden = shown.length > 0;
     $('#hitsN').textContent = shown.length;
     cards.innerHTML = cardsHtml();
+    fit(); // la tira de fichas aparece o desaparece: el mapa ajusta su zona útil
     pins.innerHTML = shown.map((r, k) => (r.geom ? `<div class="pin" data-k="${k}" style="--k:${k}"><button type="button" aria-label="${esc(r.title)}">${k + 1}</button><span>${esc(r.short || r.title)}</span></div>` : '')).join('');
     // Clústeres: un círculo por referencia; los que quedan cerca viajan hasta fundirse en uno
     knots = shown.map((r, k) => (r.geom ? { k, own: r.geom, at: r.geom.clone(), goal: r.geom.clone(), tx: r.geom.x, ty: r.geom.y, size: 22, alpha: 1, count: 1, lead: true, members: [k] } : null)).filter(Boolean);
@@ -269,7 +290,7 @@ async function start() {
       raf = requestAnimationFrame(tick);
       const view = map.view;
       if (!view?.ready || root.dataset.mode !== 'map') return;
-      if (style === 'cluster') {
+      if (root.dataset.style === 'cluster') {
         // Se agrupan las referencias que en pantalla quedan a menos de `reach` píxeles. Cada una
         // se desplaza con suavidad hacia el centro de su grupo (o de vuelta a su sitio al acercar),
         // así que la fusión y la separación se ven como un movimiento, no como un salto.
@@ -362,15 +383,23 @@ async function start() {
 
   async function paint() {
     const mineTurn = ++turn;
-    root.dataset.style = style;
-    $$('#styles [data-style]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === style)));
+    // Con un solo resultado no hay nada que agrupar ni unir: densidad, rejilla, clústeres y conexiones se
+    // ocultan y se ve como referencias, sin olvidar la forma elegida para la próxima consulta
+    const one = shown.filter((r) => r.geom).length < 2;
+    const use = one && SPREAD.has(style) ? 'pins' : style;
+    $$('#styles [data-style]').forEach((b) => { b.hidden = one && SPREAD.has(b.dataset.style); });
+    $('#linksToggle').hidden = one;
+    $('.atlas__styles > i').hidden = one;
+    root.classList.toggle('is-single', one);
+    root.dataset.style = use;
+    $$('#styles [data-style]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === use)));
     $('#linksToggle').setAttribute('aria-pressed', String(linked));
     const old = resultLayers();
     old.forEach((l) => fade(l, 0, 350).then(() => map.view?.map?.remove(l)));
     const view = map.view, pts = shown.map((r, k) => ({ r, k })).filter((p) => p.r.geom);
-    if (!view || style === 'pins' || !pts.length) { say(''); return; }
+    if (!view || use === 'pins' || !pts.length) { say(''); return; }
     // Los clústeres se dibujan como elementos propios (track), para poder animar su fusión
-    if (style === 'cluster') { say('<span>Se funden y se separan según te alejas o te acercas · pulsa un grupo para abrirlo</span>'); return; }
+    if (use === 'cluster') { say('<span>Se funden y se separan según te alejas o te acercas · pulsa un grupo para abrirlo</span>'); return; }
     try {
       const { FeatureLayer, Graphic, typeRenderer, heatRenderer } = await smart();
       if (mineTurn !== turn) return;
@@ -384,7 +413,7 @@ async function start() {
       await layer.when();
       await view.whenLayerView(layer);
       if (mineTurn !== turn) { view.map.remove(layer); return; }
-      if (style === 'type') {
+      if (use === 'type') {
         const { renderer } = await typeRenderer.createRenderer({ layer, view, field: 'grupo', numTypes: 6, defaultSymbolEnabled: true });
         const series = ['--s1', '--s2', '--s3', '--s4', '--s5'].map((v) => rgb(css(v))), other = rgb(css('--s-other'));
         const halo = (c) => ({ type: 'simple-marker', size: 34, color: [...c, 0.3], outline: { color: [...c, 1], width: 2 } });
@@ -392,7 +421,7 @@ async function start() {
         renderer.defaultSymbol = halo(other);
         layer.renderer = renderer;
         say(renderer.uniqueValueInfos.map((u, i) => `<span style="--i:${i}"><i style="--c:rgb(${(series[i] || other).join(' ')})"></i>${esc(u.label ?? u.value)}</span>`).join(''));
-      } else if (style === 'bins') {
+      } else if (use === 'bins') {
         // Rejilla: celdas geográficas coloreadas por cuántas referencias caen dentro
         const cold = rgb(css('--c-accent')), hot = rgb(css('--c-accent-2'));
         layer.renderer = { type: 'simple', symbol: { type: 'simple-marker', size: 6, color: [...hot, 1] } };

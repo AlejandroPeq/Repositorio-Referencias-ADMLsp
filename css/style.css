@@ -25,10 +25,10 @@
   --c-accent-ink: #04121a;
   --c-glass-tint: #8fc4ff;
   --c-ok: #62d9ff;
-  --c-warm: #ffb86b;
+  --c-warm: var(--c-accent-2);
   /* Series categóricas de los gráficos, en orden fijo; --s-other agrupa el resto */
-  --s1: #2fa3d1;
-  --s2: #cf8232;
+  --s1: var(--c-accent);
+  --s2: var(--c-accent-2);
   --s3: #8f76e6;
   --s4: #2fb886;
   --s5: #d45fb4;
@@ -1009,7 +1009,7 @@ details.data[open] summary { margin-bottom: var(--sp-2); }
 /* Cintas (streamgraph): una cinta por categoría a lo largo del tiempo */
 .rib__s { stroke: var(--c-bg-2); stroke-width: 2; stroke-linejoin: round; opacity: 0.9; }
 .rib__hit { fill: transparent; outline: 0; transition: fill var(--dur-1); }
-.rib__hit:hover, .rib__hit:focus-visible { fill: rgb(255 255 255 / 0.07); }
+.rib__hit:focus-visible { fill: rgb(255 255 255 / 0.05); } /* sin fondo al pasar el cursor: la columna solo sirve para mostrar el detalle */
 .rib__tot { fill: var(--c-ink); font: 700 10px var(--f-mono); }
 
 /* Burbujas empaquetadas */
@@ -1208,6 +1208,8 @@ a.tl__c:hover, a.tl__c:focus-visible { border-color: var(--c-accent); background
 .atlas:not([data-mode="map"]) .pins { opacity: 0; visibility: hidden; }
 /* Mientras el agente piensa, los marcadores de la respuesta anterior se retiran: solo quedan las curvas de nivel */
 .atlas.is-thinking .pins { opacity: 0; pointer-events: none; }
+/* Mientras el agente piensa, los resultados de la consulta anterior se retiran bajo el velo de curvas */
+.atlas.is-thinking .atlas__hits, .atlas.is-thinking .clusters { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-2), visibility 0s var(--dur-2); }
 .atlas.is-thinking .pins * { pointer-events: none; }
 .pin { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
 .pin::before, .pin::after { content: ""; position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--c-accent-2); animation: pin-ring 2.6s var(--ease-out) infinite; }
@@ -2316,7 +2318,7 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .trk__row { padding-block: var(--sp-3); border-radius: var(--radius-s); color: inherit; transition: background var(--dur-1); animation: pane-in 0.5s var(--ease-out) both; animation-delay: calc(var(--k, 0) * 35ms); }
 .trk__row:hover, .trk__row:focus-visible { background: color-mix(in srgb, var(--c-glass-tint) 7%, transparent); }
 .trk__row > * { min-width: 0; }
-.trk__name { display: grid; }
+.trk__name { display: grid; gap: 5px; }
 .trk__name b { font: 500 0.95rem/1.25 var(--f-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trk__name small { color: var(--c-ink-3); font-size: var(--fs-micro); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trk__lead { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-small); }
@@ -2489,3 +2491,36 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .wl__who small.wl__free { color: var(--c-accent-2); }
 .wl__find .chip { margin-left: auto; }
 .wl__key i[data-k="ring"] { border-radius: 50%; background: conic-gradient(var(--c-accent) 0.65turn, var(--c-line-strong) 0); }
+
+/* Listas acotadas (js/cap.js): filas que sobran y pie con los botones para ver más */
+.is-capped { display: none !important; }
+.cap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-3) var(--sp-2); font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-ink-3); }
+.cap > span { margin-right: var(--sp-2); }
+
+/* Listados de referencias: código junto al cliente y, en Proyectos, la valoración del cliente como última columna */
+.trk__code { margin-right: 0.6em; padding: 1px 6px; border: var(--stroke) solid var(--c-line); border-radius: var(--radius-s); font-size: 10px; letter-spacing: 0.04em; color: var(--c-ink-2); }
+.trk.is-rating { --trk: minmax(240px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px minmax(170px, 1.1fr) minmax(190px, 1.1fr); }
+.trk__rate { grid-template-columns: minmax(0, 1fr) 4.6em; }
+.trk__rate.is-none b small { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.kpi__n > span[title] { cursor: help; }
+
+/* Valoración del cliente en el listado: distinta del progreso → color de contraste, escala de diez tramos y cara de robot */
+.trk__rate { grid-template-columns: 24px minmax(0, 1fr) 4.6em; padding-left: var(--sp-4); border-left: var(--stroke) solid var(--c-line); }
+.trk__rate .trk__t { border-radius: 0; -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), transparent calc(10% - 3px) 10%); mask-image: repeating-linear-gradient(90deg, #000 0 calc(10% - 3px), transparent calc(10% - 3px) 10%); }
+.trk__rate .trk__t i { border-radius: 0; background: var(--c-accent-2); }
+.trk__rate[data-mood="sad"] .trk__t i { background: var(--c-err); }
+.trk__bot { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--c-ink-3); }
+.trk__bot .f { fill: currentColor; stroke: none; }
+.trk__rate[data-mood="happy"] .trk__bot { color: var(--c-accent-2); }
+.trk__rate[data-mood="ok"] .trk__bot { color: var(--c-ink-2); }
+.trk__rate[data-mood="sad"] .trk__bot { color: var(--c-err); }
+.trk__rate[data-mood="off"] .trk__bot { opacity: 0.55; }
+
+/* Atlas con un único resultado: sin conexiones que dibujar */
+.atlas.is-single .wires { opacity: 0; }
+.atlas__styles [hidden] { display: none; }
+
+/* Atlas: «Limpiar» junto al recuento de resultados, a la vista, en lugar de al final de la barra */
+.atlas__count { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
+.atlas__hits header .atlas__count .mv__tool { margin-left: 0; }
+.atlas__count .mv__tool span { font-size: 1.2em; line-height: 0; }

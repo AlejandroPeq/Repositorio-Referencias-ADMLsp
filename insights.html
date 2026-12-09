@@ -53,6 +53,7 @@
         <div class="ibar__f mono">
           <label>Referencias <button type="button" class="select sel__btn" id="fRefs" aria-haspopup="listbox" aria-expanded="false"><span>Todas</span></button></label>
           <label>Sector <select class="select" id="fSector"><option value="">Todos</option></select></label>
+          <label>Estado <select class="select" id="fState"><option value="">Todos</option></select></label>
           <label>Desde <select class="select" id="fFrom"></select></label>
           <label>Hasta <select class="select" id="fTo"></select></label>
           <span id="scope"></span>
@@ -67,7 +68,7 @@
         <div class="panels">
           <article class="panel panel--w12" id="pTime"><div class="panel__head"><h2>Línea de tiempo</h2><span class="panel__note mono">Los proyectos abordados, año a año</span></div><div id="chTime"></div></article>
           <article class="panel panel--w12" id="pSat"><div class="panel__head"><h2>Valoración de los clientes</h2><span class="panel__note mono" id="satNote"></span></div><div id="chSat"></div></article>
-          <article class="panel panel--w6" id="pRibbon"><div class="panel__head"><h2>Ritmo de proyectos</h2><span class="panel__note mono"><span id="ribNote"></span></span></div><div class="panel__tools mono"><div><small>Periodo</small><span class="panel__dims" id="ribPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="ribGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chRibbon"></div></article>
+          <article class="panel panel--w6" id="pRibbon"><div class="panel__head"><h2>Ritmo de proyectos</h2><span class="panel__note mono"><span id="ribNote"></span></span></div><div class="panel__tools mono"><div><small>Según</small><span class="panel__dims" id="ribBasis" role="group" aria-label="Fecha de referencia"></span></div><div><small>Periodo</small><span class="panel__dims" id="ribPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="ribGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chRibbon"></div></article>
           <article class="panel panel--w6" id="pGantt"><div class="panel__head"><h2>Cronograma de proyectos</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chGantt"></div></article>
         </div>
       </section>
@@ -85,7 +86,7 @@
       <!-- Proyectos: cómo son, dónde y para quién -->
       <section class="tabpane" data-pane="proyectos" role="tabpanel" hidden>
         <div class="panels">
-          <article class="panel panel--w12" id="pSatList"><div class="panel__head"><h2>Valoración por proyecto</h2><span class="panel__note mono">Nota del cliente de 0 a 10 · la línea dorada marca la media</span></div><div class="satl" id="chSatList"></div></article>
+          <article class="panel panel--w12" id="pRefs"><div class="panel__head"><h2>Listado de referencias</h2><span class="panel__note mono">Por estado · pulsa una cabecera para ordenar · la última columna es la nota del cliente de 0 a 10</span></div><div class="trk" id="chRefs"></div></article>
           <article class="panel panel--w12" id="pHoursRef"><div class="panel__head"><h2>Horas estimadas frente a reales</h2><span class="panel__note mono">Por referencia · de la que más se desvió a la que menos</span></div><div id="chHoursRef"></div></article>
           <article class="panel panel--w12" id="pPeople"><div class="panel__head"><h2>Quién trabaja con quién</h2><span class="panel__note mono">Responsables, equipos y proyectos · señala un nodo para ver sus vínculos</span></div><div id="chPeople"></div></article>
           <article class="panel panel--w6" id="pMix"><div class="panel__head"><h2>Cómo trabajamos</h2><span class="panel__note mono">Elige por qué campo agrupar</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chMix"></div></article>
@@ -115,7 +116,7 @@
           <article class="panel panel--w4" id="pAiHero"><div class="panel__head"><h2>Proyectos con IA</h2><span class="panel__note mono">Sobre las referencias filtradas</span></div><div class="aihero" id="chAiHero"></div></article>
           <article class="panel panel--w8" id="pAiWorlds"><div class="panel__head"><h2>Los dos mundos de la IA</h2><span class="panel__note mono" id="aiLoose"></span></div><div id="chAiWorlds"></div></article>
           <article class="panel panel--w12" id="pAiLines"><div class="panel__head"><h2>Línea a línea</h2><span class="panel__note mono">Las acciones de IA anotadas en cada proyecto</span></div><div class="lines" id="chAiLines"></div></article>
-          <article class="panel panel--w7" id="pAiTime"><div class="panel__head"><h2>Los dos mundos en el tiempo</h2><span class="panel__note mono">Proyectos por año y mundo</span></div><div id="chAiTime"></div></article>
+          <article class="panel panel--w7" id="pAiTime"><div class="panel__head"><h2>La IA en el tiempo</h2><span class="panel__note mono" id="aiTimeNote"></span></div><div class="panel__tools mono"><div><small>Según</small><span class="panel__dims" id="aiBasis" role="group" aria-label="Fecha de referencia"></span></div><div><small>Periodo</small><span class="panel__dims" id="aiPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="aiGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chAiTime"></div></article>
           <article class="panel panel--w5" id="pAiWhat"><div class="panel__head"><h2>Con qué la hacemos</h2><span class="panel__note mono">Tecnologías de los proyectos con IA</span></div><div id="chAiWhat"></div></article>
           <article class="panel panel--w12" id="pAiWhere"><div class="panel__head"><h2>Dónde aplicamos cada línea</h2><span class="panel__note mono">Líneas de IA frente al campo elegido</span></div><div class="panel__tools mono"><div><small>Columnas</small><select class="select" id="aiCols" aria-label="Columnas"></select></div></div><div id="chAiWhere"></div></article>
           <article class="panel panel--w12" id="pAiList"><div class="panel__head"><h2>Las referencias con IA</h2><span class="panel__note mono"><span class="ailist__f" id="aiFilter" hidden>Línea: <span></span> <button type="button" class="mv__tool mono" id="aiFilterOff">Quitar filtro</button></span></span></div><div class="aicards" id="chAiList"></div></article>

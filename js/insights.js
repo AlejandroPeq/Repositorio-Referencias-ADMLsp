@@ -6,6 +6,7 @@ import { loadReferences, useEditableLayer } from './data.js';
 import { flexPanels } from './layout.js';
 import { tracking, workload } from './tracking.js';
 import { trend, yearRace, mix as moneyMix, aiSplit, contracts } from './business.js';
+import { cap } from './cap.js';
 import { columns, hbars, heat, dataTable, gantt, bubbles, radar, diverging, treemap, cloud, bullets, ribbons, pack, radial, network, timeline, spider, worlds, hours as hoursChart, people as peopleChart } from './charts.js';
 import { ParticleField } from './particles.js';
 import { exportable } from './export.js';
@@ -28,7 +29,7 @@ else loaded();
 // Campos de la capa que no forman parte del modelo lógico (config.json → fields) y que aquí se explotan.
 // Si la capa no tiene datos en alguno, el gráfico que lo usa se oculta solo.
 const F = {
-  start: 'fecha_inicio', end: 'fecha_fin', type: 'tipo_proyecto', clientType: 'cliente_tipo', deploy: 'despliegue',
+  start: 'fecha_inicio', end: 'fecha_fin', type: 'tipo_proyecto', subsector: 'subsector', deploy: 'despliegue',
   scope: 'ambito', contract: 'tipo_contrato', route: 'via_contratacion', visibility: 'visibilidad', quote: 'cita_autorizada',
   complexity: 'complejidad', innovation: 'innovacion', satisfaction: 'satisfaccion', reusable: 'reutilizable',
   hoursPlan: 'horas_estimadas', hoursReal: 'horas_reales', bids: 'usos_ofertas', wins: 'ofertas_ganadas',
@@ -56,7 +57,20 @@ const mean = (items, key) => avg(items.map((r) => num(r, key)));
 const share = (items, test) => (items.length ? items.filter(test).length / items.length : null);
 const day = (t) => new Date(t).toLocaleDateString(config.site.locale, { day: 'numeric', month: 'short', year: 'numeric' });
 // "282,1 mil €" → cifra grande y unidad pequeña
-const kpiMoney = (n) => money(n).replace(/^(\S+)\s+(.+)$/, '$1<small>$2</small>');
+// Importe de un indicador: completo hasta 999.999 € (107.400 €, sin decimales que se confundan con miles);
+// desde el millón, abreviado (1,25 M €) para que quepa en la tarjeta. La cifra exacta queda al pasar el cursor.
+const kpiMoney = (n) => {
+  const sym = money(0).replace(/[\d\s.,]/g, ''), v = Math.abs(n);
+  const short = v >= 1e6 ? [fmt(n / 1e6, { maximumFractionDigits: 2 }), `M ${sym}`]  : [fmt(n, { maximumFractionDigits: 0 }), sym];
+  return `<span title="${esc(money(n))}">${short[0]}<small>${esc(short[1])}</small></span>`;
+};
+// Ninguna cifra de indicador se sale de su hueco: si no cabe, se reduce lo justo
+const fitKpis = (root = document) => root.querySelectorAll('.kpi__n').forEach((n) => {
+  n.style.fontSize = '';
+  const room = n.clientWidth;
+  if (room && n.scrollWidth > room) n.style.fontSize = `${Math.max(16, parseFloat(getComputedStyle(n).fontSize) * (room / n.scrollWidth) * 0.98)}px`;
+});
+const kpiWatch = new ResizeObserver((list) => list.forEach((e) => fitKpis(e.target)));
 const one = (n) => fmt(n, { maximumFractionDigits: 1 });
 const show = (id, on) => { $(`#${id}`).hidden = !on; return on; };
 
@@ -96,6 +110,8 @@ function tiles(el, list) {
     </div>`;
   }).join('');
   [...el.children].forEach((n, i) => n.style.setProperty('--i', Math.min(i, 12)));
+  kpiWatch.observe(el);
+  fitKpis(el);
 }
 
 // Selector de opción con chips: devuelve la opción elegida y avisa al cambiar.
@@ -161,13 +177,26 @@ async function start() {
   const { items: all, source, layer } = data;
   $('#demo').hidden = source !== 'demo';
 
+  // Criterio temporal único de Insights: cada referencia cuenta en la fecha en que empieza. Su año es el de
+  // la fecha de inicio; solo si no la tiene se usa el campo Año guardado.
+  all.forEach((r) => { const s = num(r, 'start'); if (s !== null) r.year = new Date(s).getFullYear(); });
   const years = all.map((r) => r.year).filter(Boolean);
   const minY = Math.min(...years), maxY = Math.max(...years);
   const range = years.length ? Array.from({ length: maxY - minY + 1 }, (_, k) => minY + k) : [];
   const fSector = $('#fSector'), fFrom = $('#fFrom'), fTo = $('#fTo');
   fSector.insertAdjacentHTML('beforeend', countBy(all, (r) => r.sector).map((s) => `<option>${esc(s.label)}</option>`).join(''));
-  fFrom.innerHTML = fTo.innerHTML = range.map((y) => `<option>${y}</option>`).join('');
-  fTo.value = String(maxY);
+  // Estado del proyecto: en el orden del dominio de la capa si lo tiene
+  const fState = $('#fState');
+  const stDomain = (layer.all || []).find((f) => f.name.toLowerCase() === String(config.fields.status).toLowerCase())?.domain?.codedValues?.map((c) => c.name) || [];
+  const stSeen = countBy(all, (r) => r.status).map((s) => s.label);
+  fState.insertAdjacentHTML('beforeend', [...stDomain.filter((n) => stSeen.includes(n)), ...stSeen.filter((n) => !stDomain.includes(n))].map((n) => `<option>${esc(n)}</option>`).join(''));
+  // «Desde» mira la fecha de inicio y «Hasta» la de fin: por defecto, del año más antiguo de inicio al último de fin
+  const endYear = (r) => { const e = num(r, 'end'); return e !== null ? new Date(e).getFullYear() : r.year || null; };
+  const lastY = Math.max(maxY, ...all.map(endYear).filter(Boolean));
+  const pickYears = years.length ? Array.from({ length: lastY - minY + 1 }, (_, k) => minY + k) : [];
+  fFrom.innerHTML = fTo.innerHTML = pickYears.map((y) => `<option>${y}</option>`).join('');
+  fFrom.value = String(minY);
+  fTo.value = String(lastY);
 
   // --- Filtro global por referencia: una o varias, con buscador. Se suma al de sector y años y vale para todas las pestañas.
   const picked = new Set();
@@ -252,8 +281,8 @@ async function start() {
     };
   });
 
-  // --- Fecha de cada proyecto para el ritmo: fin, o inicio si aún no ha terminado
-  const dateOf = (r) => num(r, 'end') ?? num(r, 'start');
+  // --- Fecha de cada proyecto para el ritmo: la de inicio (la de fin solo si no tiene inicio)
+  const dateOf = (r) => num(r, 'start') ?? num(r, 'end');
   const hasDates = all.some((r) => dateOf(r) !== null);
   const PERIODS = [
     { key: 'year', label: 'Año', size: 1, name: (i) => String(i) },
@@ -261,9 +290,10 @@ async function start() {
     { key: 'quarter', label: 'Trimestre', size: 4, name: (i) => `T${(i % 4) + 1} ${String(Math.floor(i / 4)).slice(-2)}` },
     { key: 'month', label: 'Mes', size: 12, name: (i) => `${MONTHS[i % 12]} ${String(Math.floor(i / 12)).slice(-2)}` },
   ];
-  const periodIndex = (r, p) => {
-    const t = dateOf(r);
-    if (t === null) return p.key === 'year' && r.year ? r.year : null;
+  // basis: 'start' cuenta cada proyecto cuando empieza; 'end', cuando está previsto que termine
+  const periodIndex = (r, p, basis = 'start') => {
+    const t = basis === 'end' ? num(r, 'end') : dateOf(r);
+    if (t === null) return basis !== 'end' && p.key === 'year' && r.year ? r.year : null;
     const d = new Date(t);
     return d.getFullYear() * p.size + Math.floor((d.getMonth() * p.size) / 12);
   };
@@ -272,9 +302,11 @@ async function start() {
   const ranking = (el, source = () => items) => (d) => hbars(el, countBy(source(), d.pick), { name: 'Referencias', limit: 12 });
   const dimPicker = (panel, el, dims, source) => { const draw = ranking(el, source); const c = chips($('.panel__dims', panel), dims, draw); return () => draw(c.value); };
 
+  // Subsector del cliente: solo se ofrece como opción cuando alguna referencia lo tiene
+  const SUB = all.some((r) => at(r, 'subsector')) ? [{ key: 'subsector', label: 'Subsector', pick: (r) => at(r, 'subsector') }] : [];
   const mix = dimPicker($('#pMix'), $('#chMix'), [
     { key: 'type', label: 'Tipo de proyecto', pick: (r) => at(r, 'type') },
-    { key: 'clientType', label: 'Tipo de cliente', pick: (r) => at(r, 'clientType') },
+    ...SUB,
     { key: 'deploy', label: 'Despliegue', pick: (r) => at(r, 'deploy') },
     { key: 'scope', label: 'Ámbito', pick: (r) => at(r, 'scope') },
     { key: 'status', label: 'Estado', pick: (r) => r.status },
@@ -291,18 +323,29 @@ async function start() {
   // --- Ritmo de proyectos: cintas por categoría y periodo
   const ribPeriod = chips($('#ribPeriod'), PERIODS, () => rhythm());
   if (!hasDates) ribPeriod.only(['year']);
+  const ribBasis = chips($('#ribBasis'), [{ key: 'start', label: 'Fecha de inicio' }, { key: 'end', label: 'Fin previsto' }], () => rhythm());
   const ribGroup = chips($('#ribGroup'), [
     { key: 'sector', label: 'Sector', pick: (r) => r.sector },
+    ...SUB,
     { key: 'type', label: 'Tipo de proyecto', pick: (r) => at(r, 'type') },
-    { key: 'clientType', label: 'Tipo de cliente', pick: (r) => at(r, 'clientType') },
     { key: 'status', label: 'Estado', pick: (r) => r.status },
     { key: 'none', label: 'Sin separar', pick: () => 'Proyectos' },
   ], () => rhythm());
+  // IA en el tiempo: mismas opciones de fecha y detalle, y las variables propias de la IA
+  let drawAiTime = null;
+  const aiBasis = chips($('#aiBasis'), [{ key: 'start', label: 'Fecha de inicio' }, { key: 'end', label: 'Fin previsto' }], () => drawAiTime?.());
+  const aiPeriod = chips($('#aiPeriod'), PERIODS, () => drawAiTime?.());
+  if (!hasDates) aiPeriod.only(['year']);
+  const aiGroup = chips($('#aiGroup'), [
+    { key: 'world', label: 'Mundo' },
+    { key: 'line', label: 'Línea de IA', unit: 'líneas anotadas', pick: (r) => [...r._ai.lines] },
+  ], () => drawAiTime?.());
   function rhythm() {
     const p = ribPeriod.value, g = ribGroup.value;
-    const placed = items.map((r) => ({ r, i: periodIndex(r, p) })).filter((x) => x.i !== null);
+    const basis = ribBasis.value.key;
+    const placed = items.map((r) => ({ r, i: periodIndex(r, p, basis) })).filter((x) => x.i !== null);
     const missing = items.length - placed.length;
-    $('#ribNote').textContent = missing ? `${missing} sin fecha no aparecen en este detalle` : 'Una cinta por categoría; el grosor, cuántos proyectos';
+    $('#ribNote').textContent = missing ? `${missing} sin fecha ${basis === 'end' ? 'de fin ' : ''}no aparecen en este detalle` : basis === 'end' ? 'Proyectos según cuándo está previsto que terminen' : 'Proyectos según cuándo empiezan';
     if (!show('pRibbon', items.length > 0)) return;
     const idx = placed.map((x) => x.i);
     const from = Math.max(Math.min(...idx), Math.max(...idx) - 23); // como mucho, los 24 últimos periodos
@@ -322,17 +365,17 @@ async function start() {
     { key: 'region', label: 'Región', pick: (r) => r.region },
     { key: 'client', label: 'Cliente', pick: (r) => r.client },
     { key: 'type', label: 'Tipo de proyecto', pick: (r) => at(r, 'type') },
-    { key: 'clientType', label: 'Tipo de cliente', pick: (r) => at(r, 'clientType') },
+    { key: 'subsector', label: 'Subsector', pick: (r) => at(r, 'subsector') },
     { key: 'skills', label: 'Capacidades', pick: (r) => words(r, 'skills') },
     { key: 'status', label: 'Estado', pick: (r) => r.status },
   ].filter((d) => all.some((r) => [d.pick(r)].flat().some(Boolean)));
   const fill = (sel, opts, value) => { sel.innerHTML = opts.map((d) => `<option value="${d.key}">${esc(d.label)}</option>`).join(''); sel.value = opts.some((d) => d.key === value) ? value : opts[0]?.key; };
   const has = (r, d, v) => [d.pick(r)].flat().includes(v);
   const hRows = $('#heatRows'), hCols = $('#heatCols'), spField = $('#spField'), spMeasure = $('#spMeasure');
-  fill(hRows, DIMS, 'sector');
-  fill(hCols, [{ key: 'year', label: 'Año' }, ...DIMS], 'year');
+  fill(hRows, DIMS, 'serv');
+  fill(hCols, [{ key: 'year', label: 'Año' }, ...DIMS], 'tech');
   // El radar solo ofrece campos de pocos valores (con clientes o tecnologías acabaría siendo ilegible)
-  const SPIDER = [...DIMS.filter((d) => ['sector', 'type', 'clientType', 'region', 'status', 'serv'].includes(d.key)),
+  const SPIDER = [...DIMS.filter((d) => ['sector', 'subsector', 'type', 'region', 'status', 'serv'].includes(d.key)),
     { key: 'deploy', label: 'Despliegue', pick: (r) => at(r, 'deploy') }, { key: 'scope', label: 'Ámbito', pick: (r) => at(r, 'scope') }]
     .filter((d) => all.some((r) => [d.pick(r)].flat().some(Boolean)));
   fill(spField, SPIDER, 'sector');
@@ -361,7 +404,7 @@ async function start() {
 
   // --- IA: columnas del mapa de calor por línea y filtro de la lista al pulsar una línea
   let aiLine = null, drawAiWhere = () => {}, drawAiList = () => {};
-  fill($('#aiCols'), [...DIMS.filter((d) => ['sector', 'region', 'client', 'clientType', 'type'].includes(d.key)), { key: 'year', label: 'Año' }], 'sector');
+  fill($('#aiCols'), [...DIMS.filter((d) => ['sector', 'subsector', 'region', 'client', 'type'].includes(d.key)), { key: 'year', label: 'Año' }], 'sector');
   $('#aiCols').addEventListener('change', () => drawAiWhere());
   const pickLine = (e) => {
     const n = e.target.closest('[data-line]');
@@ -396,7 +439,7 @@ async function start() {
   const bizMode = chips($('#bizMode'), [{ key: 'period', label: 'Por periodo' }, { key: 'cum', label: 'Acumulado' }], () => drawBiz());
   const bizDim = chips($('#bizDim'), [
     { key: 'sector', label: 'Sector', of: (r) => [r.sector] },
-    { key: 'clientType', label: 'Tipo de cliente', of: (r) => [at(r, 'clientType')] },
+    ...SUB.map((d) => ({ ...d, of: (r) => [d.pick(r)] })),
     { key: 'service', label: 'Servicio', of: (r) => [r.services].flat(), split: true },
     { key: 'type', label: 'Tipo de proyecto', of: (r) => [at(r, 'type')] },
     { key: 'route', label: 'Vía de contratación', of: (r) => [at(r, 'route')] },
@@ -409,12 +452,21 @@ async function start() {
     const shown = rows.filter((n) => !n.hidden).length;
     $('#recFound').textContent = q ? `${fmt(shown)} de ${fmt(rows.length)} referencias` : `${fmt(rows.length)} ${rows.length === 1 ? 'referencia' : 'referencias'}`;
     $('#recNone').hidden = shown > 0 || !rows.length;
+    cap($('#chRecords'), '.recs__row');
+  };
+  // Listas que crecen con cada referencia: por defecto, las diez primeras, con botones para ver más o todas
+  const capLists = () => {
+    cap($('#chHoursRef'), '.hrs__row');
+    cap($('#chGantt'), '.gantt__r:not(.gantt__r--axis)');
+    cap($('#chGanttTrack'), '.gantt__r:not(.gantt__r--axis)');
+    cap($('#chBizDeals'), '.deal__row');
   };
   $('#recFind').addEventListener('input', findRecs);
 
   function render() {
     const from = Number(fFrom.value) || -Infinity, to = Number(fTo.value) || Infinity;
-    items = all.filter((r) => (!picked.size || picked.has(String(r.id))) && (!fSector.value || r.sector === fSector.value) && (!r.year || (r.year >= from && r.year <= to)));
+    items = all.filter((r) => (!picked.size || picked.has(String(r.id))) && (!fSector.value || r.sector === fSector.value) && (!fState.value || r.status === fState.value)
+      && (!r.year || r.year >= from) && (!endYear(r) || endYear(r) <= to));
     $('#scope').textContent = `${items.length} de ${all.length} referencias`;
     span = range.filter((y) => y >= from && y <= to);
     const old = items.filter((r) => !isRecent(r));
@@ -541,26 +593,6 @@ async function start() {
           </div>`;
       }
     }
-    if (show('pSatList', satField && items.length > 0)) {
-      const quoteOf = (r) => { const k = Object.keys(r.attrs || {}).find((n) => n.toLowerCase() === String(config.feedback?.fields?.comment || 'cita_cliente').toLowerCase()); return k ? String(r.attrs[k] || '').trim() : ''; };
-      $('#chSatList').style.setProperty('--mean', sat === null ? 0 : (sat / 10).toFixed(3));
-      $('#chSatList').classList.toggle('has-mean', sat !== null && rated.length > 1);
-      $('#chSatList').innerHTML = `
-        <div class="satl__axis mono" aria-hidden="true"><span></span><span class="satl__ticks">${[0, 2, 4, 6, 8, 10].map((n) => `<i style="--x:${n / 10}">${n}</i>`).join('')}</span><span></span></div>
-        ${rated.map((x, i) => { const q = quoteOf(x.r); return `
-        <a class="satl__row" href="${refUrl(x.r)}" style="--v:${(Math.min(10, Math.max(0, x.v)) / 10).toFixed(3)};--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${one(x.v)} de 10${q ? `|«${q.length > 160 ? `${q.slice(0, 160)}…` : q}»` : ''}`)}">
-          <span class="satl__name"><b>${esc(short(x.r))}</b><small>${esc([x.r.client, x.r.year].filter(Boolean).join(' · '))}</small></span>
-          <span class="satl__t"><i></i></span>
-          <span class="satl__v">${one(x.v)}<small>/10</small></span>
-        </a>`; }).join('')}
-        ${unrated.map((r) => `
-        <a class="satl__row is-none" href="${refUrl(r)}">
-          <span class="satl__name"><b>${esc(short(r))}</b><small>${esc([r.client, r.year].filter(Boolean).join(' · '))}</small></span>
-          <span class="satl__t"></span>
-          <span class="satl__v mono">Sin valorar</span>
-        </a>`).join('')}`;
-    }
-
     // Horas estimadas frente a reales, referencia a referencia
     const hasField = (name) => (layer.all || []).some((f) => f.name.toLowerCase() === String(name).toLowerCase());
     const editUrl = (r) => (document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(r.id)}` : refUrl(r));
@@ -685,16 +717,34 @@ async function start() {
         }).join('');
       }
 
-      // En el tiempo: una cinta por mundo. Los proyectos sin año no se pierden: van a la columna «Sin año».
-      const noYear = items.some((r) => !r.year);
-      const periods = [...span, ...(noYear ? [null] : [])];
-      const perYear = (list) => periods.map((y) => list.filter((r) => (y === null ? !r.year : r.year === y)).length);
-      const TONES = ['color-mix(in srgb, var(--c-accent) 72%, var(--c-bg-2))', 'color-mix(in srgb, var(--c-accent-2) 80%, var(--c-bg-2))'];
-      const series = pair.map((w, k) => ({ label: w.name, color: TONES[k], values: perYear(inWorld(w)) }));
-      const noWorld = ai.filter((r) => !r._ai.worlds.size);
-      if (noWorld.length || !pair.length) series.push({ label: pair.length ? 'IA sin mundo indicado' : 'Con IA', color: 'color-mix(in srgb, var(--c-glass-tint) 55%, var(--c-bg-2))', values: perYear(pair.length ? noWorld : ai) });
-      series.push({ label: 'Sin IA', color: 'color-mix(in srgb, var(--c-ink-3) 50%, var(--c-bg-2))', values: perYear(rest) });
-      ribbons($('#chAiTime'), periods.map((y) => (y === null ? 'Sin año' : String(y))), series, { unit: 'proyectos' });
+      // En el tiempo: por fecha de inicio o de fin prevista, con el detalle y la variable de IA que se elijan
+      drawAiTime = () => {
+        const p = aiPeriod.value, basis = aiBasis.value.key, g = aiGroup.value;
+        const pool = g.key === 'world' ? items : ai; // por mundo se compara con el resto; por las demás variables, solo los proyectos con IA
+        const placed = pool.map((r) => ({ r, i: periodIndex(r, p, basis) })).filter((x) => x.i !== null);
+        const missing = pool.length - placed.length;
+        $('#aiTimeNote').textContent = [g.key === 'world' ? 'Todos los proyectos, por mundo' : `Solo proyectos con IA, por ${g.label[0].toLowerCase()}${g.label.slice(1)}`,
+          basis === 'end' ? 'según el fin previsto' : 'según la fecha de inicio', missing ? `${fmt(missing)} sin fecha fuera` : ''].filter(Boolean).join(' · ');
+        if (!placed.length) { $('#chAiTime').innerHTML = '<p class="mono">Ningún proyecto tiene esa fecha.</p>'; return; }
+        const idx = placed.map((x) => x.i), from = Math.max(Math.min(...idx), Math.max(...idx) - 23);
+        const ids = Array.from({ length: Math.max(...idx) - from + 1 }, (_, k) => from + k);
+        const count = (test) => ids.map((i) => placed.filter((x) => x.i === i && test(x.r)).length);
+        const series = [];
+        if (g.key === 'world') {
+          const TONES = ['color-mix(in srgb, var(--c-accent) 72%, var(--c-bg-2))', 'color-mix(in srgb, var(--c-accent-2) 80%, var(--c-bg-2))'];
+          pair.forEach((w, k) => series.push({ label: w.name, color: TONES[k], values: count((r) => r._ai.worlds.has(w.key)) }));
+          const loose = (r) => r._ai.is && (!pair.length || !r._ai.worlds.size);
+          if (ai.some(loose)) series.push({ label: pair.length ? 'IA sin mundo indicado' : 'Con IA', color: 'color-mix(in srgb, var(--c-glass-tint) 55%, var(--c-bg-2))', values: count(loose) });
+          series.push({ label: 'Sin IA', color: 'color-mix(in srgb, var(--c-ink-3) 50%, var(--c-bg-2))', values: count((r) => !r._ai.is) });
+        } else {
+          const of = (r) => { const v = [g.pick(r)].flat().filter(Boolean); return v.length ? v : ['Sin dato']; };
+          const cats = countBy(placed.map((x) => x.r), of), head = cats.slice(0, 5).map((c) => c.label);
+          head.forEach((label) => series.push({ label, values: count((r) => of(r).includes(label)) }));
+          if (cats.length > 5) series.push({ label: 'Otros', other: true, values: count((r) => of(r).some((v) => !head.includes(v))) });
+        }
+        ribbons($('#chAiTime'), ids.map(p.name), series, { unit: g.unit || 'proyectos' });
+      };
+      drawAiTime();
 
       const what = countBy(ai, (r) => r.technologies);
       if (show('pAiWhat', what.length > 0)) hbars($('#chAiWhat'), what, { name: 'Referencias', limit: 12 });
@@ -851,6 +901,7 @@ async function start() {
       show('pBizDeals', items.length > 0);
       contracts($('#chBizDeals'), list.map((r) => ({ label: short(r), sub: subOf(r), value: r.budget || null, ai: r._ai.is, state: r.status || '', open: isOpen(r), href: editUrl(r) })));
       const withV = list.filter((r) => r.budget > 0);
+      cap($('#chBizDeals'), '.deal__row');
       $('#bizDealsN').textContent = `${fmt(list.length)} ${list.length === 1 ? 'referencia' : 'referencias'} · ${money(sum(withV, (r) => r.budget))}${list.length - withV.length ? ` · ${fmt(list.length - withV.length)} sin importe` : ''}`;
     };
     drawBiz();
@@ -894,7 +945,8 @@ async function start() {
     const stField = (layer.all || []).find((f) => f.name.toLowerCase() === String(config.fields.status).toLowerCase());
     const stNames = stField?.domain?.codedValues?.map((c) => c.name) || countBy(all, (r) => r.status).map((d) => d.label);
     const trackRows = items.map((r) => ({
-      id: r.id, title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), lead: String(at(r, 'lead') ?? '').trim(), team: split(at(r, 'crew')),
+      id: r.id, title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), code: String(raw(r, TRK.code || config.feedback?.codeField || 'codigo') ?? '').trim(),
+      find: [r.title, ...(TRK.search || []).map((f) => raw(r, f))].filter(Boolean).join(' '), rating: num(r, 'satisfaction'), lead: String(at(r, 'lead') ?? '').trim(), team: split(at(r, 'crew')),
       start: num(r, 'start'), end: num(r, 'end'), state: r.status || '', progress: num(r, 'progress'), href: editUrl(r),
       fb: fbField ? r.attrs[fbField.name] || '' : '', fbDone: Boolean(fbField) && fbKind(r.attrs[fbField.name]) === 'done',
     }));
@@ -906,6 +958,8 @@ async function start() {
       trackPeople = list.people;
       drawLoad();
     } else show('pLoad', false);
+    // Proyectos: el mismo listado, con la valoración del cliente en la última columna (filas propias: cada lista anota su estado)
+    if (show('pRefs', items.length > 0)) tracking($('#chRefs'), trackRows.map((r) => ({ ...r })), { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb' });
     const openRows = trackRows.filter((r) => !r.done), lateRows = openRows.filter((r) => r.due === 'late'), soonRows = openRows.filter((r) => r.due === 'soon');
     const openProg = avg(openRows.map((r) => r.progress));
     const closedRows = trackRows.filter((r) => r.done), closedFb = closedRows.filter((r) => r.fbDone).length;
@@ -932,10 +986,11 @@ async function start() {
       { ico: 'quote', gold: true, items: [fbField ? { n: `${fmt(nFb)}<small>de ${fmt(items.length)}</small>`, label: 'Feedback recibido' } : null], meter: part(nFb) },
     ]);
 
+    capLists();
     nav.place();
   }
 
-  [fSector, fFrom, fTo].forEach((s) => s.addEventListener('change', render));
+  [fSector, fState, fFrom, fTo].forEach((s) => s.addEventListener('change', render));
   render();
   nav.start();
 }

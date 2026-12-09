@@ -27,7 +27,7 @@ export function trend(el, buckets, { cumulative = false } = {}) {
     const own = b.ai + b.rest, prev = i ? buckets[i - 1].ai + buckets[i - 1].rest : 0;
     return { ...b, own, run: ra + rr, a: cumulative ? ra : b.ai, r: cumulative ? rr : b.rest, delta: i && prev > 0 ? (own - prev) / prev : null };
   });
-  const n = pts.length, W = 760, H = 300, m = { t: 34, r: 18, b: 30, l: 60 };
+  const n = pts.length, W = 760, H = 300, m = { t: 34, r: 18, b: 30, l: 84 };
   const max = nice(Math.max(...pts.map((p) => p.a + p.r)));
   const iw = W - m.l - m.r, ih = H - m.t - m.b, step = iw / n, base = m.t + ih;
   const X = (i) => m.l + step * (i + 0.5), Y = (v) => base - (v / max) * ih;
@@ -76,7 +76,7 @@ export function yearRace(el, years, { months, nowYear, until } = {}) {
     return { year: y.year, own: y.months, last, cum: y.months.map((v) => (run += v)).slice(0, last + 1), total: y.months.reduce((a, b) => a + b, 0) };
   });
   if (!list.length || !list.some((y) => y.total > 0)) { el.innerHTML = empty; return; }
-  const W = 760, H = 300, m = { t: 22, r: 104, b: 30, l: 60 };
+  const W = 760, H = 300, m = { t: 22, r: 128, b: 30, l: 84 };
   const max = nice(Math.max(...list.map((y) => y.total)));
   const iw = W - m.l - m.r, ih = H - m.t - m.b, base = m.t + ih;
   const X = (i) => m.l + (iw * i) / 11, Y = (v) => base - (v / max) * ih;
