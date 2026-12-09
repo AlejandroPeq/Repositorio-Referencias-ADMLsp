@@ -758,7 +758,10 @@
     "fields": {
       "rating": "satisfaccion",
       "comment": "cita_cliente",
-      "consent": "cita_autorizada"
+      "consent": "cita_autorizada",
+      "author": "cita_autor",
+      "consentDate": "fecha_autorizacion",
+      "client": "cliente"
     },
     "status": {
       "field": "estado_feedback_cliente",

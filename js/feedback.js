@@ -9,12 +9,14 @@ const { config } = await boot();
 new ParticleField($('#field'), { mode: 'flow', max: 220, density: 0.0002 });
 
 const fb = config.feedback || {};
-const F = { code: fb.codeField || 'codigo', rating: 'satisfaccion', comment: 'cita_cliente', consent: 'cita_autorizada', ...(fb.fields || {}) };
+const F = { code: fb.codeField || 'codigo', rating: 'satisfaccion', comment: 'cita_cliente', consent: 'cita_autorizada', author: 'cita_autor', consentDate: 'fecha_autorizacion', client: 'cliente', ...(fb.fields || {}) };
 const show = (id) => ['fbAsk', 'fbDone', 'fbBad'].forEach((s) => { $(`#${s}`).hidden = s !== id; });
 const bad = (text) => { if (text) $('#fbBadSay').textContent = text; show('fbBad'); };
 
 // El código viaja en la dirección; solo se aceptan letras, números y separadores habituales
 const code = (new URLSearchParams(location.search).get(F.code) || '').trim();
+// El nombre del cliente viaja junto al código; se guarda tal cual, sin caracteres de control
+const client = (new URLSearchParams(location.search).get(F.client) || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
 const post = async (url, params) => {
   const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ f: 'json', ...params }) });
   if (!r.ok) throw new Error(`El servicio respondió ${r.status}`);
@@ -65,8 +67,15 @@ function start() {
   }
   $('#fbConsentBox').hidden = !fields.has(F.consent.toLowerCase());
   // El permiso para citar solo tiene sentido si hay comentario
-  const consent = () => { $('#fbConsentBox').classList.toggle('is-off', !comment.value.trim()); };
+  // Quién autoriza la cita: se pide solo al decir que sí, y solo si el servicio de feedback tiene ese campo
+  const af = fields.get(String(F.author).toLowerCase()), author = $('#fbAuthor');
+  if (af?.length) author.maxLength = af.length;
+  const consent = () => {
+    $('#fbConsentBox').classList.toggle('is-off', !comment.value.trim());
+    $('#fbAuthorBox').hidden = !af || !comment.value.trim() || form.elements.consent.value !== 'Sí';
+  };
   comment.addEventListener('input', consent);
+  $('#fbConsentBox').addEventListener('change', consent);
   consent();
   show('fbAsk');
 
@@ -76,8 +85,15 @@ function start() {
     const attributes = { [fields.get(F.code.toLowerCase()).name]: code, [fields.get(F.rating.toLowerCase()).name]: Number(form.elements.rating.value) };
     const text = comment.value.trim();
     if (cf && text) attributes[cf.name] = text;
+    const clf = fields.get(String(F.client).toLowerCase());
+    if (clf && client) attributes[clf.name] = clf.length ? client.slice(0, clf.length) : client;
     const yn = form.elements.consent.value;
     if (fields.has(F.consent.toLowerCase())) attributes[fields.get(F.consent.toLowerCase()).name] = text && yn ? yn : text ? 'Pendiente' : 'No';
+    if (af && text && yn === 'Sí' && author.value.trim()) attributes[af.name] = author.value.trim();
+    // Cuándo autorizó la cita: el momento del envío (solo si el servicio de feedback tiene el campo)
+    const df = fields.get(String(F.consentDate).toLowerCase());
+    if (df && text && yn === 'Sí') attributes[df.name] = Date.now();
+    if (af && text && yn === 'Sí' && !author.value.trim()) { say.textContent = 'Indica el nombre y cargo con el que firmamos la cita'; author.focus(); return; }
     const btn = $('#fbSend');
     btn.disabled = true;
     say.textContent = 'Enviando…';

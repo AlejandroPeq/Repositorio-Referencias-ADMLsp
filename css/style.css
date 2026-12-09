@@ -2524,3 +2524,6 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .atlas__count { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
 .atlas__hits header .atlas__count .mv__tool { margin-left: 0; }
 .atlas__count .mv__tool span { font-size: 1.2em; line-height: 0; }
+
+/* Feedback público: nombre y cargo de quien autoriza la cita */
+.fb__author { margin-top: var(--sp-4); }

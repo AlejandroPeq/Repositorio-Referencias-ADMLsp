@@ -895,7 +895,11 @@ async function start() {
   // La dirección sale del código y de config.json → feedback.publicUrl, así que se puede consultar siempre
   const fbUrlOf = (code) => {
     const base = fbCfg.publicUrl ? `${String(fbCfg.publicUrl).replace(/\/+$/, '')}/feedback.html` : new URL('feedback.html', location.href).href.split(/[?#]/)[0];
-    return `${base}?${encodeURIComponent(fbCfg.codeField || 'codigo')}=${encodeURIComponent(code)}`;
+    // Junto al código viaja el nombre del cliente, para que la respuesta quede identificada también por él
+    const client = String(form.elements.client?.value || item()?.client || '').trim();
+    const q = new URLSearchParams({ [fbCfg.codeField || 'codigo']: code });
+    if (client) q.set(fbCfg.fields?.client || 'cliente', client);
+    return `${base}?${q.toString().replace(/\+/g, '%20')}`;
   };
   // ¿Está ya generado el enlace? Lo dice el estado: pendiente de recibir o recibido
   const fbIssued = () => { const v = fbStCtl()?.value; return Boolean(v) && (v === fbStateValue('sent') || v === fbStateValue('received')); };
@@ -996,15 +1000,36 @@ async function start() {
       try {
         const { record, count, fields, oid } = await feedbackFor(code);
         if (!record) { fbResult(`No hay ningún feedback registrado con el código ${code}. El cliente aún no ha respondido.`, 'warn'); return; }
-        const skip = new Set([String(fbCfg.codeField || 'codigo').toLowerCase(), String(oid).toLowerCase()]);
+        const skip = new Set([String(fbCfg.codeField || 'codigo').toLowerCase(), String(oid).toLowerCase(), String(fbCfg.fields?.client || 'cliente').toLowerCase()]);
         const extra = {}, moved = [];
+        // Día en hora local (AAAA-MM-DD): una respuesta enviada a las 00:30 cuenta en su día, no en el anterior
+        const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
         for (const f of fields) {
           const name = f.name.toLowerCase(), v = record[f.name];
           if (skip.has(name) || /^(globalid|creationdate|creator|editdate|editor)$/i.test(name) || v === null || v === undefined || v === '') continue;
           const target = (layer.all || []).find((x) => x.name.toLowerCase() === name && x.editable !== false);
           if (!target) continue;
-          extra[target.name] = String(v);
+          // Las fechas viajan como milisegundos; la referencia las guarda como día (AAAA-MM-DD)
+          extra[target.name] = /Date/.test(f.type) && Number.isFinite(Number(v)) ? dayOf(Number(v)) : String(v);
           moved.push(target.alias || target.name);
+        }
+        // Fecha de autorización: el día en que el cliente autorizó la cita (la anota la página pública al enviar).
+        // Si no la autoriza, la fecha y el autor de la referencia se vacían.
+        const fbF = { consent: 'cita_autorizada', consentDate: 'fecha_autorizacion', author: 'cita_autor', ...(fbCfg.fields || {}) };
+        const consentKey = fields.find((x) => x.name.toLowerCase() === String(fbF.consent).toLowerCase())?.name;
+        const dateTarget = (layer.all || []).find((x) => x.name.toLowerCase() === String(fbF.consentDate).toLowerCase() && x.editable !== false);
+        if (consentKey && dateTarget) {
+          const yes = /^s[ií]$/i.test(String(record[consentKey] ?? '').trim());
+          // Orden de preferencia: la fecha que anotó la página al enviar, la fecha de alta del registro, hoy
+          const own = fields.find((x) => x.name.toLowerCase() === String(fbF.consentDate).toLowerCase());
+          const made = fields.find((x) => /^(creationdate|created_date|fecha_alta)$/i.test(x.name));
+          const when = [own, made].map((x) => (x ? Number(record[x.name]) : NaN)).find((t) => Number.isFinite(t) && t > 0) ?? Date.now();
+          const had = dateTarget.name in extra;
+          extra[dateTarget.name] = yes ? dayOf(when) : '';
+          if (yes && !had) moved.push(dateTarget.alias || dateTarget.name);
+          // Sin autorización no puede quedar un autor de una respuesta anterior
+          const authorTarget = (layer.all || []).find((x) => x.name.toLowerCase() === String(fbF.author).toLowerCase() && x.editable !== false);
+          if (!yes && authorTarget) extra[authorTarget.name] = '';
         }
         if (!moved.length) { fbResult('Se ha encontrado la respuesta, pero no trae ningún campo que exista en el servicio de referencias.', 'warn'); return; }
         const done = fbStateValue('received');
