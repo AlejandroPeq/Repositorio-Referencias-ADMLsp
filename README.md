@@ -10,13 +10,14 @@ en ArcGIS Online; el sitio es estático, sin build ni dependencias que instalar.
 |---|---|---|
 | `index.html` | Abierta; los datos, solo con sesión | Portada a página completa, sin scroll: una ciudad 3D de edificios de cristal sobre un relieve de curvas de nivel, con corrientes de viento y partículas que reaccionan al puntero. Los últimos proyectos aparecen como balizas sobre la ciudad. |
 | `referencias.html` | Con sesión y acceso al servicio | Galería en franjas: cada fila es un abanico de láminas que se abren al pasar por ellas. Con búsqueda, filtros, vista de lista y ficha de detalle con las imágenes adjuntas. |
-| `insights.html` | Propietario | Insights en pestañas (Resumen, Proyectos, Tecnología, IA, Negocio, Dato): indicadores con su variación reciente, cintas de proyectos por periodo, tecnologías, servicios, los dos mundos de la IA y sus líneas, importes, clientes y calidad del dato. |
+| `insights.html` | Grupo de Insights o propietario | Insights en pestañas (Resumen, Seguimiento, Proyectos, Tecnología, IA, Negocio, Dato): indicadores con su variación reciente, cintas de proyectos por periodo, tecnologías, servicios, los dos mundos de la IA y sus líneas, importes, clientes y calidad del dato. |
 | `editor.html` | Propietario o grupo de edición | Alta y modificación de referencias por pasos: los campos de la capa repartidos en secciones, autocompletado con plantillas, ubicación sobre un mapa de ArcGIS, imágenes y vídeos, y el enlace de valoración para el cliente. |
+| `feedback.html` | Cliente, sin sesión, con su enlace | Valoración del proyecto: nota de 0 a 10, comentario y permiso para citarlo. Se da de alta en un servicio aparte, público y solo de altas. |
 
 ## Estructura
 
 ```
-├── index.html · referencias.html · insights.html · editor.html
+├── index.html · referencias.html · insights.html · editor.html · feedback.html
 ├── config.json            Todo lo configurable
 ├── MODELO_DATOS.md        Modelo de datos propuesto para el servicio
 ├── scripts/
@@ -73,11 +74,14 @@ apaga solo al indicar la capa real, o poniendo `demo.enabled` a `false`.
 | `editor.aiBlock` | Campos que el Editor agrupa en la caja dorada «Inteligencia artificial» (los Sí/No salen como conmutadores; el primero gobierna el resto). Las opciones de `acciones_ia` salen de `insights.ai`. |
 | `home.terms` | Términos que flotan sobre la ciudad de la portada (IA, gemelo digital…). Hasta 16; lista vacía para no mostrar ninguno. |
 | `home.recentMonths` | Meses que cuentan como «último cuatrimestre» en las flechas de novedades de los indicadores de la portada (por defecto 4). Usa la fecha de alta del registro (`CreationDate`) si la vista pública la expone; si no, la fecha de fin del proyecto. |
-| `agent.situateScale` | Escala a la que acerca el botón «Situar» de una ficha (por defecto 1:1.500.000, para no perder el contexto). |
+| `agent.situateScale` | Escala a la que se acerca el mapa al pulsar la tarjeta de una referencia (por defecto 1:1.500.000, para no perder el contexto). |
 | `agent.name`, `agent.description`, `agent.entryMessage`, `agent.suggestedPrompts`, `agent.thinking` | Textos del agente: nombre, descripción, mensaje de entrada, preguntas sugeridas y texto de espera. |
 | `agent.webmapId` | Mapa web (con *embeddings*) sobre el que trabaja el agente. |
+| `agent.allowedAgents` | Agentes del SDK entre los que el asistente reparte cada pregunta: `navigation`, `data-exploration`, `help`. Sin lista se usan los tres. |
+| `agent.log` | `true` añade al chat el registro del asistente (qué agente se eligió y con qué parámetros). Útil para depurar; conviene apagarlo de cara a usuarios finales. |
 | `agent.results` | Cómo se ven los resultados sobre el mapa: `style` (`pins` referencias, `type` valores únicos, `heat` densidad, `bins` rejilla, `cluster` clústeres), `binLevel` (tamaño de celda de la rejilla, de 1 a 9), `clusterRadius` (píxeles dentro de los que se agrupan los clústeres, que se recalculan con cada cambio de zoom), `groupBy` (campo de la vista de valores únicos: `sector`, `client`, `city` o `year`) y `links` (conexiones animadas entre resultados). |
 | `insights.recentDays` | Días que cuentan como «recientes» en la variación de los indicadores. |
+| `insights.tracking` | Pestaña Seguimiento: `progress` (campo de la capa con el progreso, de 0 a 100) y `soonDays` (días para avisar de que una referencia abierta vence pronto). Las personas de la carga de trabajo salen de `editor.options.equipo`. |
 | `arcgis.where`, `arcgis.orderByFields`, `arcgis.maxRecords` | Filtro, orden y tope de la consulta. |
 | `arcgis.editorsGroupId` | Grupo de ArcGIS (puede ser privado) cuyas personas pueden entrar en el Editor, además de la propietaria del servicio. Insights sigue reservado a la propietaria. Para que puedan guardar, la capa editable (`arcgis.editItemId`) debe estar compartida con ese grupo con permiso de edición. |
 | `editor` | Mapa de ubicación del Editor: `basemap`, `center` y `zoom` de partida y `pointZoom` al abrir una referencia. |
@@ -86,6 +90,11 @@ apaga solo al indicar la capa real, o poniendo `demo.enabled` a `false`.
 | `editor.options` | Opciones cerradas de selección múltiple por campo (hoy `tecnologias` y `servicios`): se eligen pulsando, sin escribir, para evitar duplicados por ortografía. Los valores que ya tenga una referencia y no estén en la lista se conservan y se pueden quitar. |
 | `editor.hidden` | Campos de la capa que no se muestran en el Editor (hoy `codigo`). |
 | `editor.copyFields` · `editor.review` | Campos que se copian al partir de otra referencia · campos que el autocompletado recuerda que quedan por rellenar. |
+| `editor.percent` | Campos numéricos de 0 a 100 (p. ej. `progreso`) que el Editor muestra con una casilla y una barra que se pulsa o se arrastra. |
+| `editor.fromDates` | Autocompletado desde las fechas: `start` y `end` (campos de fecha), `year` y `months` (campos que se rellenan solos al cambiarlas) y `yearOf` (`end` o `start`: de qué fecha sale el año). |
+| `editor.locate` | Capas públicas de límites (`itemId`, `layerIndex`) con las que el Editor rellena la ubicación al pulsar en el mapa: `fields` (campo de referencias ← campo de la capa), `ifEmpty` (solo si está vacío) y `values` (valor fijo si el punto cae dentro). Es una consulta espacial a capas de entidades del IGN: no usa el geocodificador ni consume créditos. |
+| `feedback` | Feedback del cliente: `itemId` del servicio público de solo altas, `layerIndex`, `codeField` (campo común con referencias), `fields` (nota, comentario y permiso), `status` (campo de estado en referencias y sus tres valores) y `publicUrl`. |
+| `arcgis.insightsGroupId` | Grupo de ArcGIS cuyos miembros pueden abrir Insights (además de la persona propietaria). |
 | `site.logo` · `site.logoAlt` | Logotipo de la empresa que se muestra a la izquierda de la cabecera (PNG o SVG en blanco sobre transparente) y su texto alternativo. Vacío: sin logotipo. |
 | `agent.nudges` | Avisos de Atlas durante la navegación (últimos proyectos y destacados): retardo, duración, cadencia y máximo por sesión. |
 | `arcgis.sdkVersion` | Versión del SDK de ArcGIS Maps para JavaScript que se carga desde el CDN. Ahora, la **5.1**: con ella el asistente de IA responde bastante más rápido que con la 5.2. Antes de subirla, comprobar la velocidad de Atlas y las [notas de versión](https://developers.arcgis.com/javascript/latest/release-notes/). |
@@ -173,7 +182,8 @@ Para que un vídeo se vea en cualquier navegador conviene MP4 con H.264 o WebM. 
 
 - **Sin sesión**: solo la portada, sin cifras ni proyectos, y la invitación a entrar. No se pide ningún dato al servicio. Abrir `referencias.html` sin sesión lleva a la portada y, al entrar, se vuelve a la referencia a la que se iba.
 - **Con sesión de ArcGIS y acceso al servicio**: Referencias, los datos de la portada y Atlas (`agent_map.html`) con su lanzador flotante.
-- **Propietario del servicio** (`arcgis.editItemId` o, si no hay, `arcgis.itemId`): además, Insights (solo esa persona) y Editor.
+- **Grupo de Insights** (`arcgis.insightsGroupId`): además, Insights. Como Insights lee la capa editable, el grupo necesita tenerla compartida.
+- **Propietario del servicio** (`arcgis.editItemId` o, si no hay, `arcgis.itemId`): Insights y Editor siempre.
 - **Grupo de edición** (`arcgis.editorsGroupId`, puede ser privado): además de lo anterior con sesión, el Editor. La pertenencia se lee de los grupos de la cuenta al iniciar sesión; es una barrera de interfaz, lo que de verdad autoriza a guardar es que la capa editable esté compartida con ese grupo con permiso de edición.
 
 La web oculta los enlaces y cierra las páginas según el perfil, pero eso es solo interfaz: lo que protege de verdad los datos es que la capa editable sea privada en ArcGIS Online.
@@ -184,7 +194,7 @@ Usa únicamente los componentes de IA del SDK de ArcGIS (`arcgis-assistant` con 
 
 - Tres modos: solo mapa (la conversación se pliega y el mapa ocupa todo), mapa y conversación, y solo conversación. Las fichas son compactas (título a dos líneas, descripción a una, botones abajo) y, si no caben, la tira se recorre con flechas. En todos, las respuestas se convierten en fichas de las referencias que encajan (las entidades que el agente filtra en el mapa y los proyectos que nombra).
 - Sobre el mapa, cada referencia encontrada lleva una baliza numerada con ondas y el resto de puntos se atenúa; en la escena, balizas elevadas con su nombre.
-- El mapa no se acerca a cada resultado: al llegar la respuesta vuelve al encuadre de partida (ámbito nacional) y las balizas señalan dónde está cada referencia. «Situar» acerca solo hasta `agent.situateScale`.
+- El mapa no se acerca a cada resultado: al llegar la respuesta vuelve al encuadre de partida (ámbito nacional) y las balizas señalan dónde está cada referencia. Pulsar la tarjeta de una referencia la sitúa en el mapa, acercando solo hasta `agent.situateScale`.
 - Smart mapping: los resultados se cargan en una capa en memoria y el SDK propone su simbología (`smartMapping/renderers/type` para valores únicos por el campo de `agent.results.groupBy`, `smartMapping/renderers/heatmap` para densidad); la página solo le pone los colores del sitio. Hay además rejilla de celdas (`featureReduction` de tipo `binning`, coloreada por número de referencias) y clústeres. Se elige con los botones «Referencias · Por sector · Densidad · Rejilla · Clústeres» sobre las fichas, en una sola línea con su leyenda; las capas entran y salen fundiéndose. Si la pregunta pide una vista («enséñame la densidad…», «en una rejilla…», «agrupa…»), Atlas la aplica sola. La capa se retira mientras el agente trabaja, para que solo vea las capas del mapa web.
 - Conexiones: los resultados se unen por el camino más corto entre todos, con un trazo que fluye y un destello que lo recorre. Se apagan con el botón «Conexiones».
 - Las respuestas se reconocen por lo que el agente filtra en el mapa y por los proyectos que nombra (título, título corto, código o identificador global).
@@ -194,7 +204,9 @@ Usa únicamente los componentes de IA del SDK de ArcGIS (`arcgis-assistant` con 
 
 ## Insights (`insights.html`)
 
-- **Pestañas por concepto**: Resumen, Proyectos, Tecnología, IA, Negocio y Dato. La pestaña abierta va en la dirección (`#tab=ia`).
+- **Pestañas por concepto**: Resumen, Seguimiento, Proyectos, Tecnología, IA, Negocio y Dato. La pestaña abierta va en la dirección (`#tab=ia`).
+- **Negocio** (`js/business.js`): la parte económica. Indicadores (importe contratado y cuántas referencias lo tienen, último año y su variación sobre el anterior, importe en servicios IA y su peso, importe medio y mayor contrato, abierto frente a cerrado, concentración por cliente, ingreso por hora y desviación de horas) y cinco gráficos: evolución del importe por año, trimestre o mes, por periodo o acumulado; venta de servicios IA con las referencias que la implican; año contra año con el acumulado mes a mes; reparto del importe por sector, tipo de cliente, servicio, tipo de proyecto o vía de contratación; y contratos uno a uno con su peso y el acumulado. En toda la pestaña el azul es el resto de servicios y el color de contraste los servicios IA. Solo cuentan las referencias con importe; las que no lo tienen se indican, no se estiman.
+- **Seguimiento** (`js/tracking.js`): la carga de trabajo de cada persona del equipo (abiertos, con retraso y cerrados; pulsar una ficha filtra la lista) y la lista de referencias agrupada por el campo de estado, con responsable, equipo, inicio, fin previsto y progreso. Se filtra por cualquier columna y se ordena pulsando su cabecera. Una referencia abierta con el fin ya pasado cuenta como «con retraso»; la marca dorada de la barra indica la parte del plazo ya transcurrida.
 - **Variación reciente**: cada indicador muestra cuánto ha cambiado en los últimos `insights.recentDays` días, según la fecha de alta del registro en la capa (`CreationDate`). Si la capa no la guarda, compara con el último año.
 - **Mapa de calor** (Proyectos): filas y columnas a elegir entre los campos de la capa, con el número en cada celda.
 - **Quién va por delante** (Proyectos): radar con un vértice por cada valor del campo elegido; destaca en dorado el que va primero.
@@ -237,6 +249,39 @@ proyecto en una frase, pulsando una plantilla o partiendo de otra referencia. So
 vacíos, marca con ✦ lo que ha puesto y se puede deshacer. Son reglas locales (plantillas, valores de
 las listas cerradas y clientes, lugares y tecnologías ya usados en otras referencias): no envía nada
 a ningún modelo. Para añadir una plantilla basta con otra entrada en `editor.templates`.
+
+## Feedback del cliente
+
+Dos servicios distintos, unidos por el campo `codigo`:
+
+- **Referencias** (privado): cada referencia tiene su `codigo` y el campo `estado_feedback_cliente`
+  (pendiente de envío, pendiente de recibir, recibido).
+- **Feedback** (`feedback.itemId`): tabla **pública que solo admite altas**. Nadie sin permisos de
+  administración puede consultarla ni modificarla, así que hacerla pública no expone nada.
+
+El recorrido:
+
+1. En el Editor, paso «Cliente y valoración», **Generar enlace** crea `feedback.html?codigo=…` con el
+   código de la referencia abierta. Solo se puede generar si el campo «Código» está relleno. Al
+   generarlo, el estado pasa a «pendiente de recibir» y se guarda en ese momento en referencias (si
+   hay otros cambios sin guardar, viaja con ellos al pulsar Guardar). Desde entonces el enlace queda
+   siempre a la vista en ese bloque.
+2. El cliente abre el enlace sin sesión, puntúa y comenta. La página da de alta un registro en el
+   servicio de feedback con ese código; no lee ni toca el servicio de referencias.
+3. De vuelta en el Editor, **Consolidar feedback** busca la respuesta más reciente con ese código y
+   copia a la referencia los campos que se llaman igual en los dos servicios (`satisfaccion`,
+   `cita_cliente`, `cita_autorizada`…), deja el estado en «recibido» y confirma qué ha cargado. Si no
+   hay respuesta, lo dice. Solo puede consolidar quien administra el servicio de feedback (su
+   propietario o un administrador de la organización): es la única cuenta a la que el servicio deja consultar.
+4. Si el feedback llega por otra vía y se rellena a mano, en cuanto la nota, el comentario y el permiso
+   de cita están completos el estado pasa solo a «recibido».
+
+En Insights → Dato se ve el estado del feedback de todos los proyectos y, por referencia, cuántos
+campos tiene rellenos, si está situada y si tiene imágenes o vídeos.
+
+`feedback.publicUrl` es la dirección pública del sitio con la que se construye el enlace (ahora
+`https://alejandropeq.github.io/Repositorio-Referencias-ADMLsp`). Si se deja vacía, el enlace sale con
+la dirección desde la que se edita (por ejemplo `localhost`).
 
 ## Cambio de página
 

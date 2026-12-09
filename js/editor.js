@@ -8,7 +8,9 @@
 // de lo que reconoce en una descripción o de otra referencia: son reglas locales, sin modelo externo.
 // Acceso: la persona propietaria del servicio y quien pertenezca al grupo de edición (arcgis.editorsGroupId).
 import { boot, guard, $, $$, esc, toast } from './app.js';
-import { loadReferences, saveReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer } from './data.js';
+import { datePickers } from './datepicker.js';
+import { steppers } from './stepper.js';
+import { loadReferences, saveReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor } from './data.js';
 
 useEditableLayer();
 
@@ -35,9 +37,40 @@ async function start() {
   const extras = (layer.all || []).filter((f) => !used.has(f.name) && f.name !== layer.oid && f.editable !== false
     && !/OID|GlobalID|Geometry|Blob|Raster|XML/i.test(f.type) && !/^(shape|globalid|creationdate|creator|editdate|editor)/i.test(f.name));
   const xName = (f) => `x:${f.name}`;
-  const xWide = (f) => !f.domain?.codedValues && /String/.test(f.type) && (f.length || 0) > 255;
+  // Los textos largos son áreas de texto, salvo los campos de lugar del paso de ubicación: siempre casillas cortas
+  const placeNames = new Set([...(config.editor?.sections || []).filter((sec) => sec.kind === 'location').flatMap((sec) => sec.fields || []), ...(config.editor?.oneLine || [])].map((n) => String(n).toLowerCase()));
+  const xWide = (f) => !f.domain?.codedValues && /String/.test(f.type) && (f.length || 0) > 255 && !placeNames.has(f.name.toLowerCase());
+  // Escala corta (entero con dominio de rango o de valores seguidos, hasta 11 niveles): se valora en una barra con paradas
+  const scaleOf = (f) => {
+    if (!/Integer/.test(f.type) || !f.domain) return null;
+    const cv = f.domain.codedValues?.map((c) => Number(c.code)).filter(Number.isFinite).sort((a, b) => a - b);
+    const lo = cv?.length ? cv[0] : Number(f.domain.minValue ?? f.domain.range?.[0]), hi = cv?.length ? cv[cv.length - 1] : Number(f.domain.maxValue ?? f.domain.range?.[1]);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi - lo < 2 || hi - lo > 10 || (cv?.length && cv.length !== hi - lo + 1)) return null;
+    return { lo, hi };
+  };
+  const RATE_WORDS = { 5: ['Muy baja', 'Baja', 'Media', 'Alta', 'Muy alta'] };
+  const rate = (f, sc) => `
+        <div class="rate" data-rate data-lo="${sc.lo}" data-hi="${sc.hi}">
+          <input type="hidden" id="x-${esc(f.name)}" name="${esc(xName(f))}">
+          <div class="rate__t" role="slider" tabindex="0" aria-label="${esc(f.alias || f.name)}" aria-valuemin="${sc.lo}" aria-valuemax="${sc.hi}"><i></i>${Array.from({ length: sc.hi - sc.lo + 1 }, (_, k) => `<u data-v="${sc.lo + k}" style="--x:${(k / (sc.hi - sc.lo)).toFixed(4)}"><em>${sc.lo + k}</em></u>`).join('')}<b></b></div>
+          <span class="rate__say"><b></b><small class="mono"></small></span>
+        </div>`;
+  // editor.percent: campos numéricos de 0 a 100 que se rellenan con una casilla y una barra que se arrastra
+  const isPercent = (f) => (config.editor?.percent || []).some((n) => String(n).toLowerCase() === f.name.toLowerCase());
   const xControl = (f) => {
     const at = `id="x-${esc(f.name)}" name="${esc(xName(f))}"`;
+    if (isPercent(f)) return `
+        <div class="pbar" data-pbar>
+          <span class="pbar__in"><input class="input" ${at} type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="—"><small class="mono">%</small></span>
+          <div class="pbar__t" role="slider" tabindex="0" aria-label="${esc(f.alias || f.name)}" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+          <small class="pbar__say mono"></small>
+        </div>`;
+    const sc = scaleOf(f);
+    if (sc) return rate(f, sc);
+    // editor.selectFrom: campo de texto que se elige en un desplegable con una de las listas de editor.options
+    const pick = Object.entries(config.editor?.selectFrom || {}).find(([n]) => n.toLowerCase() === f.name.toLowerCase())?.[1];
+    const choices = pick && (Array.isArray(pick) ? pick : Object.entries(config.editor?.options || {}).find(([n]) => n.toLowerCase() === String(pick).toLowerCase())?.[1]);
+    if (choices?.length) return `<select class="select" ${at}><option value=""></option>${choices.map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`;
     if (f.domain?.codedValues) return `<select class="select" ${at}><option value=""></option>${f.domain.codedValues.map((c) => `<option value="${esc(c.code)}">${esc(c.name)}</option>`).join('')}</select>`;
     if (/Date/.test(f.type)) return `<input class="input" ${at} type="date">`;
     if (/Integer|Double|Single/.test(f.type)) return `<input class="input" ${at} type="number" step="${/Integer/.test(f.type) ? 1 : 'any'}" inputmode="decimal">`;
@@ -74,12 +107,15 @@ async function start() {
   const optionsOf = (f) => (aiActions.length && f.name.toLowerCase() === String(aiCfg.actions || '').toLowerCase() ? aiActions
     : Object.entries(ed.options || {}).find(([n]) => n.toLowerCase() === f.name.toLowerCase())?.[1] || null);
   const sep = config.multiValueSeparator || ',';
-  const multi = (id, name) => `
-        <div class="multi" data-multi>
+  // editor.optionsOpen: selectores que salen ya desplegados, con todas sus opciones a la vista
+  const openNames = new Set((ed.optionsOpen || []).map((n) => String(n).toLowerCase()));
+  const multi = (id, name, field) => `
+        <div class="multi${openNames.has(String(field || '').toLowerCase()) ? ' is-open' : ''}" data-multi>
           <input type="hidden" id="${id}" name="${esc(name)}">
           <div class="multi__find">
             <input class="input multi__add" type="search" autocomplete="off" placeholder="Buscar una opción…" aria-label="Buscar o añadir una opción">
             <small class="mono multi__hint"></small>
+            <button type="button" class="multi__all mono" aria-expanded="false"></button>
           </div>
           <div class="multi__chips" role="group"></div>
         </div>`;
@@ -99,7 +135,7 @@ async function start() {
     blocks.set(f.name.toLowerCase(), { label: d.label, ctl: d.key, field: f, list: d.type === 'list', options: opts, html: `
       <div class="form__f${d.wide || opts ? ' is-wide' : ''}">
         <label class="mono" for="f-${d.key}">${d.label}${d.required ? ' <b>*</b>' : ''}</label>
-        ${opts ? multi(`f-${d.key}`, d.key) : control(d)}
+        ${opts ? multi(`f-${d.key}`, d.key, f.name) : control(d)}
         ${d.type === 'list' && !opts ? '<small>Separa los valores con comas</small>' : ''}
       </div>` });
   }
@@ -108,9 +144,9 @@ async function start() {
     const opts = optionsOf(f);
     if (aiNames.includes(f.name.toLowerCase()) && yesNo(f)) { blocks.set(f.name.toLowerCase(), { label: f.alias || f.name, ctl: xName(f), field: f, toggle: true, html: toggle(f) }); continue; }
     blocks.set(f.name.toLowerCase(), { label: f.alias || f.name, ctl: xName(f), field: f, options: opts, html: `
-      <div class="form__f${xWide(f) || opts ? ' is-wide' : ''}">
+      <div class="form__f${xWide(f) || opts || isPercent(f) || (scaleOf(f) && scaleOf(f).hi - scaleOf(f).lo > 5) ? ' is-wide' : ''}">
         <label class="mono" for="x-${esc(f.name)}" title="${esc(f.name)}">${esc(f.alias || f.name)}</label>
-        ${opts ? multi(`x-${esc(f.name)}`, xName(f)) : xControl(f)}
+        ${opts ? multi(`x-${esc(f.name)}`, xName(f), f.name) : xControl(f)}
       </div>` });
   }
   const taken = new Set();
@@ -135,6 +171,7 @@ async function start() {
       <fieldset class="loc" id="loc">
         <div class="loc__bar">
           <span class="loc__state mono" id="locState"></span>
+          <span class="loc__found mono" id="locFound" role="status" hidden></span>
           <span class="loc__keys mono"><i></i>Posición actual <i class="is-b"></i>Nueva posición</span>
           <button type="button" class="btn btn--small" id="locMove">Cambiar la posición</button>
           <button type="button" class="btn btn--small btn--ghost" id="locCancel" hidden>Mantener la actual</button>
@@ -151,6 +188,37 @@ async function start() {
         <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv" multiple>
           <span>Arrastra imágenes o vídeos aquí, o pulsa para elegirlos</span><small class="mono">Se suben al guardar · vídeo en MP4 (H.264) o WebM para que se vea en cualquier navegador</small></label>
       </fieldset>`;
+
+  // --- Feedback del cliente: enlace a la página pública con el código de la referencia y consolidación
+  // de lo recibido (config.json → feedback). El bloque va en el paso que tiene el estado del feedback.
+  const fbCfg = config.feedback || {};
+  const fbCode = blocks.get(String(fbCfg.codeField || 'codigo').toLowerCase());
+  const fbState = blocks.get(String(fbCfg.status?.field || '').toLowerCase());
+  const fbStep = fbCfg.itemId && fbCode && data.source !== 'demo'
+    ? steps.find((st) => fbState && st.names.includes(fbState.field.name.toLowerCase())) || steps.find((st) => st.names.includes(String(fbCfg.fields?.rating || 'satisfaccion').toLowerCase())) || null
+    : null;
+  const FB_DEFAULT = { toSend: 'Pendiente de envío', sent: 'Pendiente de recibir', received: 'Recibido' };
+  // Valor del campo de estado para cada momento: el del dominio de la capa que coincida con el configurado
+  const fbStateValue = (kind) => {
+    const want = norm(fbCfg.status?.[kind] || FB_DEFAULT[kind]);
+    const cv = fbState?.field.domain?.codedValues;
+    if (!cv) return fbCfg.status?.[kind] || FB_DEFAULT[kind];
+    const hit = cv.find((c) => norm(c.name) === want || norm(c.code) === want) || cv.find((c) => norm(c.name).endsWith(want.split(' ').pop()));
+    return hit ? String(hit.code) : null;
+  };
+  const fbHtml = `
+      <aside class="fbbox" id="fbbox">
+        <header><small class="mono">Feedback del cliente</small><b class="fbbox__st mono" id="fbSt"></b></header>
+        <ol class="fbflow" id="fbFlow">
+          <li><i>1</i><div><strong>Genera el enlace</strong><p id="fbSay1"></p>
+            <button type="button" class="btn btn--small" id="fbMake">Generar enlace</button></div></li>
+          <li><i>2</i><div><strong>Envíaselo al cliente</strong><p id="fbSay2"></p>
+            <div class="fbbox__out" id="fbOut" hidden><input class="input" id="fbUrl" type="text" readonly aria-label="Enlace de valoración para el cliente"><button type="button" class="btn btn--small" id="fbCopy">Copiar</button></div></div></li>
+          <li><i>3</i><div><strong>Consolida su respuesta</strong><p id="fbSay3"></p>
+            <button type="button" class="btn btn--small btn--accent" id="fbPull">Consolidar feedback <span>↓</span></button></div></li>
+        </ol>
+        <p class="fbbox__res" id="fbRes" role="status" hidden></p>
+      </aside>`;
 
   // Los campos de IA de un paso se agrupan en una sola caja: conmutadores arriba, acciones debajo
   const stepHtml = (st) => {
@@ -173,14 +241,14 @@ async function start() {
   const filled = (b) => b.toggle || (aiMaster && b !== aiMaster && aiNames.includes(b.field.name.toLowerCase()) && !aiOn()) || form.elements[b.ctl]?.value !== '';
 
   form.innerHTML = `
-    <nav class="steps" id="steps" aria-label="Pasos del formulario">
+    <nav class="steps" id="steps" aria-label="Pasos del formulario" style="--cols:${Math.ceil(steps.length / 2)}">
       ${steps.map((st, k) => `<button type="button" data-go="${k}"><i>${k + 1}</i><span>${esc(st.name)}</span><em class="mono"></em></button>`).join('')}
     </nav>
     ${steps.map((st, k) => `
-      <section class="step" data-step="${k}" hidden>
+      <section class="step${st.kind === 'location' ? ' step--loc' : ''}" data-step="${k}" hidden>
         <header class="step__head"><h3>${esc(st.name)}</h3>${st.hint ? `<p>${esc(st.hint)}</p>` : ''}</header>
         ${stepHtml(st)}
-        ${st.kind === 'location' ? locHtml : ''}${st.kind === 'media' ? mediaHtml : ''}
+        ${st.kind === 'location' ? locHtml : ''}${st.kind === 'media' ? mediaHtml : ''}${st === fbStep ? fbHtml : ''}
       </section>`).join('')}
     <div class="form__foot">
       <button class="btn btn--small btn--ghost" type="button" id="prev">← Anterior</button>
@@ -201,6 +269,10 @@ async function start() {
         <b id="progPct">0 %</b>
       </div>
     </div>`;
+  datePickers(form, { locale: config.site?.locale || 'es-ES' });
+  // Botones de paso (− y +) en todas las casillas numéricas menos las coordenadas y los porcentajes; el año arranca en el actual
+  const isYear = (el) => /(^|:)(anio|year)$/i.test(el.name);
+  steppers(form, { skip: (el) => el.name === 'lon' || el.name === 'lat' || Boolean(el.closest('[data-pbar]')), start: (el) => (isYear(el) ? new Date().getFullYear() : 0), step: (el) => (isYear(el) ? 1 : null) });
 
   // Estado de los cambios en la barra fija: en curso (hay cambios), guardando, hecho (visto) y candado
   // (todo guardado). Sustituye al aviso emergente de «Referencia guardada».
@@ -246,9 +318,19 @@ async function start() {
   function sift(box) {
     const q = norm($('.multi__add', box).value), chips = $$('[data-opt]', box);
     let seen = 0;
-    chips.forEach((c) => { c.hidden = Boolean(q) && !norm(c.dataset.opt).includes(q); if (!c.hidden) seen += 1; });
+    const open = box.classList.contains('is-open');
+    chips.forEach((c) => {
+      const picked = c.getAttribute('aria-pressed') === 'true';
+      c.hidden = q ? !norm(c.dataset.opt).includes(q) : !(open || picked);
+      if (!c.hidden) seen += 1;
+    });
     const on = chips.filter((c) => c.getAttribute('aria-pressed') === 'true').length;
-    $('.multi__hint', box).textContent = !q ? (on ? `${on} ${on === 1 ? 'elegida' : 'elegidas'}` : '')
+    const all = $('.multi__all', box);
+    all.hidden = Boolean(q);
+    all.setAttribute('aria-expanded', String(open));
+    all.textContent = open ? 'Recoger' : `Ver las ${chips.length} opciones`;
+    $('.multi__chips', box).hidden = seen === 0;
+    $('.multi__hint', box).textContent = !q ? (on ? `${on} ${on === 1 ? 'elegida' : 'elegidas'}` : 'Ninguna elegida')
       : seen === 0 ? 'Sin coincidencias · Intro para añadirla como valor nuevo'
         : seen === 1 ? 'Intro para marcarla' : `${seen} coincidencias`;
   }
@@ -258,6 +340,8 @@ async function start() {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   };
   form.addEventListener('click', (e) => {
+    const more = e.target.closest('.multi__all');
+    if (more) { const b = more.closest('[data-multi]'); b.classList.toggle('is-open'); sift(b); return; }
     const chip = e.target.closest('[data-multi] [data-opt]');
     if (!chip) return;
     const box = chip.closest('[data-multi]'), opts = [...blocks.values()].find((b) => b.ctl === $('input[type="hidden"]', box).name).options;
@@ -293,6 +377,108 @@ async function start() {
     $('#progPct').textContent = `${pct} %`;
     $('#progSay').textContent = pct === 100 ? 'Ficha completa ✦' : pct >= 75 ? `Casi está · faltan ${all.length - done}` : pct >= 45 ? 'Va tomando forma' : pct >= 15 ? 'Buen comienzo' : 'Empieza por lo esencial';
   }
+  // Barra de progreso: se pulsa o se arrastra sobre ella; con el teclado, flechas (Mayús: de 10 en 10)
+  const pbarSet = (box, v) => {
+    const input = $('input', box), next = String(Math.max(0, Math.min(100, Math.round(v))));
+    if (input.value === next) return;
+    input.value = next;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const pbarAt = (track, e) => { const r = track.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * 100; };
+  form.addEventListener('pointerdown', (e) => {
+    const track = e.target.closest('.pbar__t');
+    if (!track || e.button > 0) return;
+    e.preventDefault();
+    track.focus();
+    track.setPointerCapture(e.pointerId);
+    track.classList.add('is-drag');
+    pbarSet(track.closest('[data-pbar]'), pbarAt(track, e));
+  });
+  form.addEventListener('pointermove', (e) => { const track = e.target.closest?.('.pbar__t.is-drag'); if (track) pbarSet(track.closest('[data-pbar]'), pbarAt(track, e)); });
+  ['pointerup', 'pointercancel'].forEach((t) => form.addEventListener(t, (e) => e.target.closest?.('.pbar__t')?.classList.remove('is-drag')));
+  form.addEventListener('keydown', (e) => {
+    const track = e.target.closest?.('.pbar__t');
+    if (!track) return;
+    const box = track.closest('[data-pbar]'), now = Number($('input', box).value) || 0, step = e.shiftKey ? 10 : 1;
+    const to = { ArrowRight: now + step, ArrowUp: now + step, ArrowLeft: now - step, ArrowDown: now - step, Home: 0, End: 100, PageUp: now + 10, PageDown: now - 10 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    pbarSet(box, to);
+  });
+  function syncPbars() {
+    $$('[data-pbar]', form).forEach((box) => {
+      const raw = $('input', box).value, v = raw === '' || !Number.isFinite(Number(raw)) ? null : Math.max(0, Math.min(100, Number(raw)));
+      box.style.setProperty('--v', v === null ? 0 : v / 100);
+      box.classList.toggle('is-set', v !== null);
+      box.classList.toggle('is-full', v !== null && v >= 100);
+      const track = $('.pbar__t', box);
+      track.setAttribute('aria-valuenow', v ?? 0);
+      track.setAttribute('aria-valuetext', v === null ? 'Sin anotar' : `${v} %`);
+      $('.pbar__say', box).textContent = v === null ? 'Sin anotar · pulsa o arrastra sobre la barra' : v >= 100 ? 'Completado' : v >= 75 ? 'En la recta final' : v >= 40 ? 'En marcha' : v > 0 ? 'Arrancando' : 'Sin empezar';
+    });
+  }
+  // Escalas cortas: se pulsa o se arrastra hasta una parada; pulsar la que ya está marcada la quita.
+  // Con el teclado: flechas, Inicio y Fin; Supr o Retroceso dejan el campo sin valorar.
+  const rateSet = (box, v) => {
+    const input = $('input', box), next = v === null ? '' : String(v);
+    if (input.value === next) return;
+    input.value = next;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const rateAt = (track, e) => {
+    const box = track.closest('[data-rate]'), lo = Number(box.dataset.lo), hi = Number(box.dataset.hi), r = track.getBoundingClientRect();
+    return Math.max(lo, Math.min(hi, lo + Math.round(((e.clientX - r.left) / r.width) * (hi - lo))));
+  };
+  let rateDrag = null;
+  form.addEventListener('pointerdown', (e) => {
+    const track = e.target.closest('.rate__t');
+    if (!track || e.button > 0) return;
+    e.preventDefault();
+    track.focus();
+    track.setPointerCapture(e.pointerId);
+    track.classList.add('is-drag');
+    const box = track.closest('[data-rate]'), v = rateAt(track, e);
+    rateDrag = { was: $('input', box).value, first: String(v), moved: false };
+    rateSet(box, v);
+  });
+  form.addEventListener('pointermove', (e) => {
+    const track = e.target.closest?.('.rate__t.is-drag');
+    if (!track || !rateDrag) return;
+    const v = rateAt(track, e);
+    if (String(v) !== rateDrag.first) rateDrag.moved = true;
+    rateSet(track.closest('[data-rate]'), v);
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => form.addEventListener(t, (e) => {
+    const track = e.target.closest?.('.rate__t');
+    if (!track) return;
+    track.classList.remove('is-drag');
+    if (t === 'pointerup' && rateDrag && !rateDrag.moved && rateDrag.was === rateDrag.first) rateSet(track.closest('[data-rate]'), null);
+    rateDrag = null;
+  }));
+  form.addEventListener('keydown', (e) => {
+    const track = e.target.closest?.('.rate__t');
+    if (!track) return;
+    const box = track.closest('[data-rate]'), lo = Number(box.dataset.lo), hi = Number(box.dataset.hi), raw = $('input', box).value;
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); rateSet(box, null); return; }
+    const up = e.key === 'ArrowRight' || e.key === 'ArrowUp', down = e.key === 'ArrowLeft' || e.key === 'ArrowDown';
+    const to = e.key === 'Home' ? lo : e.key === 'End' ? hi : up ? (raw === '' ? lo : Number(raw) + 1) : down ? (raw === '' ? lo : Number(raw) - 1) : null;
+    if (to === null) return;
+    e.preventDefault();
+    rateSet(box, Math.max(lo, Math.min(hi, to)));
+  });
+  function syncRates() {
+    $$('[data-rate]', form).forEach((box) => {
+      const v = $('input', box).value === '' ? null : Number($('input', box).value), lo = Number(box.dataset.lo), hi = Number(box.dataset.hi);
+      box.style.setProperty('--v', v === null ? 0 : (v - lo) / (hi - lo));
+      $$('[data-v]', box).forEach((u) => { const n = Number(u.dataset.v); u.classList.toggle('is-on', v !== null && n <= v); u.classList.toggle('is-now', n === v); });
+      const track = $('.rate__t', box), words = RATE_WORDS[hi - lo + 1];
+      track.setAttribute('aria-valuenow', v ?? lo);
+      track.setAttribute('aria-valuetext', v === null ? 'Sin valorar' : `${v} de ${hi}${words ? `, ${words[v - lo]}` : ''}`);
+      $('.rate__say b', box).textContent = v === null ? '—' : String(v);
+      $('.rate__say small', box).textContent = v === null ? 'Sin valorar' : `de ${hi}${words ? ` · ${words[v - lo]}` : ''}`;
+      box.classList.toggle('is-set', v !== null);
+    });
+  }
   function syncToggles() {
     $$('[data-toggle]', form).forEach((t) => $('button', t).setAttribute('aria-checked', String($('input', t).value === t.dataset.y)));
     $('#aibox')?.classList.toggle('is-on', aiOn());
@@ -307,7 +493,10 @@ async function start() {
   function tally() {
     syncMulti();
     syncToggles();
+    syncRates();
+    syncPbars();
     progress();
+    fbSync();
     if (dirty && /^(locked|saved|error)$/.test($('#sv').dataset.state)) mark('dirty');
     steps.forEach((st, k) => {
       const done = st.names.filter((n) => filled(blocks.get(n))).length;
@@ -361,6 +550,53 @@ async function start() {
     drawLoc();
     tally();
   };
+  // Al situar el punto se rellenan país, región, provincia y municipio consultando qué límite lo contiene
+  // en las capas públicas de config.json → editor.locate. Es una consulta espacial a capas de entidades:
+  // no usa el geocodificador y no consume créditos. Las capas son públicas, así que no viaja el token.
+  const locLayers = (config.editor?.locate?.layers || []).filter((l) => l.itemId || l.url);
+  const locUrls = new Map();
+  const locUrl = async (l) => {
+    const key = l.url || l.itemId;
+    if (!locUrls.has(key)) {
+      locUrls.set(key, l.url ? Promise.resolve(l.url) : fetch(`${String(config.arcgis.portalUrl).replace(/\/+$/, '')}/sharing/rest/content/items/${encodeURIComponent(l.itemId)}?f=json`)
+        .then((r) => r.json()).then((it) => { if (!it.url) throw new Error('capa de límites no disponible'); return `${it.url.replace(/\/+$/, '')}/${l.layerIndex || 0}`; }));
+    }
+    return locUrls.get(key);
+  };
+  let locAsk = 0;
+  const locSay = (text, kind) => { const n = $('#locFound'); if (!n) return; n.textContent = text; n.dataset.k = kind || ''; n.hidden = !text; };
+  async function locFill(lon, lat) {
+    if (!locLayers.length) return;
+    const ask = ++locAsk;
+    locSay('Buscando municipio…', 'busy');
+    const hits = await Promise.all(locLayers.map(async (l) => {
+      try {
+        const q = new URLSearchParams({ f: 'json', geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326', spatialRel: 'esriSpatialRelIntersects',
+          outFields: [...new Set([...Object.values(l.fields || {}), ...Object.values(l.ifEmpty || {})])].join(',') || '*', returnGeometry: 'false', resultRecordCount: '1' });
+        const res = await (await fetch(`${await locUrl(l)}/query?${q}`)).json();
+        return { l, a: res.features?.[0]?.attributes || null };
+      } catch { return { l, a: null }; }
+    }));
+    if (ask !== locAsk) return; // ya se ha pulsado en otro sitio
+    const clean = (v) => String(v ?? '').split('/')[0].trim();
+    const put = (name, value, onlyEmpty) => {
+      const b = blocks.get(String(name).toLowerCase()), el = b && form.elements[b.ctl];
+      if (!el || !value || (onlyEmpty && el.value.trim()) || el.value === value) return false;
+      el.value = el.maxLength > 0 ? value.slice(0, el.maxLength) : value;
+      el.closest('.form__f')?.classList.add('is-auto');
+      return true;
+    };
+    const found = [];
+    for (const { l, a } of hits) {
+      if (!a) continue;
+      for (const [name, src] of Object.entries(l.fields || {})) { const v = clean(a[src]); if (v) { put(name, v); found.push(v); } }
+      for (const [name, src] of Object.entries(l.ifEmpty || {})) put(name, clean(a[src]), true);
+      for (const [name, v] of Object.entries(l.values || {})) put(name, String(v));
+    }
+    if (!found.length) { locSay('Sin límites para este punto: rellena los campos a mano', 'warn'); return; }
+    locSay(`${found.join(' · ')}`, 'ok');
+    tally();
+  }
   const lookAt = () => {
     const p = loc.next || loc.saved, ed = config.editor || {};
     locMap?.view.goTo(p ? { center: p, zoom: ed.pointZoom || 12 } : { center: ed.center || [-3.7, 40.2], zoom: ed.zoom || 5 }, { duration: 900 }).catch(() => {});
@@ -379,7 +615,7 @@ async function start() {
       await el.viewOnReady();
       [Graphic] = await window.$arcgis.import(['@arcgis/core/Graphic.js']);
       locMap = el;
-      el.addEventListener('arcgisViewClick', (e) => { const p = e.detail?.mapPoint; if (loc.moving && p) setNext(p.longitude, p.latitude); });
+      el.addEventListener('arcgisViewClick', (e) => { const p = e.detail?.mapPoint; if (loc.moving && p) { setNext(p.longitude, p.latitude); locFill(p.longitude, p.latitude); } });
       drawLoc();
       lookAt();
     } catch (e) {
@@ -416,7 +652,10 @@ async function start() {
     for (const f of extras) {
       const input = form.elements[xName(f)];
       if (!input) continue;
-      input.value = it ? xValue(f, it.rawAttrs?.[f.name]) : '';
+      const xv = it ? xValue(f, it.rawAttrs?.[f.name]) : '';
+      // Un desplegable conserva el valor guardado aunque ya no esté entre sus opciones
+      if (input.tagName === 'SELECT' && xv && ![...input.options].some((o) => o.value === xv)) input.add(new Option(xv, xv));
+      input.value = xv;
       xStart[f.name] = input.value;
     }
     if (form.elements.lon) {
@@ -436,6 +675,9 @@ async function start() {
     $$('.is-auto', form).forEach((n) => n.classList.remove('is-auto'));
     autoUndo = [];
     if ($('#autoOut')) $('#autoOut').hidden = true;
+    if (fbStep) $('#fbRes').hidden = true;
+    locAsk += 1;
+    if ($('#locFound')) $('#locFound').hidden = true;
     const allowed = it ? layer.canUpdate : layer.canCreate;
     $('#readonly').hidden = allowed;
     $('#save').disabled = !allowed;
@@ -597,12 +839,183 @@ async function start() {
     if (e.target.matches?.('.multi__add')) return; // la casilla de «añadir otro» no es un dato
     dirty = true;
     e.target.closest?.('.form__f')?.classList.remove('is-auto');
+    fbAuto(e.target);
+    countSync(e.target);
+    datesSync(e.target);
     tally();
   });
   $('#steps').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(Number(b.dataset.go)); });
   $('#prev').addEventListener('click', () => go(step - 1));
   $('#next').addEventListener('click', () => go(step + 1));
 
+  // editor.fromDates: el año y la duración en meses se rellenan solos al cambiar la fecha de inicio o la de fin.
+  // El año es el de la fecha indicada en `yearOf` (si falta, el de la otra); la duración, los meses entre ambas
+  // (como poco 1). Después se pueden corregir a mano.
+  function datesSync(target) {
+    const D = config.editor?.fromDates;
+    if (!D) return;
+    const ctl = (name) => { const b = blocks.get(String(name || '').toLowerCase()); return b ? form.elements[b.ctl] : null; };
+    const start = ctl(D.start), end = ctl(D.end);
+    if (target !== start && target !== end) return;
+    const time = (el) => { const t = el?.value ? Date.parse(el.value) : NaN; return Number.isFinite(t) ? t : null; };
+    const s = time(start), e = time(end);
+    const put = (name, value) => {
+      const out = ctl(name);
+      if (!out || value === null || out.value === String(value)) return;
+      out.value = String(value);
+      out.closest('.form__f')?.classList.add('is-auto');
+    };
+    const first = D.yearOf === 'start' ? s ?? e : e ?? s;
+    put(D.year, first === null ? null : new Date(first).getUTCFullYear());
+    put(D.months, s !== null && e !== null && e >= s ? Math.max(1, Math.round((e - s) / (30.4375 * 864e5))) : null);
+  }
+  // editor.countFrom: un campo numérico que se rellena solo con cuántos valores hay elegidos en otro
+  // (personas en el equipo ← equipo). Se actualiza al cambiar la lista; después se puede corregir a mano.
+  function countSync(target) {
+    for (const [numName, listName] of Object.entries(config.editor?.countFrom || {})) {
+      const src = blocks.get(String(listName).toLowerCase()), dst = blocks.get(String(numName).toLowerCase());
+      if (!src || !dst || target.name !== src.ctl) continue;
+      const out = form.elements[dst.ctl], n = parts(target.value).length;
+      if (!out || out.value === (n ? String(n) : '')) continue;
+      out.value = n ? String(n) : '';
+      out.closest('.form__f')?.classList.add('is-auto');
+    }
+  }
+
+  // --- Feedback del cliente
+  const fbCodeNow = () => (fbStep ? String(form.elements[fbCode.ctl]?.value || '').trim() : '');
+  const fbStCtl = () => (fbStep && fbState ? form.elements[fbState.ctl] : null);
+  // La dirección sale del código y de config.json → feedback.publicUrl, así que se puede consultar siempre
+  const fbUrlOf = (code) => {
+    const base = fbCfg.publicUrl ? `${String(fbCfg.publicUrl).replace(/\/+$/, '')}/feedback.html` : new URL('feedback.html', location.href).href.split(/[?#]/)[0];
+    return `${base}?${encodeURIComponent(fbCfg.codeField || 'codigo')}=${encodeURIComponent(code)}`;
+  };
+  // ¿Está ya generado el enlace? Lo dice el estado: pendiente de recibir o recibido
+  const fbIssued = () => { const v = fbStCtl()?.value; return Boolean(v) && (v === fbStateValue('sent') || v === fbStateValue('received')); };
+  const fbSet = (value) => {
+    const st = fbStCtl();
+    if (!st || value === null || st.value === value) return false;
+    st.value = value;
+    st.dispatchEvent(new Event('change', { bubbles: true })); // refresca el desplegable
+    return true;
+  };
+  // Con la nota, el comentario y el permiso rellenos a mano, el feedback se da por recibido
+  const fbInputs = () => ['rating', 'comment', 'consent'].map((k) => blocks.get(String(fbCfg.fields?.[k] || '').toLowerCase())).filter(Boolean).map((b) => form.elements[b.ctl]).filter(Boolean);
+  function fbAuto(target) {
+    if (!fbStep || !fbState) return;
+    const ins = fbInputs();
+    if (ins.length < 3 || !ins.includes(target)) return;
+    const full = ins.every((n) => { const v = String(n.value || '').trim(); return v && !/^pendiente/i.test(v); });
+    if (full && fbSet(fbStateValue('received'))) {
+      toast('Nota, comentario y permiso rellenos: el feedback pasa a «Recibido».');
+    }
+  }
+  function fbSync() {
+    if (!fbStep) return;
+    const code = fbCodeNow(), saved = currentId !== null, issued = Boolean(code) && fbIssued();
+    $('#fbMake').disabled = !code;
+    $('#fbMake').hidden = issued;
+    $('#fbPull').disabled = !code || !saved;
+    $('#fbPull').hidden = !issued; // consolidar solo tiene sentido con el enlace ya generado
+    $('#fbbox').classList.toggle('is-off', !code);
+    $('#fbOut').hidden = !issued;
+    if (issued) $('#fbUrl').value = fbUrlOf(code);
+    const st = fbStCtl();
+    const label = st ? (fbState.field.domain?.codedValues?.find((c) => String(c.code) === st.value)?.name || st.value) : '';
+    $('#fbSt').textContent = label || (fbState ? 'Sin estado' : '');
+    $('#fbSt').dataset.k = /recibido/i.test(label) ? 'done' : /recibir/i.test(label) ? 'wait' : 'todo';
+    // En qué paso está esta referencia: 1 generar, 2 enviado y a la espera, 3 recibido (todo hecho)
+    const got = Boolean(st) && st.value === fbStateValue('received');
+    const at = got ? 4 : issued ? 2 : 1;
+    $$('#fbFlow > li').forEach((li, k) => {
+      li.classList.toggle('is-done', k + 1 < at);
+      li.classList.toggle('is-now', k + 1 === at);
+      li.classList.toggle('is-ready', k === 2 && at === 2); // consolidar ya está disponible
+    });
+    $('#fbSay1').textContent = !code ? `Rellena antes el campo «${fbCode.label}» en el paso Identificación.`
+      : issued ? `Enlace creado con el código ${code}.`
+        : 'Crea la dirección de valoración con el código de esta referencia.';
+    $('#fbSay2').textContent = got ? 'El cliente ya ha respondido. El enlace sigue aquí por si hay que reenviarlo.'
+      : issued ? 'Copia el enlace y mándaselo. A la espera de su respuesta.'
+        : 'Aquí quedará el enlace para copiarlo y mandárselo.';
+    $('#fbSay3').textContent = got ? 'Feedback recibido. Puedes volver a consolidar si llega otra respuesta.'
+      : issued && !saved ? 'Guarda la referencia para poder traer su respuesta.'
+        : 'Cuando el cliente responda, puedes consolidar el feedback desde este botón.';
+  }
+  const fbResult = (text, kind) => { const n = $('#fbRes'); n.textContent = text; n.dataset.k = kind; n.hidden = false; };
+  if (fbStep) {
+    // Generar el enlace deja el feedback en «pendiente de recibir». Si la referencia está guardada y sin
+    // cambios pendientes, el estado se guarda en ese momento; si no, viaja con el resto al guardar.
+    $('#fbMake').addEventListener('click', async () => {
+      const code = fbCodeNow(), btn = $('#fbMake');
+      if (!code) return;
+      const next = fbStateValue('sent'), clean = currentId !== null && !dirty;
+      if (!fbState || next === null) { $('#fbUrl').value = fbUrlOf(code); $('#fbOut').hidden = false; return; }
+      if (!clean) {
+        fbSet(next);
+        dirty = true;
+        tally();
+        fbResult('Enlace generado. El estado «Pendiente de recibir» se guardará con el resto de cambios al pulsar Guardar.', 'warn');
+        return;
+      }
+      btn.disabled = true;
+      fbResult('Guardando el estado del feedback…', 'busy');
+      try {
+        const id = await saveReference({}, currentId, { [fbState.field.name]: next });
+        data = await loadReferences({ fresh: true });
+        currentId = data.items.find((r) => String(r.id) === String(id))?.id ?? null;
+        renderList();
+        fill();
+        fbResult('Enlace generado y estado guardado: pendiente de recibir.', 'ok');
+        toast('Enlace generado', 'ok');
+      } catch (err) {
+        fbResult(`No se pudo guardar el estado: ${err.message}`, 'err');
+      } finally {
+        fbSync();
+      }
+    });
+    $('#fbCopy').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText($('#fbUrl').value); toast('Enlace copiado', 'ok'); }
+      catch { $('#fbUrl').select(); toast('Selecciona el enlace y cópialo a mano', 'err'); }
+    });
+    // Consolidar: busca en el servicio de feedback la respuesta más reciente con este código y pasa a la
+    // referencia los campos que se llaman igual en los dos servicios; el estado queda en «recibido».
+    $('#fbPull').addEventListener('click', async () => {
+      const code = fbCodeNow(), btn = $('#fbPull');
+      if (!code || currentId === null) return;
+      if (dirty) { fbResult('Guarda o descarta los cambios pendientes antes de consolidar.', 'warn'); return; }
+      btn.disabled = true;
+      fbResult('Buscando el feedback de este código…', 'busy');
+      try {
+        const { record, count, fields, oid } = await feedbackFor(code);
+        if (!record) { fbResult(`No hay ningún feedback registrado con el código ${code}. El cliente aún no ha respondido.`, 'warn'); return; }
+        const skip = new Set([String(fbCfg.codeField || 'codigo').toLowerCase(), String(oid).toLowerCase()]);
+        const extra = {}, moved = [];
+        for (const f of fields) {
+          const name = f.name.toLowerCase(), v = record[f.name];
+          if (skip.has(name) || /^(globalid|creationdate|creator|editdate|editor)$/i.test(name) || v === null || v === undefined || v === '') continue;
+          const target = (layer.all || []).find((x) => x.name.toLowerCase() === name && x.editable !== false);
+          if (!target) continue;
+          extra[target.name] = String(v);
+          moved.push(target.alias || target.name);
+        }
+        if (!moved.length) { fbResult('Se ha encontrado la respuesta, pero no trae ningún campo que exista en el servicio de referencias.', 'warn'); return; }
+        const done = fbStateValue('received');
+        if (fbState && done !== null) extra[fbState.field.name] = done;
+        const id = await saveReference({}, currentId, extra);
+        data = await loadReferences({ fresh: true });
+        currentId = data.items.find((r) => String(r.id) === String(id))?.id ?? null;
+        renderList();
+        fill();
+        fbResult(`Feedback cargado correctamente en la referencia: ${moved.join(', ')}${count > 1 ? ` (había ${count} respuestas; se ha tomado la última)` : ''}.`, 'ok');
+        toast('Feedback consolidado', 'ok');
+      } catch (err) {
+        fbResult(`No se pudo consolidar: ${err.message}`, 'err');
+      } finally {
+        fbSync();
+      }
+    });
+  }
   addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 
   if (form.elements.lon) {
@@ -687,6 +1100,14 @@ async function start() {
   renderList();
   suggestions();
   autoSources();
+  // Llegada desde Insights: editor.html#ref=<id> abre esa referencia; &paso=feedback, en su paso de feedback
+  const want = new URLSearchParams(location.hash.slice(1));
+  const asked = want.has('ref') ? data.items.find((r) => String(r.id) === want.get('ref')) : null;
+  if (asked) currentId = asked.id;
   fill();
-  go(0);
+  go(asked && want.get('paso') === 'feedback' && fbStep ? steps.indexOf(fbStep) : 0);
+  if (asked) {
+    history.replaceState(null, '', location.pathname + location.search);
+    $('#elist [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
 }

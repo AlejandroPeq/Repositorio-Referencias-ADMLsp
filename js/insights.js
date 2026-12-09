@@ -1,9 +1,12 @@
-// Insights (privado, solo para la persona propietaria del servicio): indicadores y gráficos
+// Insights (privado: grupo de Insights de la organización o persona propietaria del servicio): indicadores y gráficos
 // calculados en el navegador sobre todos los campos útiles de la capa de referencias.
-// La página se organiza en pestañas por concepto (Resumen, Proyectos, Tecnología, IA, Negocio, Dato).
+// La página se organiza en pestañas por concepto (Resumen, Seguimiento, Proyectos, Tecnología, IA, Negocio, Dato).
 import { boot, guard, $, $$, esc, fmt, money, toast } from './app.js';
-import { loadReferences, FIELD_DEFS, useEditableLayer } from './data.js';
-import { columns, hbars, heat, dataTable, gantt, bubbles, radar, diverging, treemap, cloud, bullets, ribbons, pack, radial, network, timeline, spider, worlds } from './charts.js';
+import { loadReferences, useEditableLayer } from './data.js';
+import { flexPanels } from './layout.js';
+import { tracking, workload } from './tracking.js';
+import { trend, yearRace, mix as moneyMix, aiSplit, contracts } from './business.js';
+import { columns, hbars, heat, dataTable, gantt, bubbles, radar, diverging, treemap, cloud, bullets, ribbons, pack, radial, network, timeline, spider, worlds, hours as hoursChart, people as peopleChart } from './charts.js';
 import { ParticleField } from './particles.js';
 import { exportable } from './export.js';
 
@@ -19,7 +22,7 @@ function wind() {
 useEditableLayer();
 
 const { config, session, loaded } = await boot({ gated: true, wait: 'Calculando los insights', hold: true });
-if (guard(config, session, { owner: true })) { wind(); start().catch((e) => toast(e.message, 'err')); }
+if (guard(config, session, { insights: true })) { wind(); start().catch((e) => toast(e.message, 'err')); }
 else loaded();
 
 // Campos de la capa que no forman parte del modelo lógico (config.json → fields) y que aquí se explotan.
@@ -29,7 +32,8 @@ const F = {
   scope: 'ambito', contract: 'tipo_contrato', route: 'via_contratacion', visibility: 'visibilidad', quote: 'cita_autorizada',
   complexity: 'complejidad', innovation: 'innovacion', satisfaction: 'satisfaccion', reusable: 'reutilizable',
   hoursPlan: 'horas_estimadas', hoursReal: 'horas_reales', bids: 'usos_ofertas', wins: 'ofertas_ganadas',
-  skills: 'capacidades', keywords: 'palabras_clave', short: 'titulo_corto',
+  skills: 'capacidades', keywords: 'palabras_clave', short: 'titulo_corto', crew: 'equipo', lead: 'responsable',
+  progress: config.insights?.tracking?.progress || 'progreso',
 };
 const SYSTEM = /^(objectid|globalid|shape|creationdate|creator|editdate|editor)/i;
 const CREATED = /^(creationdate|created_date|fecha_alta)$/i;
@@ -77,7 +81,7 @@ Object.keys(ICONS).forEach((k) => { ICONS[k] = ICONS[k].replace(/(\.\d)00\b/g, '
 
 /**
  * Indicadores: fichas de ancho variable que se reparten cada fila sin dejar huecos.
- * list: [{ico, gold?, hero?, items: [{n, label, delta?} | null], meter? (0–1), spark?: [{label, value}]}]
+ * list: [{ico, gold?, hero?, items: [{n, label, delta?} | null], meter? (0–1), spark?: [{label, value}], sparkTip?: (valor) => texto}]
  */
 function tiles(el, list) {
   el.innerHTML = list.map((t) => {
@@ -87,7 +91,7 @@ function tiles(el, list) {
     return `<div class="kpi${its.length > 1 ? ' kpi--duo' : ''}${t.hero ? ' kpi--hero' : ''}${t.gold ? ' is-gold' : ''}">
       <span class="kpi__ico" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[t.ico] || ''}</svg></span>
       <div class="kpi__row">${its.map((k) => `<div><span class="kpi__n">${k.n}</span><span class="kpi__l mono">${k.label}</span>${k.delta || ''}</div>`).join('')}</div>
-      ${t.spark?.length > 1 ? `<span class="kpi__sp">${t.spark.map((d, i) => `<i tabindex="0" style="--v:${d.value / top};--k:${i}" data-tip="${esc(d.label)}|${fmt(d.value)} ${d.value === 1 ? 'proyecto' : 'proyectos'}"></i>`).join('')}</span>` : ''}
+      ${t.spark?.length > 1 ? `<span class="kpi__sp">${t.spark.map((d, i) => `<i tabindex="0" style="--v:${d.value / top};--k:${i}" data-tip="${esc(d.label)}|${esc(t.sparkTip ? t.sparkTip(d.value) : `${fmt(d.value)} ${d.value === 1 ? 'proyecto' : 'proyectos'}`)}"></i>`).join('')}</span>` : ''}
       ${Number.isFinite(t.meter) ? `<span class="kpi__m" style="--v:${Math.max(0, Math.min(1, t.meter))}"><i></i></span>` : ''}
     </div>`;
   }).join('');
@@ -222,7 +226,7 @@ async function start() {
   ]);
   const geo = dimPicker($('#pGeo'), $('#chGeo'), [
     { key: 'region', label: 'Región', pick: (r) => r.region },
-    { key: 'city', label: 'Ciudad', pick: (r) => r.city },
+    { key: 'city', label: 'Municipio', pick: (r) => r.city },
     { key: 'client', label: 'Cliente', pick: (r) => r.client },
   ]);
 
@@ -316,6 +320,39 @@ async function start() {
 
   // Cada gráfico se puede guardar como imagen PNG transparente (js/export.js)
   exportable($('#app'));
+  // Paneles flexibles: ancho, contraer, ocultar y ampliar bajo la navegación y la barra de filtros
+  // Al ampliar, la página sube hasta dejar la barra de pestañas pegada a la navegación: el título no resta sitio.
+  flexPanels($('#app'), {
+    key: 'refs.insights.layout',
+    top: () => $('.ibar').getBoundingClientRect().bottom + 12,
+    before: () => {
+      const bar = $('.ibar'), stuck = parseFloat(getComputedStyle(bar).top) || $('.nav').getBoundingClientRect().bottom + 12;
+      const gap = bar.getBoundingClientRect().top - stuck;
+      if (gap > 1) scrollBy({ top: gap, behavior: 'instant' });
+    },
+  });
+  let trackPeople = [];
+  // Negocio: controles de los gráficos económicos (se crean una vez; drawBiz los vuelve a pintar con el filtro vigente)
+  let drawBiz = () => {};
+  const bizGran = chips($('#bizGran'), [{ key: 'year', label: 'Año' }, { key: 'quarter', label: 'Trimestre' }, { key: 'month', label: 'Mes' }], () => drawBiz());
+  const bizMode = chips($('#bizMode'), [{ key: 'period', label: 'Por periodo' }, { key: 'cum', label: 'Acumulado' }], () => drawBiz());
+  const bizDim = chips($('#bizDim'), [
+    { key: 'sector', label: 'Sector', of: (r) => [r.sector] },
+    { key: 'clientType', label: 'Tipo de cliente', of: (r) => [at(r, 'clientType')] },
+    { key: 'service', label: 'Servicio', of: (r) => [r.services].flat(), split: true },
+    { key: 'type', label: 'Tipo de proyecto', of: (r) => [at(r, 'type')] },
+    { key: 'route', label: 'Vía de contratación', of: (r) => [at(r, 'route')] },
+  ], () => drawBiz());
+  const bizPick = chips($('#bizPick'), [{ key: 'all', label: 'Todas' }, { key: 'ai', label: 'Con IA' }, { key: 'rest', label: 'Sin IA' }], () => drawBiz());
+  // Dato: el buscador deja a la vista las referencias cuyo título, cliente, año o estado de feedback contiene lo escrito
+  const findRecs = () => {
+    const q = norm($('#recFind').value).trim(), rows = $$('#chRecords .recs__row');
+    rows.forEach((n) => { n.hidden = Boolean(q) && !n.dataset.find.includes(q); });
+    const shown = rows.filter((n) => !n.hidden).length;
+    $('#recFound').textContent = q ? `${fmt(shown)} de ${fmt(rows.length)} referencias` : `${fmt(rows.length)} ${rows.length === 1 ? 'referencia' : 'referencias'}`;
+    $('#recNone').hidden = shown > 0 || !rows.length;
+  };
+  $('#recFind').addEventListener('input', findRecs);
 
   function render() {
     const from = Number(fFrom.value) || -Infinity, to = Number(fTo.value) || Infinity;
@@ -358,7 +395,7 @@ async function start() {
       { ico: 'layers', hero: true, items: [kp('Referencias', (l) => l.length)], spark: perYearAll },
       { ico: 'cal', items: [kp(`Proyectos en ${thisYear}`, (l) => l.filter((r) => r.year === thisYear).length)] },
       { ico: 'users', items: [kp('Clientes', distinct((r) => r.client)), kp('Sectores', distinct((r) => r.sector))] },
-      { ico: 'pin', items: [kp('Regiones', distinct((r) => r.region)), kp('Ciudades', distinct((r) => r.city))] },
+      { ico: 'pin', items: [kp('Regiones', distinct((r) => r.region)), kp('Municipios', distinct((r) => r.city))] },
       { ico: 'spark', gold: true, items: [kAi], meter: items.length ? kAi.value / items.length : 0 },
       { ico: 'coin', items: [kp('Importe total', (l) => (l.some((r) => r.budget) ? sum(l, (r) => r.budget) : null), { text: kpiMoney, plain: money }),
         kp('Importe medio', (l) => avg(l.map((r) => r.budget || null)), { text: kpiMoney, plain: money, kind: 'mean' })] },
@@ -394,6 +431,7 @@ async function start() {
       return s !== null && e > s ? { label: short(r), start: s, end: e, tip: `${r.title}|${day(s)} → ${day(e)}|${r.client}` } : null;
     }).filter(Boolean).sort((a, b) => b.start - a.start).slice(0, 30);
     if (show('pGantt', timed.length > 0)) gantt($('#chGantt'), timed);
+    if (show('pGanttTrack', timed.length > 0)) gantt($('#chGanttTrack'), timed);
 
     // ===== Proyectos =====
     mix();
@@ -415,6 +453,67 @@ async function start() {
       { label: 'Éxito en ofertas', value: bidsN > 0 ? winsN / bidsN : null, text: bidsN > 0 ? pc(winsN / bidsN) : '' },
     ];
     if (show('pRadar', profile.filter((p) => p.value !== null).length >= 3)) radar($('#chRadar'), profile);
+
+    // Valoración de los clientes (0 a 10): el conjunto en Resumen y proyecto a proyecto en Proyectos
+    const satField = (layer.all || []).some((f) => f.name.toLowerCase() === String(F.satisfaction).toLowerCase());
+    const rated = items.map((r) => ({ r, v: num(r, 'satisfaction') })).filter((x) => x.v !== null).sort((a, b) => b.v - a.v || a.r.title.localeCompare(b.r.title));
+    const unrated = items.filter((r) => num(r, 'satisfaction') === null);
+    const refUrl = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
+    if (show('pSat', satField && items.length > 0)) {
+      $('#satNote').textContent = `${fmt(rated.length)} de ${fmt(items.length)} referencias valoradas`;
+      if (!rated.length) {
+        $('#chSat').innerHTML = '<p class="sat__none mono">Todavía no hay ninguna valoración. Llegan al consolidar el feedback del cliente desde el Editor.</p>';
+      } else {
+        const bins = Array.from({ length: 11 }, (_, n) => rated.filter((x) => Math.min(10, Math.max(0, Math.round(x.v))) === n));
+        const top = Math.max(...bins.map((b) => b.length));
+        const groups = [
+          { name: 'Muy satisfechos', range: '9 – 10', list: rated.filter((x) => x.v >= 9), k: 'hi' },
+          { name: 'Satisfechos', range: '7 – 8', list: rated.filter((x) => x.v >= 7 && x.v < 9), k: 'mid' },
+          { name: 'A mejorar', range: '0 – 6', list: rated.filter((x) => x.v < 7), k: 'low' },
+        ];
+        const names = (list) => list.slice(0, 6).map((x) => short(x.r)).join(', ') + (list.length > 6 ? ` y ${list.length - 6} más` : '');
+        $('#chSat').innerHTML = `
+          <div class="sat">
+            <div class="sat__hero"><b>${one(sat)}</b><span>de 10<small class="mono">Nota media</small></span></div>
+            <div class="sat__hist" role="img" aria-label="Reparto de las notas de 0 a 10">${bins.map((b, n) => `
+              <span class="sat__col${b.length ? '' : ' is-zero'}" style="--v:${top ? (b.length / top).toFixed(3) : 0};--k:${n}" tabindex="0" data-tip="${esc(`Nota ${n}|${b.length ? `${fmt(b.length)} referencia${b.length > 1 ? 's' : ''}|${names(b)}` : 'Ninguna referencia'}`)}">
+                <em class="mono">${b.length || ''}</em><i></i><small class="mono">${n}</small></span>`).join('')}</div>
+            <div class="sat__groups">${groups.map((g) => `
+              <span class="sat__g" data-k="${g.k}" data-tip="${esc(`${g.name} (${g.range})|${g.list.length ? names(g.list) : 'Ninguna referencia'}`)}"><b>${fmt(g.list.length)}</b><span>${g.name}<small class="mono">${g.range} · ${Math.round((g.list.length / rated.length) * 100)} %</small></span></span>`).join('')}</div>
+          </div>`;
+      }
+    }
+    if (show('pSatList', satField && items.length > 0)) {
+      const quoteOf = (r) => { const k = Object.keys(r.attrs || {}).find((n) => n.toLowerCase() === String(config.feedback?.fields?.comment || 'cita_cliente').toLowerCase()); return k ? String(r.attrs[k] || '').trim() : ''; };
+      $('#chSatList').style.setProperty('--mean', sat === null ? 0 : (sat / 10).toFixed(3));
+      $('#chSatList').classList.toggle('has-mean', sat !== null && rated.length > 1);
+      $('#chSatList').innerHTML = `
+        <div class="satl__axis mono" aria-hidden="true"><span></span><span class="satl__ticks">${[0, 2, 4, 6, 8, 10].map((n) => `<i style="--x:${n / 10}">${n}</i>`).join('')}</span><span></span></div>
+        ${rated.map((x, i) => { const q = quoteOf(x.r); return `
+        <a class="satl__row" href="${refUrl(x.r)}" style="--v:${(Math.min(10, Math.max(0, x.v)) / 10).toFixed(3)};--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${one(x.v)} de 10${q ? `|«${q.length > 160 ? `${q.slice(0, 160)}…` : q}»` : ''}`)}">
+          <span class="satl__name"><b>${esc(short(x.r))}</b><small>${esc([x.r.client, x.r.year].filter(Boolean).join(' · '))}</small></span>
+          <span class="satl__t"><i></i></span>
+          <span class="satl__v">${one(x.v)}<small>/10</small></span>
+        </a>`; }).join('')}
+        ${unrated.map((r) => `
+        <a class="satl__row is-none" href="${refUrl(r)}">
+          <span class="satl__name"><b>${esc(short(r))}</b><small>${esc([r.client, r.year].filter(Boolean).join(' · '))}</small></span>
+          <span class="satl__t"></span>
+          <span class="satl__v mono">Sin valorar</span>
+        </a>`).join('')}`;
+    }
+
+    // Horas estimadas frente a reales, referencia a referencia
+    const hasField = (name) => (layer.all || []).some((f) => f.name.toLowerCase() === String(name).toLowerCase());
+    const editUrl = (r) => (document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(r.id)}` : refUrl(r));
+    if (show('pHoursRef', items.length > 0 && (hasField(F.hoursPlan) || hasField(F.hoursReal)))) {
+      hoursChart($('#chHoursRef'), items.map((r) => ({ label: short(r), sub: [r.client, r.year].filter(Boolean).join(' · '), plan: num(r, 'hoursPlan'), real: num(r, 'hoursReal'), href: editUrl(r) })));
+    }
+    // Personas y proyectos: quién dirige y quién está en cada equipo
+    if (show('pPeople', items.length > 0 && (hasField(F.crew) || hasField(F.lead)))) {
+      const names = (v) => String(v ?? '').split(/[,;\n]|\s+y\s+/).map((t) => t.trim()).filter(Boolean);
+      peopleChart($('#chPeople'), items.map((r) => ({ label: short(r), title: r.title, href: refUrl(r), lead: String(at(r, 'lead') ?? '').trim(), team: names(at(r, 'crew')), size: r.team || 0 })));
+    }
 
     // Importe frente a duración (el tamaño es el equipo)
     const pts = items.filter((r) => r.budget && r.duration).map((r) => ({
@@ -579,37 +678,202 @@ async function start() {
     // Valor comercial: qué referencias se usan y ganan ofertas
     const bids = items.map((r) => ({ label: short(r), total: num(r, 'bids') || 0, part: num(r, 'wins') || 0 })).filter((b) => b.total > 0).sort((a, b) => b.total - a.total).slice(0, 12);
     if (show('pBids', bids.length > 0)) bullets($('#chBids'), bids, { totalName: 'Ofertas en las que se usó', partName: 'Ofertas ganadas' });
-    // Desviación de horas: reales frente a estimadas
-    const hours = items.map((r) => {
-      const p = num(r, 'hoursPlan'), h = num(r, 'hoursReal');
-      return p && h !== null ? { label: short(r), value: ((h - p) / p) * 100, tip: `${r.title}|Estimadas: ${fmt(p)} h|Reales: ${fmt(h)} h` } : null;
-    }).filter(Boolean).sort((a, b) => b.value - a.value).slice(0, 14);
-    if (show('pHours', hours.length > 0)) diverging($('#chHours'), hours, { over: 'Más horas de las previstas', under: 'Menos horas de las previstas' });
-    if (show('pBudget', budgets.length > 0)) {
-      columns($('#chBudget'), span.map((y) => ({ label: String(y), value: sum(items.filter((r) => r.year === y), (r) => r.budget) })), { format: money, integer: false, name: 'Importe' });
-      $('#budgetUnit').textContent = config.site.currency;
-    }
-    const clients = countBy(items, (r) => r.client).slice(0, 12).map((c) => {
-      const own = items.filter((r) => r.client === c.label);
-      return [c.label, c.value, budgets.length ? money(sum(own, (r) => r.budget)) : null, Math.max(...own.map((r) => r.year || 0)) || '—'].filter((v) => v !== null);
+    // Parte económica: importes por periodo, acumulados, año contra año, reparto y peso de los servicios IA.
+    // Solo cuentan las referencias con importe; las que no lo tienen se dicen, no se estiman.
+    const paid = items.filter((r) => r.budget > 0), tot = sum(paid, (r) => r.budget);
+    const aiRefs = items.filter((r) => r._ai.is), aiTot = sum(aiRefs, (r) => r.budget);
+    const isOpen = (r) => !/finaliz|termin|cerrad|complet/i.test(r.status || '');
+    const dateB = (r) => num(r, 'start') ?? num(r, 'end');
+    const yearB = (r) => r.year || (dateB(r) !== null ? new Date(dateB(r)).getFullYear() : null);
+    const subOf = (r) => [r.client, yearB(r)].filter(Boolean).join(' · ');
+    const bizYear = new Map();
+    paid.forEach((r) => { const y = yearB(r); if (y) bizYear.set(y, (bizYear.get(y) || 0) + r.budget); });
+    const lastY = bizYear.size ? Math.max(...bizYear.keys()) : null, firstY = bizYear.size ? Math.min(...bizYear.keys()) : null;
+    const yearSeries = lastY ? Array.from({ length: lastY - firstY + 1 }, (_, k) => ({ label: String(firstY + k), value: bizYear.get(firstY + k) || 0 })) : [];
+    // Variación del último año con importe sobre el anterior
+    const prevV = lastY ? bizYear.get(lastY - 1) || 0 : 0, lastV = lastY ? bizYear.get(lastY) : 0;
+    const yoy = prevV > 0 ? (lastV - prevV) / prevV : null;
+    const yoyChip = yoy === null ? (lastY && bizYear.size > 1 ? `<span class="kpi__d">sin importe en ${lastY - 1}</span>` : '')
+      : `<span class="kpi__d ${yoy > 0 ? 'is-up' : yoy < 0 ? 'is-down' : ''}">${yoy > 0 ? '▲ +' : yoy < 0 ? '▼ −' : '= '}${fmt(Math.abs(yoy) * 100, { maximumFractionDigits: 0 })} % <em>· sobre ${lastY - 1}</em></span>`;
+    const biggest = paid.reduce((m, r) => (!m || r.budget > m.budget ? r : m), null);
+    const openTot = sum(paid.filter(isOpen), (r) => r.budget);
+    const bizTimed = paid.filter((r) => num(r, 'hoursReal') > 0);
+    const perHour = bizTimed.length ? sum(bizTimed, (r) => r.budget) / sum(bizTimed, (r) => num(r, 'hoursReal')) : null;
+    const planned = items.filter((r) => num(r, 'hoursPlan') > 0 && num(r, 'hoursReal') !== null);
+    const drift = planned.length ? (sum(planned, (r) => num(r, 'hoursReal')) - sum(planned, (r) => num(r, 'hoursPlan'))) / sum(planned, (r) => num(r, 'hoursPlan')) : null;
+    const byClient = countBy(paid, (r) => r.client).map((c) => ({ label: c.label, value: sum(paid.filter((r) => r.client === c.label), (r) => r.budget) })).sort((x, y) => y.value - x.value);
+    const pcText = (v) => `${fmt(v * 100, { maximumFractionDigits: 0 })}<small>%</small>`;
+    const plainK = (n, label, delta = '') => ({ n, label, delta });
+    const noteK = (t, tone = '') => `<span class="kpi__d ${tone}">${t}</span>`;
+    tiles($('#kpisBiz'), [
+      { ico: 'coin', hero: true, spark: yearSeries, sparkTip: money, items: [
+        plainK(tot ? kpiMoney(tot) : '—', 'Importe contratado', noteK(`${fmt(paid.length)} de ${fmt(items.length)} referencias con importe`)),
+        lastY ? plainK(kpiMoney(lastV), `Contratado en ${lastY}`, yoyChip) : null] },
+      { ico: 'spark', gold: true, meter: tot ? aiTot / tot : 0, items: [
+        plainK(kpiMoney(aiTot), 'Importe en servicios IA', noteK(`${fmt(aiRefs.length)} ${aiRefs.length === 1 ? 'referencia' : 'referencias'} con IA${aiRefs.some((r) => !r.budget) ? ` · ${fmt(aiRefs.filter((r) => !r.budget).length)} sin importe` : ''}`, aiRefs.length ? 'is-up' : '')),
+        tot ? plainK(pcText(aiTot / tot), 'Del importe total') : null] },
+      { ico: 'target', items: [
+        paid.length ? plainK(kpiMoney(tot / paid.length), 'Importe medio por contrato') : null,
+        biggest ? plainK(kpiMoney(biggest.budget), `Mayor contrato · ${esc(short(biggest))}`) : null] },
+      { ico: 'case', meter: tot ? openTot / tot : NaN, items: [
+        tot ? plainK(kpiMoney(openTot), 'En proyectos abiertos') : null,
+        tot ? plainK(kpiMoney(tot - openTot), 'En proyectos cerrados') : null] },
+      { ico: 'users', meter: byClient.length ? byClient[0].value / tot : NaN, items: [
+        byClient.length ? plainK(fmt(byClient.length), byClient.length === 1 ? 'Cliente con importe' : 'Clientes con importe') : null,
+        byClient.length ? plainK(pcText(byClient[0].value / tot), `Del importe viene de ${esc(byClient[0].label)}`) : null] },
+      { ico: 'clock', items: [
+        perHour !== null ? plainK(`${fmt(perHour, { maximumFractionDigits: 0 })}<small>${esc(money(0).replace(/[\d\s.,]/g, '') || config.site.currency)}/h</small>`, 'Ingreso por hora trabajada', noteK(`${fmt(bizTimed.length)} con importe y horas`)) : null,
+        drift !== null ? plainK(`${drift > 0 ? '+' : drift < 0 ? '−' : ''}${fmt(Math.abs(drift) * 100, { maximumFractionDigits: 0 })}<small>%</small>`, 'Desviación global de horas') : null] },
+      { ico: 'gauge', items: [kWins], meter: kWins ? kWins.value / 100 : NaN },
+    ]);
+
+    show('pBizAi', items.length > 0);
+    aiSplit($('#chBizAi'), {
+      ai: aiTot, rest: tot - aiTot, nAi: aiRefs.length, nRest: items.length - aiRefs.length,
+      refs: [...aiRefs].sort((x, y) => (y.budget || 0) - (x.budget || 0)).map((r) => ({ label: short(r), sub: subOf(r), value: r.budget || null, lines: [...r._ai.lines], href: editUrl(r) })),
     });
-    const heads = ['Cliente', 'Proyectos', budgets.length ? 'Importe' : null, 'Último año'].filter(Boolean);
-    $('#chClients').innerHTML = clients.length ? dataTable(heads, clients).replace('<details', '<details open') : '<p class="mono">Sin datos para este filtro.</p>';
+
+    drawBiz = () => {
+      // Evolución: por año se usa el año de la referencia; por trimestre o mes, su fecha de inicio (o de fin)
+      const g = bizGran.value.key, buckets = [];
+      let out = 0;
+      const add = (key, r) => { const b = buckets.find((x) => x.key === key); if (!b) { out++; return; } b[r._ai.is ? 'ai' : 'rest'] += r.budget; b.n++; };
+      if (g === 'year') {
+        if (lastY) for (let y = firstY; y <= lastY; y++) buckets.push({ key: y, label: String(y), ai: 0, rest: 0, n: 0 });
+        paid.forEach((r) => add(yearB(r), r));
+      } else {
+        const size = g === 'quarter' ? 3 : 1;
+        const idx = (t) => { const d = new Date(t); return Math.floor((d.getFullYear() * 12 + d.getMonth()) / size); };
+        const dated = paid.filter((r) => dateB(r) !== null);
+        if (dated.length) {
+          const from = Math.min(...dated.map((r) => idx(dateB(r)))), to = Math.max(...dated.map((r) => idx(dateB(r))));
+          for (let i = from; i <= to; i++) {
+            const mo = i * size, y = Math.floor(mo / 12), mm = mo % 12;
+            buckets.push({ key: i, label: size === 3 ? `T${mm / 3 + 1} ${String(y).slice(2)}` : `${MONTHS[mm]} ${String(y).slice(2)}`, tip: size === 3 ? `Trimestre ${mm / 3 + 1} de ${y}` : `${MONTHS[mm]} ${y}`, ai: 0, rest: 0, n: 0 });
+          }
+        }
+        paid.forEach((r) => add(dateB(r) === null ? null : idx(dateB(r)), r));
+      }
+      if (show('pBizTrend', paid.length > 0)) {
+        trend($('#chBizTrend'), buckets, { cumulative: bizMode.value.key === 'cum' });
+        $('#bizTrendNote').textContent = out ? `${fmt(out)} sin ${g === 'year' ? 'año' : 'fecha'}, fuera del gráfico` : config.site.currency;
+      }
+
+      // Año contra año: acumulado mes a mes, según la fecha de inicio de cada contrato
+      const dated = paid.filter((r) => dateB(r) !== null);
+      const yrs = [...new Set(dated.map((r) => new Date(dateB(r)).getFullYear()))].sort((x, y) => x - y);
+      const today = new Date();
+      if (show('pBizRace', dated.length > 0)) {
+        yearRace($('#chBizRace'), yrs.map((y) => {
+          const months = Array(12).fill(0);
+          dated.forEach((r) => { const d = new Date(dateB(r)); if (d.getFullYear() === y) months[d.getMonth()] += r.budget; });
+          return { year: y, months };
+        }), { months: MONTHS, nowYear: today.getFullYear(), until: Math.max(today.getMonth(), ...dated.filter((r) => new Date(dateB(r)).getFullYear() === today.getFullYear()).map((r) => new Date(dateB(r)).getMonth())) });
+      }
+
+      // Reparto por un campo; con varios valores (servicios), el importe se reparte a partes iguales
+      const dim = bizDim.value, groups = new Map();
+      paid.forEach((r) => {
+        const vals = dim.of(r).filter(Boolean), keys = vals.length ? vals : ['Sin dato'];
+        keys.forEach((k) => {
+          const o = groups.get(k) || { label: k, value: 0, ai: 0, n: 0 };
+          o.value += r.budget / keys.length; o.n++;
+          if (r._ai.is) o.ai += r.budget / keys.length;
+          groups.set(k, o);
+        });
+      });
+      if (show('pBizMix', paid.length > 0)) {
+        moneyMix($('#chBizMix'), [...groups.values()].sort((x, y) => y.value - x.value));
+        $('#bizMixNote').textContent = dim.split ? 'Con varios valores, a partes iguales' : config.site.currency;
+      }
+
+      // Contratos, uno a uno
+      const pick = bizPick.value.key;
+      const list = items.filter((r) => pick === 'all' || (pick === 'ai') === r._ai.is)
+        .sort((x, y) => (y.budget || 0) - (x.budget || 0) || short(x).localeCompare(short(y)));
+      show('pBizDeals', items.length > 0);
+      contracts($('#chBizDeals'), list.map((r) => ({ label: short(r), sub: subOf(r), value: r.budget || null, ai: r._ai.is, state: r.status || '', open: isOpen(r), href: editUrl(r) })));
+      const withV = list.filter((r) => r.budget > 0);
+      $('#bizDealsN').textContent = `${fmt(list.length)} ${list.length === 1 ? 'referencia' : 'referencias'} · ${money(sum(withV, (r) => r.budget))}${list.length - withV.length ? ` · ${fmt(list.length - withV.length)} sin importe` : ''}`;
+    };
+    drawBiz();
 
     // ===== Dato =====
-    // Calidad del dato: los campos de la capa que más faltan por rellenar
-    const pcOf = (n) => (items.length ? Math.round((n / items.length) * 100) : 0);
-    const filledDef = (r, d) => (d.type === 'list' ? r[d.key].length > 0 : r[d.key] !== '' && r[d.key] !== null && r[d.key] !== undefined);
-    const fields = layer.all?.length
-      ? layer.all.filter((f) => !SYSTEM.test(f.name)).map((f) => ({ label: f.alias || f.name, value: pcOf(items.filter((r) => r.attrs[f.name] !== null && r.attrs[f.name] !== '').length) }))
-      : FIELD_DEFS.filter((d) => d.key !== 'title').map((d) => ({ label: d.label, value: pcOf(items.filter((r) => filledDef(r, d)).length) }));
-    const quality = [
-      ...fields,
-      { label: 'Ubicación', value: pcOf(items.filter((r) => Number.isFinite(r.lon)).length) },
-      { label: 'Imágenes', value: pcOf(items.filter((r) => r.images.length).length) },
-      { label: 'Vídeos', value: pcOf(items.filter((r) => r.videos.length).length) },
-    ].sort((a, b) => a.value - b.value);
-    hbars($('#chQuality'), quality, { limit: 18, max: 100, unit: '%', name: '% informado' });
+    // Cómo está cada referencia: campos rellenos sobre los editables de la capa, adjuntos, ubicación y feedback
+    const FBS = config.feedback?.status || {};
+    const fbField = (layer.all || []).find((f) => f.name.toLowerCase() === String(FBS.field || 'estado_feedback_cliente').toLowerCase());
+    const fbKind = (v) => (/recibido/i.test(v || '') ? 'done' : /recibir/i.test(v || '') ? 'wait' : v ? 'todo' : 'none');
+    const dataFields = layer.all?.length ? layer.all.filter((f) => !SYSTEM.test(f.name) && f.editable !== false) : [];
+    const filledIn = (r, f) => r.attrs[f.name] !== null && r.attrs[f.name] !== undefined && r.attrs[f.name] !== '';
+    const recs = items.map((r) => {
+      const missing = dataFields.filter((f) => !filledIn(r, f));
+      const done = dataFields.length - missing.length;
+      return { r, done, pc: dataFields.length ? done / dataFields.length : 0, missing: missing.map((f) => f.alias || f.name), fb: fbField ? r.attrs[fbField.name] : null };
+    }).sort((a, b) => a.pc - b.pc || a.r.title.localeCompare(b.r.title));
+    if (show('pRecords', recs.length > 0 && dataFields.length > 0)) {
+      const yn = (ok, yes, no) => `<span class="recs__tag${ok ? ' is-ok' : ' is-no'}">${ok ? yes : no}</span>`;
+      $('#chRecords').innerHTML = recs.map((x, i) => `
+        <a class="recs__row" data-find="${esc(norm(`${x.r.title} ${short(x.r)} ${x.r.client || ''} ${x.r.year || ''} ${x.fb || ''}`))}" href="${document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(x.r.id)}&paso=feedback` : `referencias.html#ref=${encodeURIComponent(x.r.id)}`}" style="--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${x.done} de ${dataFields.length} campos${x.missing.length ? `|Faltan: ${x.missing.slice(0, 8).join(', ')}${x.missing.length > 8 ? ` y ${x.missing.length - 8} más` : ''}` : '|Completa'}`)}">
+          <span class="recs__name"><b>${esc(short(x.r))}</b><small>${esc([x.r.client, x.r.year].filter(Boolean).join(' · '))}</small></span>
+          <span class="recs__bar" style="--v:${x.pc.toFixed(3)}"><i></i></span>
+          <span class="recs__pc">${Math.round(x.pc * 100)}<small>%</small></span>
+          <span class="recs__n mono">${x.done}/${dataFields.length} campos</span>
+          <span class="recs__tags mono">
+            ${yn(Number.isFinite(x.r.lon), 'Situada', 'Sin situar')}
+            ${yn(x.r.images.length > 0, `${x.r.images.length} img`, 'Sin imágenes')}
+            ${yn(x.r.videos.length > 0, `${x.r.videos.length} vídeo${x.r.videos.length > 1 ? 's' : ''}`, 'Sin vídeo')}
+            ${fbField ? `<span class="recs__tag is-fb" data-k="${fbKind(x.fb)}">${esc(x.fb || 'Feedback sin estado')}</span>` : ''}
+          </span>
+        </a>`).join('');
+      findRecs();
+    }
+
+    // ===== Seguimiento =====
+    // Lista por estado con responsable, equipo, fechas y progreso, y la carga de trabajo de cada persona
+    const TRK = config.insights?.tracking || {};
+    const soonDays = TRK.soonDays ?? 30;
+    const people = config.editor?.options?.[F.crew] || [];
+    const split = (v) => String(v ?? '').split(/[,;\n]|\s+y\s+/).map((t) => t.trim()).filter(Boolean);
+    const stField = (layer.all || []).find((f) => f.name.toLowerCase() === String(config.fields.status).toLowerCase());
+    const stNames = stField?.domain?.codedValues?.map((c) => c.name) || countBy(all, (r) => r.status).map((d) => d.label);
+    const trackRows = items.map((r) => ({
+      id: r.id, title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), lead: String(at(r, 'lead') ?? '').trim(), team: split(at(r, 'crew')),
+      start: num(r, 'start'), end: num(r, 'end'), state: r.status || '', progress: num(r, 'progress'), href: editUrl(r),
+      fb: fbField ? r.attrs[fbField.name] || '' : '', fbDone: Boolean(fbField) && fbKind(r.attrs[fbField.name]) === 'done',
+    }));
+    if (show('pTrack', items.length > 0)) {
+      const drawLoad = () => {
+        if (show('pLoad', people.length > 0)) workload($('#chLoad'), trackRows, { people, soonDays, picked: trackPeople, onPick: (name) => { trackPeople = list.toggle(name); drawLoad(); } });
+      };
+      const list = tracking($('#chTrack'), trackRows, { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), onChange: (who) => { trackPeople = who; drawLoad(); } });
+      trackPeople = list.people;
+      drawLoad();
+    } else show('pLoad', false);
+    const openRows = trackRows.filter((r) => !r.done), lateRows = openRows.filter((r) => r.due === 'late'), soonRows = openRows.filter((r) => r.due === 'soon');
+    const openProg = avg(openRows.map((r) => r.progress));
+    const closedRows = trackRows.filter((r) => r.done), closedFb = closedRows.filter((r) => r.fbDone).length;
+    const ofAll = (n) => `${fmt(n)}<small>de ${fmt(items.length)}</small>`;
+    tiles($('#kpisTrack'), [
+      { ico: 'layers', hero: true, items: [{ n: fmt(openRows.length), label: 'Abiertas' }, { n: fmt(trackRows.length - openRows.length), label: 'Cerradas' },
+        fbField ? { n: `${fmt(closedFb)}<small>de ${fmt(closedRows.length)}</small>`, label: 'Cerradas con feedback', delta: closedRows.length > closedFb ? `<span class="kpi__d is-up">${fmt(closedRows.length - closedFb)} sin feedback recibido</span>` : '' } : null], meter: items.length ? (trackRows.length - openRows.length) / items.length : 0 },
+      { ico: 'gauge', items: [openProg === null ? null : { n: `${Math.round(openProg)}<small>%</small>`, label: 'Progreso medio de las abiertas' }], meter: openProg === null ? NaN : openProg / 100 },
+      { ico: 'clock', gold: true, items: [{ n: ofAll(lateRows.length), label: 'Con retraso' }, { n: fmt(soonRows.length), label: `Vencen en ${soonDays} días` }] },
+      { ico: 'users', items: [{ n: fmt(people.length || countBy(trackRows, (r) => [r.lead, ...r.team]).length), label: 'Personas' }, { n: fmt(trackRows.filter((r) => !r.lead).length), label: 'Sin responsable' }] },
+    ]);
+
+    // Lectura rápida del dato
+    const pcMean = recs.length ? recs.reduce((s, x) => s + x.pc, 0) / recs.length : 0;
+    const part = (n) => (items.length ? n / items.length : 0);
+    const nLoc = items.filter((r) => Number.isFinite(r.lon)).length, nMedia = items.filter((r) => r.media.some((m) => !m.generated)).length;
+    const nFull = recs.filter((x) => x.pc >= 0.8).length, nFb = fbField ? items.filter((r) => fbKind(r.attrs[fbField.name]) === 'done').length : 0;
+    const pctN = (v) => `${Math.round(v * 100)}<small>%</small>`;
+    tiles($('#kpisData'), [
+      { ico: 'gauge', hero: true, items: [dataFields.length ? { n: pctN(pcMean), label: 'Completitud media' } : null, dataFields.length ? { n: fmt(dataFields.length), label: 'Campos por referencia' } : null], meter: pcMean },
+      { ico: 'target', items: [dataFields.length ? { n: `${fmt(nFull)}<small>de ${fmt(items.length)}</small>`, label: 'Al 80 % o más' } : null], meter: part(nFull) },
+      { ico: 'image', items: [{ n: `${fmt(nMedia)}<small>de ${fmt(items.length)}</small>`, label: 'Con imágenes o vídeo' }], meter: part(nMedia) },
+      { ico: 'pin', items: [{ n: `${fmt(nLoc)}<small>de ${fmt(items.length)}</small>`, label: 'Situadas en el mapa' }], meter: part(nLoc) },
+      { ico: 'quote', gold: true, items: [fbField ? { n: `${fmt(nFb)}<small>de ${fmt(items.length)}</small>`, label: 'Feedback recibido' } : null], meter: part(nFb) },
+    ]);
 
     nav.place();
   }

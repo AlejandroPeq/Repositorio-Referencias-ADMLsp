@@ -9,12 +9,13 @@
     "logoAlt": "Esri España"
   },
   "arcgis": {
-    "sdkVersion": "5.1",
+    "sdkVersion": "5.2",
     "portalUrl": "https://www.arcgis.com",
     "oauthAppId": "Pt7NimKPf8u3G1Zq",
     "itemId": "e1aa3e7ace964f6bbacca26a22442dc1",
     "editItemId": "49461418ac4c445d93298c138201dcc9",
     "editorsGroupId": "43b0dd8dd04f4aa18e2d18d29be57683",
+    "insightsGroupId": "02246fac440e49bfbf4ed671c2a2e93b",
     "layerIndex": 0,
     "featureLayerUrl": "",
     "where": "1=1",
@@ -29,7 +30,7 @@
     "status": "estado",
     "country": "pais",
     "region": "region",
-    "city": "ciudad",
+    "city": "municipio",
     "summary": "resumen",
     "description": "descripcion",
     "technologies": "tecnologias",
@@ -70,7 +71,12 @@
       "perSession": 6,
       "featuredField": "destacado",
       "orderField": "orden_destacado"
-    }
+    },
+    "allowedAgents": [
+      "navigation",
+      "data-exploration"
+    ],
+    "log": true
   },
   "insights": {
     "recentDays": 30,
@@ -112,6 +118,10 @@
           "Servicios Gestionados IA"
         ]
       }
+    },
+    "tracking": {
+      "progress": "progreso",
+      "soonDays": 30
     }
   },
   "home": {
@@ -159,10 +169,10 @@
         "name": "Identificación",
         "hint": "Qué proyecto es, para quién y en qué estado está.",
         "fields": [
+          "codigo",
           "titulo",
           "titulo_corto",
           "cliente",
-          "cliente_publico",
           "cliente_tipo",
           "sector",
           "subsector",
@@ -200,9 +210,9 @@
           "palabras_clave",
           "despliegue",
           "ambito",
+          "reutilizable",
           "complejidad",
-          "innovacion",
-          "reutilizable"
+          "innovacion"
         ]
       },
       {
@@ -211,6 +221,7 @@
         "fields": [
           "fecha_inicio",
           "fecha_fin",
+          "progreso",
           "anio",
           "duracion_meses",
           "equipo_num",
@@ -228,16 +239,15 @@
           "moneda",
           "tipo_contrato",
           "via_contratacion",
-          "expediente",
           "usos_ofertas",
-          "ofertas_ganadas",
-          "fecha_ultimo_uso"
+          "ofertas_ganadas"
         ]
       },
       {
         "name": "Cliente y valoración",
-        "hint": "La nota y el testimonio los puede rellenar el propio cliente con el enlace de valoración.",
+        "hint": "La nota y el testimonio los rellena el cliente desde su enlace; aquí se envía, se sigue y se consolida.",
         "fields": [
+          "estado_feedback_cliente",
           "satisfaccion",
           "cita_cliente",
           "cita_autor",
@@ -246,17 +256,15 @@
         ]
       },
       {
-        "name": "Enlaces e idioma",
+        "name": "Enlaces y textos en inglés",
         "hint": "",
         "fields": [
           "url_publica",
           "url_demo",
           "url_repositorio",
           "url_documentacion",
-          "idioma",
           "titulo_en",
-          "resumen_en",
-          "fecha_revision"
+          "resumen_en"
         ]
       },
       {
@@ -266,7 +274,8 @@
         "fields": [
           "pais",
           "region",
-          "ciudad"
+          "provincia",
+          "municipio"
         ]
       },
       {
@@ -283,7 +292,7 @@
       "fecha_inicio",
       "fecha_fin",
       "importe",
-      "ciudad"
+      "municipio"
     ],
     "copyFields": [
       "cliente_tipo",
@@ -301,7 +310,6 @@
       "via_contratacion",
       "pais",
       "region",
-      "idioma",
       "visibilidad"
     ],
     "templates": [
@@ -345,7 +353,6 @@
           "via_contratacion": "Licitación pública",
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -387,7 +394,6 @@
           "tipo_contrato": "Tiempo y materiales",
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -422,7 +428,6 @@
           "tipo_contrato": "Precio cerrado",
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -454,7 +459,6 @@
           "tipo_contrato": "Precio cerrado",
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -491,7 +495,6 @@
           ],
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -529,7 +532,6 @@
           ],
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -568,7 +570,6 @@
           ],
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No",
@@ -607,7 +608,6 @@
           ],
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "estado": "En curso",
           "visibilidad": "Interna",
           "destacado": "No"
@@ -632,15 +632,12 @@
           "tipo_contrato": "Bolsa de horas",
           "pais": "España",
           "moneda": "EUR",
-          "idioma": "es",
           "visibilidad": "Interna",
           "destacado": "No"
         }
       }
     ],
-    "hidden": [
-      "codigo"
-    ],
+    "hidden": [],
     "options": {
       "tecnologias": [
         "ArcGIS Online",
@@ -690,6 +687,15 @@
         "Soluciones GeoIA",
         "Servicios Gestionados",
         "Transformación Inteligente"
+      ],
+      "equipo": [
+        "Alberto Cañivano",
+        "Alejandro Pequeño",
+        "Fernando Ruíz",
+        "Inés Teniente",
+        "Lucía Carmona",
+        "Marina Fernández",
+        "Miguel Biosca"
       ]
     },
     "aiBlock": {
@@ -700,6 +706,76 @@
         "gis_en_ia",
         "acciones_ia"
       ]
+    },
+    "locate": {
+      "layers": [
+        {
+          "itemId": "e3357dbd491140d28e230bca8e492875",
+          "layerIndex": 0,
+          "fields": {
+            "municipio": "NAMEUNIT"
+          },
+          "ifEmpty": {},
+          "values": {
+            "pais": "España"
+          }
+        },
+        {
+          "itemId": "503ef1cb832f4e8bb4be7fc024ad9aa2",
+          "layerIndex": 0,
+          "fields": {
+            "provincia": "NAMEUNIT"
+          }
+        },
+        {
+          "itemId": "e75892d1a49646d8a29705ac6680f981",
+          "layerIndex": 0,
+          "fields": {
+            "region": "NAMEUNIT"
+          }
+        }
+      ]
+    },
+    "oneLine": [
+      "url_demo",
+      "url_repositorio",
+      "url_documentacion"
+    ],
+    "optionsOpen": [
+      "equipo"
+    ],
+    "selectFrom": {
+      "responsable": "equipo"
+    },
+    "countFrom": {
+      "equipo_num": "equipo"
+    },
+    "percent": [
+      "progreso"
+    ],
+    "fromDates": {
+      "start": "fecha_inicio",
+      "end": "fecha_fin",
+      "year": "anio",
+      "months": "duracion_meses",
+      "yearOf": "end"
+    }
+  },
+  "feedback": {
+    "itemId": "b86ec7e3f1ac47499c7bfbe910aab8f1",
+    "layerIndex": 0,
+    "publicUrl": "https://alejandropeq.github.io/Repositorio-Referencias-ADMLsp",
+    "codeField": "codigo",
+    "fields": {
+      "rating": "satisfaccion",
+      "comment": "cita_cliente",
+      "consent": "cita_autorizada"
+    },
+    "status": {
+      "field": "estado_feedback_cliente",
+      "toSend": "Pendiente de envío",
+      "sent": "Pendiente de recibir",
+      "received": "Recibido"
     }
   }
 }

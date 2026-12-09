@@ -534,3 +534,172 @@ export function worlds(el, pair, { both = 0, bothTip = '', unit = 'proyectos', b
     <div class="wd__claims">${pair.slice(0, 2).map((w, k) => `<p class="is-${k ? 'b' : 'a'}"><b></b>${esc(w.claim || '')}</p>`).join('')}</div>
     ${dataTable(['', 'Mundo', 'Proyectos'], [...pair.flatMap((w) => w.lines.map((l) => [l.name, w.name, l.value])), ...(base?.items || []).map((l) => [l.name, base.name, l.value])])}`;
 }
+
+/**
+ * Horas estimadas frente a reales, referencia a referencia y en la misma escala.
+ * rows: [{label, sub, plan, real, href}] (plan o real pueden faltar).
+ */
+export function hours(el, rows) {
+  const ok = rows.filter((r) => r.plan !== null || r.real !== null);
+  if (!ok.length) { el.innerHTML = '<p class="hrs__none mono">Ninguna referencia tiene todavía horas estimadas ni reales. Se rellenan en el Editor, paso «Plazos y equipo».</p>'; return; }
+  const top = Math.max(...ok.flatMap((r) => [r.plan || 0, r.real || 0])) || 1;
+  const dev = (r) => (r.plan && r.real !== null ? (r.real - r.plan) / r.plan : null);
+  const both = ok.filter((r) => dev(r) !== null);
+  const sumP = both.reduce((n, r) => n + r.plan, 0), sumR = both.reduce((n, r) => n + r.real, 0);
+  const sign = (d) => `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(Math.round(d * 100))} %`;
+  const kind = (d) => (d === null ? 'na' : d > 0.005 ? 'over' : d < -0.005 ? 'under' : 'even');
+  const x = (v) => `${((v / top) * 100).toFixed(2)}%`;
+  const list = [...ok].sort((a, b) => (dev(b) ?? -Infinity) - (dev(a) ?? -Infinity) || a.label.localeCompare(b.label));
+  el.innerHTML = `
+    ${both.length ? `<div class="hrs__sum">
+      <span><b>${fmt(sumP)}</b><small class="mono">h estimadas</small></span>
+      <span><b>${fmt(sumR)}</b><small class="mono">h reales</small></span>
+      <span class="hrs__dev" data-k="${kind((sumR - sumP) / sumP)}"><b>${sign((sumR - sumP) / sumP)}</b><small class="mono">desviación global · ${fmt(both.length)} referencia${both.length > 1 ? 's' : ''}</small></span>
+    </div>` : ''}
+    <div class="hrs">${list.map((r, i) => { const d = dev(r), k = kind(d); return `
+      <a class="hrs__row" data-k="${k}" ${r.href ? `href="${esc(r.href)}"` : ''} style="--k:${Math.min(i, 14)}" data-tip="${esc(`${r.label}|Estimadas: ${r.plan === null ? 'sin dato' : `${fmt(r.plan)} h`}|Reales: ${r.real === null ? 'sin dato' : `${fmt(r.real)} h`}${d === null ? '' : `|Desviación: ${sign(d)} (${d > 0 ? '+' : d < 0 ? '−' : ''}${fmt(Math.abs(r.real - r.plan))} h)`}`)}">
+        <span class="hrs__name"><b>${esc(r.label)}</b><small>${esc(r.sub || '')}</small></span>
+        <span class="hrs__t">
+          ${d !== null ? `<u style="left:${x(Math.min(r.plan, r.real))};width:${x(Math.abs(r.real - r.plan))}"></u>` : ''}
+          ${r.plan !== null ? `<i class="is-plan" style="left:${x(r.plan)}"></i>` : ''}
+          ${r.real !== null ? `<i class="is-real" style="left:${x(r.real)}"></i>` : ''}
+        </span>
+        <span class="hrs__v mono">${r.real === null ? '—' : fmt(r.real)} <small>/ ${r.plan === null ? '—' : fmt(r.plan)} h</small></span>
+        <span class="hrs__d mono">${d === null ? 'Incompleto' : sign(d)}</span>
+      </a>`; }).join('')}</div>
+    <p class="heat__legend mono"><b class="hrs__k is-plan"></b> Estimadas <b class="hrs__k is-real"></b> Reales <b class="hrs__k is-over"></b> Más horas de las previstas <b class="hrs__k is-under"></b> Menos horas de las previstas</p>
+    ${dataTable(['Referencia', 'Estimadas', 'Reales', 'Desviación'], list.map((r) => [r.label, r.plan ?? '', r.real ?? '', dev(r) === null ? '' : sign(dev(r))]))}`;
+}
+
+/**
+ * Grafo de personas y proyectos: quién dirige y quién participa en qué. La posición sale de una
+ * simulación de fuerzas determinista (mismos datos, mismo dibujo).
+ * projects: [{label, title, href, lead, team: [nombre], size}]
+ */
+const pkey = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+export function people(el, projects) {
+  // El lienzo mide lo que mide el panel (así el texto sale siempre a su tamaño real, no ampliado) y crece
+  // en alto con el número de nodos. Si el panel cambia de ancho, o se abre su pestaña, se vuelve a dibujar.
+  // Encima, un filtro por persona: con una o varias elegidas, el grafo se rehace solo con sus proyectos
+  // y con quienes comparten esos proyectos.
+  const members = (p) => [...new Set([p.lead, ...(p.team || [])].filter(Boolean).map(pkey))];
+  const everyone = new Map();
+  projects.forEach((p) => [p.lead, ...(p.team || [])].filter(Boolean).forEach((n) => { if (!everyone.has(pkey(n))) everyone.set(pkey(n), { name: n, n: 0 }); }));
+  projects.forEach((p) => members(p).forEach((k) => { everyone.get(k).n += 1; }));
+  const picks = el._pgPick || (el._pgPick = new Set());
+  [...picks].forEach((k) => { if (!everyone.has(k)) picks.delete(k); });
+  if (!el._pgWired) {
+    el._pgWired = true;
+    el.innerHTML = '<div class="panel__dims pgf" role="group" aria-label="Filtrar por persona"></div><div class="pgc"></div>';
+    el.firstElementChild.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.all !== undefined) el._pgPick.clear();
+      else if (el._pgPick.has(b.dataset.k)) el._pgPick.delete(b.dataset.k); else el._pgPick.add(b.dataset.k);
+      el._pgRender();
+    });
+    el.closest('.panel')?.addEventListener('panelresize', () => el._pgRender()); // al ampliar o restaurar el panel
+    let seen = el.clientWidth;
+    new ResizeObserver(() => { const w = el.clientWidth; if (w && Math.abs(w - seen) > 24) { seen = w; el._pgRender(); } }).observe(el);
+  }
+  el._pgRender = () => {
+    const names = [...everyone.entries()].sort((x, y) => x[1].name.localeCompare(y[1].name));
+    el.firstElementChild.hidden = names.length < 2;
+    el.firstElementChild.innerHTML = `<button type="button" class="chip" data-all aria-pressed="${!picks.size}">Todas</button>${names.map(([k, o]) => `<button type="button" class="chip" data-k="${esc(k)}" aria-pressed="${picks.has(k)}" title="${fmt(o.n)} proyecto${o.n > 1 ? 's' : ''}">${esc(o.name)} <small>${fmt(o.n)}</small></button>`).join('')}`;
+    peopleDraw(el.lastElementChild, picks.size ? projects.filter((p) => members(p).some((k) => picks.has(k))) : projects, picks);
+  };
+  el._pgRender();
+}
+function peopleDraw(el, projects, picks = new Set()) {
+  const key = pkey;
+  const persons = new Map();
+  const nodes = [], links = [];
+  projects.forEach((p) => {
+    const members = new Map();
+    if (p.lead) members.set(key(p.lead), { name: p.lead, lead: true });
+    (p.team || []).forEach((n) => { if (n && !members.has(key(n))) members.set(key(n), { name: n, lead: false }); });
+    if (!members.size) return;
+    const pi = nodes.push({ type: 'proj', label: p.label, title: p.title || p.label, href: p.href, lead: p.lead || '', team: [...members.values()].filter((m) => !m.lead).map((m) => m.name), count: Math.max(members.size, p.size || 0) }) - 1;
+    members.forEach((m, k) => {
+      if (!persons.has(k)) persons.set(k, nodes.push({ type: 'person', label: m.name, pick: picks.has(k), leads: [], works: [] }) - 1);
+      const qi = persons.get(k);
+      nodes[qi][m.lead ? 'leads' : 'works'].push(p.label);
+      links.push({ a: qi, b: pi, lead: m.lead });
+    });
+  });
+  if (!links.length) { el.innerHTML = '<p class="hrs__none mono">Ninguna referencia tiene todavía responsable ni equipo. Se rellenan en el Editor, paso «Plazos y equipo».</p>'; return; }
+
+  // --- Posición: repulsión entre todos, muelles en los enlaces y una ligera atracción al centro
+  const W = Math.max(560, Math.round(el.clientWidth || 1000)), H = Math.round(Math.max(340, Math.min(960, (nodes.length * 30000) / W)));
+  const zoom = Math.max(0.62, Math.min(1, 5.5 / Math.sqrt(nodes.length))); // con muchos nodos, más pequeños
+  return peopleRender(el, nodes, links, W, H, zoom);
+}
+function peopleRender(el, nodes, links, W, H0, zoom) {
+  // Con el panel ampliado, el grafo aprovecha también el alto disponible
+  const big = el.closest('.panel.is-max');
+  const H = big ? Math.max(H0, Math.round(big.clientHeight - el.offsetTop - 150)) : H0, cx = W / 2, cy = H / 2;
+  const projN = nodes.filter((n) => n.type === 'proj').length, persN = nodes.length - projN;
+  let a = 0, b = 0;
+  nodes.forEach((n) => {
+    const proj = n.type === 'proj', t = proj ? (a++ / projN) : (b++ / persN) + 0.07, R = proj ? H * 0.2 : H * 0.38;
+    n.x = cx + Math.cos(t * Math.PI * 2) * R * 1.5; n.y = cy + Math.sin(t * Math.PI * 2) * R;
+    n.deg = links.filter((l) => l.a === nodes.indexOf(n) || l.b === nodes.indexOf(n)).length;
+    n.r = (proj ? 13 + 3.2 * Math.sqrt(n.count) : 5 + 2.6 * Math.sqrt(n.deg)) * zoom;
+  });
+  for (let step = 0; step < 320; step += 1) {
+    const cool = 1 - step / 320;
+    nodes.forEach((p, i) => {
+      let fx = (cx - p.x) * 0.012, fy = (cy - p.y) * 0.02;
+      nodes.forEach((q, j) => {
+        if (i === j) return;
+        let dx = p.x - q.x, dy = p.y - q.y; const d2 = Math.max(dx * dx + dy * dy, 60);
+        const f = 5200 / d2; const d = Math.sqrt(d2); fx += (dx / d) * f; fy += (dy / d) * f;
+      });
+      p.fx = fx; p.fy = fy;
+    });
+    links.forEach((l) => {
+      const p = nodes[l.a], q = nodes[l.b], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, f = (d - (l.lead ? 96 : 122)) * 0.05;
+      p.fx += (dx / d) * f; p.fy += (dy / d) * f; q.fx -= (dx / d) * f; q.fy -= (dy / d) * f;
+    });
+    nodes.forEach((p) => {
+      p.x = Math.max(90, Math.min(W - 90, p.x + Math.max(-14, Math.min(14, p.fx)) * (0.25 + cool)));
+      p.y = Math.max(34, Math.min(H - 44, p.y + Math.max(-14, Math.min(14, p.fy)) * (0.25 + cool)));
+    });
+  }
+  // El dibujo se estira hasta ocupar el lienzo (sin deformarlo más del doble)
+  const xs = nodes.map((n) => n.x), ys = nodes.map((n) => n.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const kx = Math.min(6, (W - 240) / Math.max(1, x1 - x0)), ky = Math.min(3, (H - 110) / Math.max(1, y1 - y0));
+  nodes.forEach((n) => { n.x = cx + (n.x - (x0 + x1) / 2) * kx; n.y = cy - 6 + (n.y - (y0 + y1) / 2) * ky; });
+  const many = (list) => list.slice(0, 6).join(', ') + (list.length > 6 ? ` y ${list.length - 6} más` : '');
+  el.innerHTML = `
+    <svg class="plot pg${nodes.length > 28 ? ' is-dense' : ''}" viewBox="0 0 ${W} ${H}" style="aspect-ratio:${W} / ${H}" role="group" aria-label="Personas y proyectos">
+      ${links.map((l) => { const p = nodes[l.a], q = nodes[l.b]; return `<line class="pg__l${l.lead ? ' is-lead' : ''}" data-a="${l.a}" data-b="${l.b}" x1="${p.x.toFixed(1)}" y1="${p.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}"/>`; }).join('')}
+      ${nodes.map((n, i) => (n.type === 'proj'
+        ? `<a class="pg__n is-proj" data-i="${i}" ${n.href ? `href="${esc(n.href)}"` : ''} tabindex="0" style="--k:${i}" data-tip="${esc(`${n.title}|${fmt(n.count)} persona${n.count > 1 ? 's' : ''}${n.lead ? `|Responsable: ${n.lead}` : ''}${n.team.length ? `|Equipo: ${many(n.team)}` : ''}`)}">
+            <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.r.toFixed(1)}"/>
+            <text class="pg__c" x="${n.x.toFixed(1)}" y="${(n.y + 4).toFixed(1)}" text-anchor="middle">${n.count}</text>
+            <text x="${n.x.toFixed(1)}" y="${(n.y + n.r + 14).toFixed(1)}" text-anchor="middle">${esc(clip(n.label, 26))}</text></a>`
+        : `<g class="pg__n is-person${n.leads.length ? ' is-lead' : ''}${n.pick ? ' is-pick' : ''}" data-i="${i}" tabindex="0" style="--k:${i}" data-tip="${esc(`${n.label}|${n.leads.length ? `Responsable de ${n.leads.length}: ${many(n.leads)}` : 'No dirige ninguna'}${n.works.length ? `|En el equipo de ${n.works.length}: ${many(n.works)}` : ''}`)}">
+            <circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${n.r.toFixed(1)}"/>
+            <text x="${n.x.toFixed(1)}" y="${(n.y - n.r - 6).toFixed(1)}" text-anchor="middle">${esc(clip(n.label, 22))}</text></g>`)).join('')}
+    </svg>
+    <p class="heat__legend mono"><b class="pg__k is-proj"></b> Proyecto (dentro, nº de personas) <b class="pg__k is-lead"></b> Responsable <b class="pg__k"></b> Persona del equipo <b class="pg__k is-line-lead"></b> Dirige <b class="pg__k is-line"></b> Participa</p>
+    ${dataTable(['Persona', 'Dirige', 'Participa en'], nodes.filter((n) => n.type === 'person').sort((p, q) => q.deg - p.deg).map((n) => [n.label, n.leads.join(', '), n.works.join(', ')]))}`;
+  const svg = el.querySelector('svg');
+  const focus = (i) => {
+    svg.classList.toggle('is-focus', i !== null);
+    const near = new Set([i]);
+    svg.querySelectorAll('.pg__l').forEach((p) => {
+      const u = Number(p.dataset.a), v = Number(p.dataset.b), on = i !== null && (u === i || v === i);
+      p.classList.toggle('is-on', on);
+      if (on) { near.add(u); near.add(v); }
+    });
+    svg.querySelectorAll('.pg__n').forEach((g) => g.classList.toggle('is-on', near.has(Number(g.dataset.i))));
+  };
+  const over = (e) => { const g = e.target.closest('.pg__n'); focus(g ? Number(g.dataset.i) : null); };
+  svg.addEventListener('pointerover', over);
+  svg.addEventListener('focusin', over);
+  svg.addEventListener('pointerleave', () => focus(null));
+  svg.addEventListener('focusout', () => focus(null));
+}

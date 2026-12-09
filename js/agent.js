@@ -29,7 +29,7 @@ const defined = (tag, ms = 20000) => Promise.race([
 const MODES = ['solo', 'map', 'chat']; // solo: el mapa a pantalla completa, con la conversación plegada
 const RESULTS_ID = 'atlas-results'; // capa en memoria con los resultados, para el smart mapping
 // Campo por el que se agrupan los resultados en la vista de valores únicos (agent.results.groupBy)
-const GROUPS = { sector: 'Por sector', client: 'Por cliente', city: 'Por ciudad', year: 'Por año' };
+const GROUPS = { sector: 'Por sector', client: 'Por cliente', city: 'Por municipio', year: 'Por año' };
 const groupBy = agent.results?.groupBy in GROUPS ? agent.results.groupBy : 'sector';
 const STYLES = [
   { key: 'pins', label: 'Referencias' },
@@ -83,6 +83,17 @@ async function start() {
     entryMessage: agent.entryMessage || '',
     suggestedPrompts: agent.suggestedPrompts || [],
   });
+  // Agentes entre los que el asistente reparte cada pregunta (config.json → agent.allowedAgents, con los
+  // identificadores del SDK: navigation, data-exploration, help). Los que no estén se retiran del marcado:
+  // cuantos menos haya, menos margen tiene el reparto para equivocarse. Sin lista, se usan todos.
+  const AGENT_TAGS = { navigation: 'arcgis-assistant-navigation-agent', 'data-exploration': 'arcgis-assistant-data-exploration-agent', help: 'arcgis-assistant-help-agent' };
+  const allowed = Array.isArray(agent.allowedAgents) && agent.allowedAgents.length ? agent.allowedAgents.filter((id) => AGENT_TAGS[id]) : null;
+  if (allowed?.length) {
+    Object.entries(AGENT_TAGS).forEach(([id, tag]) => { if (!allowed.includes(id)) $(tag, assistant)?.remove(); });
+    assistant.allowedAgentIds = allowed; // propiedad de la 5.2; en versiones anteriores no tiene efecto
+  }
+  // Registro del asistente (agent.log): añade al chat la acción que muestra qué agente y qué parámetros eligió
+  if (agent.log) assistant.logEnabled = true;
   const send = $('[data-act="send"]', assistant), step = $('[data-step]', assistant);
   $('[data-mark]', assistant).outerHTML = loaderMark();
   const thinking = agent.thinking || 'Pensando';
@@ -195,14 +206,13 @@ async function start() {
   let shown = [], edges = [];
 
   const cardsHtml = () => shown.map((r, k) => `
-    <article class="hit" style="--k:${k}" data-k="${k}">
+    <article class="hit" style="--k:${k}" data-k="${k}"${Number.isFinite(r.lon) ? ` data-go="${k}" tabindex="0" role="button" aria-label="Situar en el mapa: ${esc(r.title)}"` : ''}>
       <div class="hit__img"><img src="${esc(r.cover || artFor(`hit-${r.title}`))}" alt="" loading="lazy"><b>${k + 1}</b></div>
       <div class="hit__body">
         <small class="mono">${esc([r.sector, r.year].filter(Boolean).join(' · '))}</small>
         <strong title="${esc(r.title)}">${esc(r.title)}</strong>
         <p title="${esc([r.client, r.city].filter(Boolean).join(' · '))}">${esc([r.client, r.city].filter(Boolean).join(' · '))}</p>
         <div class="hit__acts">
-          ${Number.isFinite(r.lon) ? `<button type="button" class="mv__tool mono" data-go="${k}">Situar</button>` : ''}
           ${r.href ? `<a class="mv__tool mono" href="${esc(r.href)}">Ver ficha →</a>` : '<span class="mono hit__tag">Interna</span>'}
         </div>
       </div>
@@ -472,13 +482,18 @@ async function start() {
     render([]);
   });
   $('#hitsClear').addEventListener('click', () => render([]));
+  // Pulsar una tarjeta (o Intro / espacio con el foco en ella) la sitúa en el mapa; «Ver ficha» sigue siendo un enlace aparte
+  cards.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.hit[data-go]')) { e.preventDefault(); e.target.click(); }
+  });
   cards.addEventListener('click', (e) => {
+    if (e.target.closest('a')) return;
     const b = e.target.closest('[data-go]');
     if (!b) return;
     const k = Number(b.dataset.go), r = shown[k];
     focus(k);
     if (root.dataset.mode === 'chat') setMode('map');
-    // «Situar» acerca hasta ver la provincia, no la calle: no se pierde el contexto
+    // Situar acerca hasta ver la provincia, no la calle: no se pierde el contexto
     (go || map.view.goTo.bind(map.view))({ center: [r.lon, r.lat], scale: agent.situateScale || 1500000 }, { duration: 1200 }).catch(() => {});
   });
   clusters.addEventListener('click', (e) => {

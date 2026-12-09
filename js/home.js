@@ -87,28 +87,20 @@ if (locked) {
 const loaded = locked ? () => {} : loading($('#recent'), 'Cargando referencias');
 if (!locked) try {
   const { items } = await loadReferences();
-  // Cifras de la portada: proyectos, los del año en curso, los que llevan IA y cuántos en cada mundo
-  // (campos de config.json → insights.ai) y tecnologías distintas. Si la capa no expone un campo, su cifra no sale.
+  // Cifras de la portada: proyectos, los del año en curso y los que llevan IA (campo de config.json →
+  // insights.ai.field). Si la capa no expone ese campo, la cifra no sale.
   const aiField = String(config.insights?.ai?.field || '').toLowerCase();
   const attr = (r, name) => { const a = r.attrs || {}; const k = Object.keys(a).find((n) => n.toLowerCase() === name); return k ? a[k] : undefined; };
   const has = (f) => Boolean(f) && items.some((r) => attr(r, f) !== undefined);
   const yes = (r, f) => /^(s[ií]|true|1|yes)$/i.test(String(attr(r, f) ?? '').trim());
-  const worlds = (config.insights?.ai?.worlds || []).slice(0, 2).map((w) => ({ name: w.name, field: String(w.field || '').toLowerCase() }));
   const thisYear = new Date().getFullYear();
   const totalsOf = (list) => ({
     projects: list.length,
     year: list.filter((r) => r.year === thisYear).length,
     ai: list.filter((r) => yes(r, aiField)).length,
-    w0: worlds[0] ? list.filter((r) => yes(r, worlds[0].field)).length : 0,
-    w1: worlds[1] ? list.filter((r) => yes(r, worlds[1].field)).length : 0,
-    tech: new Set(list.flatMap((r) => r.technologies || [])).size,
   });
   const totals = totalsOf(items);
   $('[data-stat="ai"]').parentElement.hidden = !has(aiField);
-  [0, 1].forEach((k) => {
-    $(`[data-stat="w${k}"]`).parentElement.hidden = !has(worlds[k]?.field);
-    if (worlds[k]) $(`[data-world="${k}"]`).textContent = worlds[k].name;
-  });
   $$('[data-stat]').forEach((n) => countUp(n, totals[n.dataset.stat]));
 
   // Qué hay de nuevo en el último cuatrimestre (fecha de alta del registro o, si falta, de fin del proyecto)

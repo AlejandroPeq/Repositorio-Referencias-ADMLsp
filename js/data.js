@@ -18,7 +18,7 @@ export const FIELD_DEFS = [
   { key: 'status', label: 'Estado', type: 'text', suggest: true },
   { key: 'country', label: 'País', type: 'text', suggest: true },
   { key: 'region', label: 'Comunidad autónoma', type: 'text', suggest: true },
-  { key: 'city', label: 'Ciudad', type: 'text' },
+  { key: 'city', label: 'Municipio', type: 'text' },
   { key: 'summary', label: 'Resumen', type: 'textarea', rows: 2, wide: true },
   { key: 'description', label: 'Descripción', type: 'textarea', rows: 6, wide: true },
   { key: 'technologies', label: 'Tecnologías', type: 'list', wide: true },
@@ -214,6 +214,33 @@ function fromDemo() {
   });
   const fields = Object.fromEntries(FIELD_DEFS.map((d) => [d.key, { name: d.key }]));
   return { items, source: 'demo', layer: { fields, all: [], isPoint: true, hasAttachments: true, canCreate: true, canUpdate: true } };
+}
+
+/**
+ * Feedback más reciente dado de alta con ese código en el servicio de feedback (config.json → feedback).
+ * El servicio es público solo para altas: consultarlo exige la sesión de quien lo administra.
+ * Devuelve { record, count, fields } (record nulo si no hay ninguno).
+ */
+export async function feedbackFor(code) {
+  const cfg = await getConfig();
+  const fb = cfg.feedback || {};
+  if (!fb.itemId) throw new Error('Falta feedback.itemId en config.json');
+  const item = await rest(`${cfg.arcgis.portalUrl.replace(/\/+$/, '')}/sharing/rest/content/items/${encodeURIComponent(fb.itemId)}`);
+  if (!item.url) throw new Error('El elemento de feedback no es un servicio de entidades');
+  const base = item.url.replace(/\/+$/, '');
+  const url = /\/\d+$/.test(base) ? base : `${base}/${fb.layerIndex ?? 0}`;
+  const info = await rest(url);
+  const field = fb.codeField || 'codigo';
+  const oid = info.objectIdField || 'OBJECTID';
+  // El servicio anuncia solo altas, pero a quien lo administra sí le deja consultar; a los demás les da error
+  let j;
+  try {
+    j = await rest(`${url}/query`, { where: `${field} = '${String(code).replace(/'/g, "''")}'`, outFields: '*', returnGeometry: false, orderByFields: `${oid} DESC` });
+  } catch (e) {
+    throw new Error(`tu cuenta no puede consultar el servicio de feedback; solo puede hacerlo quien lo administra (${e.message})`);
+  }
+  const list = j.features || [];
+  return { record: list[0]?.attributes || null, count: list.length, fields: info.fields || [], oid };
 }
 
 /** Devuelve { items, layer, source } con todas las referencias. source: "service" | "demo". */

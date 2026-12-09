@@ -8,7 +8,8 @@ const DEMO = 'refs.demo';
 
 // owner: la persona que ha iniciado sesión es la propietaria del servicio principal (Insights).
 // editor: además de la propietaria, quien pertenece al grupo de edición (arcgis.editorsGroupId) — Editor.
-const state = { configured: false, signedIn: false, demo: false, owner: false, editor: false, user: null };
+// insights: la propietaria o quien pertenece al grupo de Insights (arcgis.insightsGroupId) — Insights.
+const state = { configured: false, signedIn: false, demo: false, owner: false, editor: false, insights: false, user: null };
 let esriId = null;
 let credential = null;
 let sharingUrl = '';
@@ -83,7 +84,7 @@ async function init(force = false) {
 
   if (!state.configured) {
     if (cfg.demo?.enabled && sessionStorage.getItem(DEMO)) {
-      Object.assign(state, { signedIn: true, demo: true, owner: true, editor: true, user: { username: 'demo', fullName: 'Modo demo' } });
+      Object.assign(state, { signedIn: true, demo: true, owner: true, editor: true, insights: true, user: { username: 'demo', fullName: 'Modo demo' } });
     }
     return state;
   }
@@ -96,8 +97,8 @@ async function init(force = false) {
     credential = await id.checkSignInStatus(sharingUrl);
     sessionStorage.setItem(FLAG, '1');
     const [user, owner] = await Promise.all([describeUser(credential), ownsService(credential, cfg)]);
-    const team = cfg.arcgis.editorsGroupId;
-    Object.assign(state, { signedIn: true, owner, editor: owner || Boolean(team && user.groups.includes(team)), user });
+    const inGroup = (id) => Boolean(id && user.groups.includes(id));
+    Object.assign(state, { signedIn: true, owner, editor: owner || inGroup(cfg.arcgis.editorsGroupId), insights: owner || inGroup(cfg.arcgis.insightsGroupId), user });
   } catch {
     sessionStorage.removeItem(FLAG);
   }

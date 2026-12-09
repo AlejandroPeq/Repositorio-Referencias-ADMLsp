@@ -4,7 +4,7 @@
 import { toast } from './app.js';
 
 // Lo que no forma parte del gráfico: controles, tablas de datos y el propio botón
-const SKIP = '.panel__png, .panel__tools, .panel__dims, details.data, [data-play], button.mv__tool';
+const SKIP = '.panel__png, .panel__ctl, .panel__tools, .panel__dims, details.data, [data-play], button.mv__tool';
 const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>';
 
 let fontCss;

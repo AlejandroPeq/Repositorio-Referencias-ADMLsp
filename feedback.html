@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Tu opinión — Referencias</title>
+  <link rel="icon" href="resources/images/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@200..700&family=Manrope:wght@400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-feedback" data-page="feedback">
+  <canvas class="field field--dim" id="field" aria-hidden="true"></canvas>
+
+  <!-- Cabecera sin menú: quien llega aquí es un cliente con su enlace, no navega por el sitio -->
+  <header class="nav">
+    <span class="nav__brand"><span class="nav__mark"></span><span data-team>Equipo</span><em>Tu opinión</em></span>
+  </header>
+
+  <main class="fb">
+    <!-- Formulario -->
+    <section id="fbAsk" hidden>
+      <p class="eyebrow"><span data-team>Equipo</span> · <span data-org></span></p>
+      <h1 class="display">Tu feedback es importante y nos hace <span class="hl">mejorar</span></h1>
+      <p class="lede">Dos minutos: una nota y, si quieres, un comentario sobre cómo ha ido el proyecto.</p>
+
+      <form class="fb__form glass" id="fbForm" novalidate>
+        <fieldset>
+          <legend>¿Cómo valoras el servicio?</legend>
+          <div class="fb__scale" id="fbScale" role="radiogroup" aria-label="Nota de 0 a 10"></div>
+          <div class="fb__ends mono"><span>Nada satisfecho</span><span>Muy satisfecho</span></div>
+        </fieldset>
+
+        <div class="form__f">
+          <label for="fbComment">¿Qué destacarías o qué mejorarías?</label>
+          <textarea class="textarea" id="fbComment" rows="5" placeholder="Opcional"></textarea>
+          <small class="mono" id="fbLeft"></small>
+        </div>
+
+        <fieldset id="fbConsentBox">
+          <legend>¿Podemos citar tu comentario al presentar este proyecto?</legend>
+          <div class="fb__yn" role="radiogroup">
+            <label class="fb__opt"><input type="radio" name="consent" value="Sí"><span>Sí, podéis citarlo</span></label>
+            <label class="fb__opt"><input type="radio" name="consent" value="No"><span>Prefiero que no</span></label>
+          </div>
+        </fieldset>
+
+        <div class="fb__foot">
+          <button class="btn btn--accent" type="submit" id="fbSend">Enviar valoración <span>→</span></button>
+          <span class="mono" id="fbSay" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- Enviado -->
+    <section id="fbDone" hidden>
+      <p class="eyebrow">Recibido</p>
+      <h1 class="display">Gracias por tu <span class="hl">tiempo</span></h1>
+      <p class="lede">Hemos guardado tu valoración. Nos ayuda a hacerlo mejor en el siguiente proyecto.</p>
+    </section>
+
+    <!-- Enlace no válido -->
+    <section id="fbBad" hidden>
+      <p class="eyebrow">Enlace no válido</p>
+      <h1 class="display">Este enlace no <span class="hl">sirve</span></h1>
+      <p class="lede" id="fbBadSay">Falta el código del proyecto. Pide a tu contacto en el equipo que te envíe de nuevo el enlace de valoración.</p>
+    </section>
+  </main>
+
+  <script type="module" src="js/feedback.js"></script>
+</body>
+</html>

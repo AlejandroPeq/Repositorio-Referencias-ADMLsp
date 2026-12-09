@@ -197,6 +197,7 @@ function navAuth(state) {
   document.body.classList.toggle('is-open', !state.configured);
   document.body.classList.toggle('is-owner', state.signedIn && state.owner);
   document.body.classList.toggle('is-editor', state.signedIn && state.editor);
+  document.body.classList.toggle('is-insights', state.signedIn && state.insights);
   const btn = $('[data-auth]');
   if (!btn) return;
   if (state.signedIn) {
@@ -308,7 +309,9 @@ async function nudges(config, box) {
       <i class="ask__clock"></i>
       <button type="button" aria-label="No mostrar más avisos" data-tip="No mostrar más avisos">×</button>`;
     sessionStorage.setItem('refs.nudge.n', String(seen() + 1));
-    tip.classList.add('is-in');
+    const pic = $('img', tip);
+    const enter = () => { void tip.offsetWidth; tip.classList.add('is-in'); };
+    if (pic && !pic.complete) { pic.addEventListener('load', enter, { once: true }); pic.addEventListener('error', enter, { once: true }); } else enter();
     timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);
   };
   tip.addEventListener('click', (e) => {
@@ -349,11 +352,10 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
   // Logotipo de la empresa en la cabecera (config.json → site.logo)
   const nav = $('.nav');
   if (config.site.logo && nav && !$('.nav__logo', nav)) {
-    // Lleva a la portada
-    const logo = document.createElement('a');
+    // Lleva a la portada, salvo en la página de feedback (el cliente no navega por el sitio)
+    const logo = document.createElement(document.body.dataset.page === 'feedback' ? 'span' : 'a');
     logo.className = 'nav__logo';
-    logo.href = 'index.html';
-    logo.setAttribute('aria-label', 'Ir a la portada');
+    if (logo.tagName === 'A') { logo.href = 'index.html'; logo.setAttribute('aria-label', 'Ir a la portada'); }
     const img = new Image();
     img.alt = config.site.logoAlt || config.site.organization || '';
     img.decoding = 'async';
@@ -377,7 +379,7 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
   const session = await auth.init(gated).catch(() => auth.state);
   if (!hold) ready?.();
   navAuth(session);
-  if (session.signedIn && !session.demo && page !== 'agente') agentLauncher(config);
+  if (session.signedIn && !session.demo && page !== 'agente' && page !== 'feedback') agentLauncher(config);
   return { config, session, loaded: () => ready?.() };
 }
 
@@ -403,14 +405,14 @@ export function blocked(error) {
 }
 
 /**
- * Puerta de las páginas privadas. Si hay sesión (y, con owner, si además es la persona propietaria
- * del servicio; con editor, si es la propietaria o pertenece al grupo de edición) muestra #app; si no, deja visible #gate con las acciones de acceso.
+ * Puerta de las páginas privadas. Si hay sesión (y, con insights, si además pertenece al grupo de
+ * Insights o es la propietaria del servicio; con editor, si es la propietaria o pertenece al grupo de edición) muestra #app; si no, deja visible #gate con las acciones de acceso.
  * Devuelve true cuando se puede continuar.
  * Es una barrera de interfaz: lo que protege los datos es que la capa editable sea privada.
  */
-export function guard(config, session, { owner = false, editor = false } = {}) {
+export function guard(config, session, { insights = false, editor = false } = {}) {
   const gate = $('#gate'), app = $('#app');
-  if (session.signedIn && (!owner || session.owner) && (!editor || session.editor)) {
+  if (session.signedIn && (!insights || session.insights) && (!editor || session.editor)) {
     gate.remove();
     app.hidden = false;
     return true;
@@ -421,7 +423,7 @@ export function guard(config, session, { owner = false, editor = false } = {}) {
     // Sesión válida, pero la página está reservada a la persona propietaria del servicio.
     $('.lede', gate).textContent = editor
       ? 'Esta sección está reservada al equipo que mantiene las referencias (el grupo de edición de ArcGIS). Tu sesión sigue abierta para el resto de la web.'
-      : 'Esta sección está reservada a la persona propietaria del servicio de referencias. Tu sesión sigue abierta para el resto de la web.';
+      : 'Esta sección está reservada al grupo de Insights de la organización en ArcGIS. Tu sesión sigue abierta para el resto de la web.';
     actions.innerHTML = '<a class="btn btn--accent" href="referencias.html">Ir a referencias <span>→</span></a><a class="btn btn--ghost" href="agent_map.html">Abrir el agente</a>';
     return false;
   }
