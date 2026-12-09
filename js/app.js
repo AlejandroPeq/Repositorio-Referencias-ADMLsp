@@ -366,6 +366,8 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
     nav.prepend(logo);
   }
   $$('[data-org]').forEach((n) => { n.textContent = config.site.organization || ''; });
+  const refLabel = config.references?.label || (config.references?.featuredOnly === false ? 'Referencias' : '');
+  if (refLabel) $$('[data-label="references"]').forEach((n) => { n.textContent = refLabel; });
   $$('[data-year]').forEach((n) => { n.textContent = new Date().getFullYear(); });
   const page = document.body.dataset.page;
   $$('.nav__links a').forEach((a) => { if (a.dataset.page === page) a.setAttribute('aria-current', 'page'); });

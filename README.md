@@ -326,8 +326,26 @@ tipografías incrustadas y lo pinta en un lienzo.
 - **Quién es quién**: el nombre completo de la cuenta de ArcGIS se compara con el texto de los campos `responsable` y `equipo` (separados por comas, punto y coma o «y»). No distingue mayúsculas ni tildes, y basta con nombre y primer apellido: «Inés Teniente» coincide con «Inés Teniente García». Un nombre de pila suelto no coincide.
 - **Filtros por persona**: solo para la persona propietaria. Al elegir a alguien puede filtrar por papel (todas, responsable o equipo) y usar los filtros de responsable y equipo de la lista. El resto ve únicamente sus referencias, sin esos filtros.
 - **Propietario del servicio**: ve todas las referencias y elige a cualquier persona del selector (la lista sale de `editor.options.equipo` más los nombres que aparecen en las referencias). La persona elegida queda en la dirección (`#persona=…`).
-- **Perfil** (franja bajo la barra de filtros, sobre los indicadores): avatar (la foto de ArcGIS de quien ha entrado; si no, sus iniciales en un hexágono), referencias, clientes, sectores y año de la primera. Un hexágono con las seis tecnologías o los seis servicios más frecuentes (se cambia con los botones): cada vértice es el % de sus referencias que lo usan, y la línea discontinua, la media del equipo. Debajo, lo más frecuente de la otra dimensión con su nivel: Experto (60 % o más de sus referencias), Avanzado (30 % o más) o Iniciado.
+- **Perfil** (franja bajo la barra de filtros, sobre los indicadores): avatar (la foto de ArcGIS de quien ha entrado; si no, sus iniciales en un hexágono), referencias, clientes, sectores y destacadas (las suyas marcadas en `references.featuredField`). Un hexágono con las seis tecnologías o los seis servicios más frecuentes (se cambia con los botones): cada vértice es el % de sus referencias que lo usan, y la línea discontinua, la media del equipo. Debajo, lo más frecuente de la otra dimensión con su nivel: Experto (60 % o más de sus referencias), Avanzado (30 % o más) o Iniciado.
+- **Los dos mundos de la IA**: el mismo gráfico de Insights → IA (`insights.ai`), con las referencias de la persona. Hay también un indicador «Con IA».
+- **Barra superior**: solo para la persona propietaria (selector de persona y papel). El resto no la ve; el número de referencias ya está en los indicadores.
+- **Vista previa** («Ver como la ve»): la persona propietaria elige a alguien y ve la página exactamente como esa persona, sin selector ni filtros por persona (`#persona=…&como=1`).
 - **Horas estimadas** (`horas_estimadas`): columna de la lista (ordenable; cada estado suma las suyas) e indicador con el total y las horas de las abiertas.
 - **Indicadores**: referencias, abiertas y finalizadas, con retraso y que vencen pronto (`insights.tracking.soonDays`), progreso medio, valoración media y finalizadas sin feedback.
 - **Datos**: quien pertenece a Insights o Editor lee el servicio principal; el resto, la vista. Si la vista no expone `responsable` o `equipo`, la página lo explica.
 - Es un filtro de interfaz, no de seguridad: quien tiene sesión puede leer la vista entera igualmente (como en Referencias).
+
+## Referencias destacadas (`referencias.html`)
+
+- `config.json → references`: `featuredOnly: true` enseña solo las referencias con `destacado` = Sí, ordenadas por `orden_destacado`; con `false` enseña todas. `label` es el texto del menú («Referencias destacadas»).
+- Una referencia que llega por enlace directo (`#ref=…`, desde Mis referencias o el Atlas) se enseña aunque no esté destacada.
+
+## Mis referencias: últimos cambios
+
+- Lista agrupada **por cliente** (por defecto) o **por estado**: cada grupo se despliega con animación y resume estados, progreso, retrasos, valoración y horas.
+- Hexágono con tres pestañas: Tecnologías, Servicios e **IA** (todas las acciones de IA de `insights.ai`, aunque estén a cero, en tono cálido claro).
+- Indicadores en una sola fila: referencias, abiertas y finalizadas, con retraso, progreso medio, con IA y valoración media.
+- Vista previa sin barra superior; el aviso de vista previa trae el botón para salir.
+- **Vistas en pestañas**: Referencias, Calendario e IA en un solo panel (una a la vez, sin scroll largo). La pestaña queda en la dirección (`#vista=cal`, `#vista=ai`); las que no tienen datos no aparecen.
+- **Filtrar desde el perfil**: pulsar un vértice del hexágono, una de las tecnologías o servicios de la derecha, o una línea del gráfico de IA filtra las vistas a las referencias que la tienen (la de IA abre la lista). El filtro se ve junto a las pestañas y se quita con ×. Los indicadores y el perfil no cambian.
+- En el gráfico de IA salen todas las acciones globales, también las que aún no tienen proyectos (atenuadas; esas no filtran).

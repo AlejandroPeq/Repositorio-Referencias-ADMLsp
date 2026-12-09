@@ -2275,14 +2275,14 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .wl__key i { width: 10px; height: 10px; border-radius: 2px; }
 .wl__key i:not(:first-child) { margin-left: var(--sp-4); }
 
-.trk { display: grid; gap: var(--sp-4); --trk-h: ; --trk: minmax(220px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px var(--trk-h) minmax(190px, 1.2fr); }
+.trk { display: grid; gap: var(--sp-4); --trk-h: ; --trk: minmax(200px, 1.6fr) minmax(170px, 1fr) minmax(110px, 0.7fr) 124px 140px var(--trk-h) minmax(170px, 1.1fr); }
 /* Columna opcional de horas estimadas, tras la fecha de fin */
-.trk.has-hours { --trk-h: 116px; }
-.trk.has-hours .trk__scroll > * { min-width: 1340px; }
-.trk__hours { justify-self: end; padding-right: var(--sp-4); font-size: 0.86rem; color: var(--c-ink); white-space: nowrap; }
+.trk.has-hours { --trk-h: 136px; }
+.trk.has-hours .trk__scroll > * { min-width: 1360px; }
+.trk__hours { justify-self: start; padding-left: 13px; font-size: 0.86rem; color: var(--c-ink); white-space: nowrap; }
 .trk__hours small { color: var(--c-ink-3); }
 .trk__hours.is-none { color: var(--c-ink-3); }
-.trk__head [data-sort="hours"] { justify-self: end; padding-right: var(--sp-4); }
+.trk__head [data-sort="hours"] { justify-self: start; }
 .trk__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-4); font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-ink-3); }
 .trk__tools label { display: flex; align-items: center; gap: var(--sp-2); }
 .trk__tools .select { width: auto; min-width: 11em; min-height: 34px; border-radius: var(--radius-pill); padding-left: var(--sp-4); color: var(--c-ink); }
@@ -2292,7 +2292,7 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .trk__tools .panels__reset { margin-left: auto; }
 .trk__scroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--c-line-strong) transparent; }
 .trk__scroll > * { min-width: 1040px; }
-.trk.has-fb { --trk: minmax(220px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px var(--trk-h) minmax(180px, 1.2fr) 170px; }
+.trk.has-fb { --trk: minmax(200px, 1.6fr) minmax(170px, 1fr) minmax(110px, 0.7fr) 124px 140px var(--trk-h) minmax(160px, 1fr) 170px; }
 .trk.has-fb .trk__scroll > * { min-width: 1220px; }
 .trk:not(.has-fb) [data-sort="fb"], .trk:not(.has-fb) .sel:has([data-f="fb"]), .trk:not(.has-fb) [data-f="fb"] { display: none; }
 .trk__fb { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: var(--stroke) solid var(--c-line); border-radius: var(--radius-pill); font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--c-ink-3); }
@@ -2506,7 +2506,7 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 
 /* Listados de referencias: código junto al cliente y, en Proyectos, la valoración del cliente como última columna */
 .trk__code { margin-right: 0.6em; padding: 1px 6px; border: var(--stroke) solid var(--c-line); border-radius: var(--radius-s); font-size: 10px; letter-spacing: 0.04em; color: var(--c-ink-2); }
-.trk.is-rating { --trk: minmax(240px, 1.7fr) minmax(180px, 1fr) minmax(120px, 0.8fr) 132px 150px var(--trk-h) minmax(170px, 1.1fr) minmax(190px, 1.1fr); }
+.trk.is-rating { --trk: minmax(210px, 1.6fr) minmax(170px, 1fr) minmax(110px, 0.7fr) 124px 140px var(--trk-h) minmax(150px, 0.9fr) minmax(236px, 1.1fr); }
 .trk__rate { grid-template-columns: minmax(0, 1fr) 4.6em; }
 .trk__rate.is-none b small { font-size: 10px; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
 .kpi__n > span[title] { cursor: help; }
@@ -2600,3 +2600,84 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
   .who { grid-template-columns: 1fr; }
   .who__chart { grid-column: auto; grid-row: auto; border: 0; padding: 0; }
 }
+
+/* Mis referencias: barra de la persona propietaria, vista previa e indicadores sin recortes */
+.mine__bar[hidden], .mine__preview[hidden] { display: none; }
+.mine__as { margin-left: auto; }
+.mine__bar .is-off { display: none; }
+.mine__preview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.mine__preview .chip { margin-left: auto; }
+.page-mine .kpi__d { white-space: normal; line-height: 1.35; }
+.page-mine .kpi__row > div { min-width: 0; }
+
+/* Mis referencias: indicadores en una sola fila en escritorio */
+@media (min-width: 1200px) { .page-mine .kpis { flex-wrap: nowrap; } .page-mine .kpi { min-width: 0; } }
+
+/* Lista de Mis referencias sin filtros por persona: los filtros van seguidos, sin huecos bajo las columnas */
+
+/* Grupos que se despliegan con animación (por estado o por cliente) */
+.trk__gb { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.42s var(--ease-out); }
+.trk__g.is-open > .trk__gb { grid-template-rows: 1fr; }
+.trk__gin { display: grid; gap: 2px; min-height: 0; overflow: hidden; }
+.trk__g:not(.is-open) .trk__row { animation: none; opacity: 0; }
+.trk__g.is-open .trk__row { animation: pane-in 0.5s var(--ease-out) both; animation-delay: calc(var(--k, 0) * 40ms); }
+.trk__g.is-client .trk__gh b { color: var(--c-ink); }
+.trk__by { display: inline-flex; align-items: center; gap: var(--sp-2); margin-left: var(--sp-3); }
+.trk__by small { font-size: inherit; margin-right: var(--sp-1, 4px); }
+
+/* Perfil: área rellena por CSS (así cambia de color con la pestaña) y pestaña IA en el tono cálido claro */
+.who__area { fill: color-mix(in srgb, var(--c-accent) 24%, transparent); }
+.who.is-ai .who__chart { --c-accent: var(--c-accent-2); }
+.who.is-ai .who__dims .chip[aria-pressed="true"] { background: color-mix(in srgb, var(--c-accent-2) 16%, transparent); border-color: var(--c-accent-2); color: var(--c-accent-2); }
+.who__dot.is-zero { fill: var(--c-bg-2); stroke: var(--c-ink-3); stroke-width: 1.2; }
+.who__hex.is-many .who__n { font-size: 9.5px; }
+.who__hex.is-many .who__p { font-size: 9px; }
+
+/* Referencias destacadas */
+.nav__links a[data-page="referencias"] { white-space: nowrap; }
+
+/* Listas de seguimiento: el buscador va en la barra de herramientas y cada filtro queda justo bajo su
+   columna, con el mismo ancho que ella; la etiqueta de la columna arranca donde arranca el texto del filtro */
+.trk__head > button[data-sort] { padding-left: 13px; }
+.trk__head > button[data-sort="title"] { padding-left: 0; }
+.trk__rate b { white-space: nowrap; }
+/* Los datos arrancan en la misma vertical que la etiqueta y el texto del filtro de su columna */
+.trk__row > :is(.trk__lead, .trk__team, .trk__date, .trk__prog:not(.trk__rate)) { padding-left: 13px; }
+.trk__row > .trk__fb { margin-left: 13px; }
+.trk__row > .trk__rate { padding-left: 12px; }
+.trk__date.is-late em, .trk__date.is-soon em { margin-left: -9px; }
+
+/* Listas de seguimiento: barra de filtros ordenada (etiqueta encima, mismo alto y ancho parejo),
+   una línea de resumen debajo y, después, la tabla con sus cabeceras para ordenar */
+.trk__fbar { display: flex; flex-wrap: wrap; gap: var(--sp-3); padding: var(--sp-4); border: var(--stroke) solid var(--c-line); border-radius: var(--radius-s); background: color-mix(in srgb, var(--c-glass-tint) 3%, transparent); }
+.trk__f { flex: 1 1 150px; display: grid; gap: 6px; min-width: 0; }
+.trk__f small { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink-3); }
+.trk__f .sel { display: grid; width: 100%; }
+.trk__f .input, .trk__f .select { width: 100%; min-height: 36px; padding-block: 4px; font-size: var(--fs-micro); }
+.trk__f .input { text-transform: none; letter-spacing: 0.02em; }
+.trk__f--q { flex: 2.2 1 280px; }
+.trk.is-solo .trk__f--lead, .trk.is-solo .trk__f--who, .trk:not(.has-fb) .trk__f--fb { display: none; }
+.trk__tools { min-height: 34px; }
+.trk__tools .panels__reset { margin-left: 0; }
+.trk__by { margin-left: var(--sp-3); padding-left: var(--sp-4); border-left: var(--stroke) solid var(--c-line); }
+.trk__head { padding-top: var(--sp-2); border-bottom: var(--stroke) solid var(--c-line); }
+
+/* Mis referencias: un panel con pestañas para las vistas (sin scroll largo) y filtro desde el perfil */
+.mine__vhead { flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); }
+.mine__vhead .tabs button[hidden] { display: none; }
+.mine__vhead .panel__note { margin-left: auto; }
+.mine__pane { min-height: 440px; animation: pane-in 0.45s var(--ease-out) both; }
+.mine__pane[hidden] { display: none; }
+.mine__ptitle { margin: 0 0 var(--sp-2); font: 500 1rem/1.3 var(--f-display); color: var(--c-ink-2); }
+.mine__focus { display: inline-flex; align-items: center; gap: var(--sp-2); padding: 4px 6px 4px 12px; border: var(--stroke) solid var(--c-accent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--c-accent) 12%, transparent); color: var(--c-ink-2); font-size: var(--fs-micro); letter-spacing: 0.04em; }
+.mine__focus[hidden] { display: none; }
+.mine__focus b { color: var(--c-accent); font-weight: 600; }
+.mine__focus .chip { min-height: 0; padding: 0 8px; line-height: 20px; }
+.who__dot { cursor: pointer; transition: r var(--dur-1), fill var(--dur-1); }
+.who__dot:hover { fill: var(--c-ink); }
+.who__dot.is-on { fill: var(--c-ink); stroke: var(--c-accent); stroke-width: 3; filter: drop-shadow(0 0 8px var(--c-accent)); }
+.who__skills li { cursor: pointer; padding: 4px 6px; margin-inline: -6px; border-radius: var(--radius-s); transition: background var(--dur-1); outline: 0; }
+.who__skills li:hover, .who__skills li:focus-visible { background: color-mix(in srgb, var(--c-glass-tint) 8%, transparent); }
+.who__skills li.is-on { background: color-mix(in srgb, var(--c-accent) 14%, transparent); box-shadow: inset 2px 0 0 var(--c-accent); }
+#chMineAi [data-line] { cursor: pointer; }
+#chMineAi [data-line].is-empty { cursor: default; }

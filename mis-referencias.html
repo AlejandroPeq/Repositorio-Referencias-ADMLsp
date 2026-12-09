@@ -16,7 +16,7 @@
   <header class="nav">
     <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
     <nav class="nav__links" aria-label="Principal">
-      <a href="referencias.html" data-page="referencias" class="is-signed">Referencias</a>
+      <a href="referencias.html" data-page="referencias" class="is-signed" data-label="references">Referencias destacadas</a>
       <a href="mis-referencias.html" data-page="mios" class="is-member">Mis referencias</a>
       <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
       <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
@@ -41,13 +41,15 @@
         <p class="lede" id="mineLede"></p>
       </header>
 
-      <div class="ibar glass mine__bar">
+      <!-- Barra solo para la persona propietaria: a quién ver, su papel y la vista previa tal como la ve esa persona -->
+      <div class="ibar glass mine__bar" id="mineBar" hidden>
         <div class="ibar__f mono">
-          <label id="mineWhoBox" hidden>Persona <select class="select" id="mineWho"></select></label>
+          <label id="mineWhoBox">Persona <select class="select" id="mineWho"></select></label>
           <div class="mine__role"><small>Papel</small><span class="panel__dims" id="mineRole" role="group" aria-label="Papel en la referencia"></span></div>
-          <span id="scope"></span>
+          <button type="button" class="chip mine__as" id="mineAs" aria-pressed="false" title="Muestra la página tal como la ve la persona elegida: sin selector ni filtros por persona">Ver como la ve</button>
         </div>
       </div>
+      <p class="banner mine__preview" id="minePreview" hidden><b>Vista previa</b><span id="minePreviewSay"></span><button type="button" class="chip" id="minePreviewOff">Salir de la vista previa</button></p>
 
       <p class="banner" id="demo" hidden><b>Datos de ejemplo</b><span>Cifras ficticias. Conecta la capa real en <code>config.json</code>.</span></p>
 
@@ -61,15 +63,28 @@
       <section class="who" id="mineCard" aria-label="Perfil"></section>
       <section class="kpis" id="kpisMine" aria-label="Indicadores"></section>
       <div class="panels">
-        <article class="panel panel--w12" id="pMineList"><div class="panel__head"><h2>Mis referencias</h2><span class="panel__note mono">Por estado · pulsa una cabecera para ordenar · la marca dorada indica el plazo ya transcurrido</span></div><div class="trk" id="chMineList"></div></article>
-        <article class="panel panel--w12" id="pMineGantt"><div class="panel__head"><h2>Calendario</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chMineGantt"></div></article>
+        <!-- Vistas: una sola a la vez, con pestañas (referencias, calendario, IA). El perfil filtra las tres. -->
+        <article class="panel panel--w12 mine__views" id="pMineViews">
+          <div class="panel__head mine__vhead">
+            <nav class="tabs" id="mineTabs" role="tablist" aria-label="Vistas">
+              <i class="tabs__ink" aria-hidden="true"></i>
+              <button type="button" role="tab" data-view="list">Referencias</button>
+              <button type="button" role="tab" data-view="cal">Calendario</button>
+              <button type="button" role="tab" data-view="ai">IA</button>
+            </nav>
+            <span class="mine__focus mono" id="mineFocus" hidden></span>
+            <span class="panel__note mono" id="mineViewNote"></span>
+          </div>
+          <section class="mine__pane" data-pane="list" id="pMineList" role="tabpanel"><div class="trk" id="chMineList"></div></section>
+          <section class="mine__pane" data-pane="cal" id="pMineGantt" role="tabpanel" hidden><div id="chMineGantt"></div></section>
+          <section class="mine__pane" data-pane="ai" id="pMineAi" role="tabpanel" hidden><h2 class="mine__ptitle" id="mineAiTitle">Mi participación en los dos mundos de la IA</h2><span id="mineAiNote" hidden></span><div id="chMineAi"></div></section>
+        </article>
       </div>
     </div>
   </main>
 
   <footer class="footer">
     <span>© <span data-year></span> <span data-team>Equipo</span> · <span data-org></span></span>
-    <span>Uso interno</span>
     <a href="referencias.html">Referencias ↗</a>
   </footer>
 

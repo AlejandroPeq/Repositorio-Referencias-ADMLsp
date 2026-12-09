@@ -216,7 +216,19 @@ $('.viewtoggle').addEventListener('click', (e) => {
 // --- Carga
 try {
   const { items, source } = await loadReferences();
-  all = items.map((r) => ({ ...r, _hay: haystack(r) }));
+  // Destacadas (config.references): solo las marcadas, en su orden. La que llega por enlace directo
+  // (#ref=…, desde Mis referencias o el Atlas) se enseña aunque no esté destacada.
+  const RC = config.references || {};
+  const linked = decodeURIComponent((location.hash.match(/ref=([^&]+)/) || [])[1] || '');
+  const yesF = (v) => /^(s[ií]|true|1|yes)$/i.test(String(v ?? '').trim());
+  const starred = (r) => yesF(r.attrs?.[RC.featuredField || 'destacado']) || yesF(r.rawAttrs?.[RC.featuredField || 'destacado']);
+  const pool = RC.featuredOnly ? items.filter((r) => starred(r) || String(r.id) === linked) : items;
+  if (RC.featuredOnly) {
+    const ord = (r) => Number(r.attrs?.[RC.orderField || 'orden_destacado']) || 999;
+    pool.sort((a, b) => ord(a) - ord(b));
+    $('#refsTitle').innerHTML = `Destaca<span class="hl">das</span><sup id="count">000</sup>`;
+  }
+  all = pool.map((r) => ({ ...r, _hay: haystack(r) }));
   $('#total').textContent = all.length;
   $('#demo').hidden = source !== 'demo';
 

@@ -123,7 +123,7 @@ const robot = (m) => `<svg class="trk__bot" viewBox="0 0 24 24" role="img" aria-
  *         fb (estado del feedback del cliente, texto), fbDone (¿recibido?)}]. Con feedback: false no hay columna de feedback.
  * states: orden de los estados (dominio de la capa); el resto van al final como «Sin estado».
  */
-export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', hours = false, onChange } = {}) {
+export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', hours = false, groups = ['state'], onChange } = {}) {
   const now = Date.now();
   // last: qué enseña la última columna. 'fb', el estado del feedback; 'rating', la nota del cliente (0-10) con su barra
   const rating = last === 'rating';
@@ -134,6 +134,9 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   el.classList.toggle('is-rating', rating);
   // hours: columna «Horas estimadas» tras la fecha de fin (cada fila trae r.hours, en horas, o null)
   el.classList.toggle('has-hours', hours);
+  // groups: cómo se agrupa la lista ('state' por estado, 'client' por cliente); con dos, se elige con botones.
+  // Cada grupo se despliega y se pliega con animación, sin volver a dibujar la lista.
+  const BY = { state: 'Estado', client: 'Cliente' };
   const hrs = (v) => (v === null || v === undefined ? '—' : `${fmt(v, { maximumFractionDigits: 0 })}<small> h</small>`);
   const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set([...states, ...rows.map((r) => r.state)].filter((x) => x && isDone(x))) }); // los estados cerrados empiezan plegados
   const date = (t) => (t === null ? '—' : new Date(t).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }));
@@ -143,24 +146,26 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   if (!el._built) {
     el._built = true;
     el.innerHTML = `
+      <!-- Resumen, encima de los filtros: cuántas, cómo se agrupa, personas elegidas y limpiar -->
       <div class="trk__tools mono">
-        <label>Estado <select class="select" data-f="state" aria-label="Estado"></select></label>
         <span class="trk__count" data-count></span>
+        ${groups.length > 1 ? `<span class="trk__by"><small>Agrupar por</small>${groups.map((g) => `<button type="button" class="chip" data-by="${g}">${BY[g]}</button>`).join('')}</span>` : ''}
         <span class="trk__who" data-who></span>
         <button type="button" class="panels__reset" data-clear hidden>Limpiar filtros</button>
       </div>
+      <!-- Filtros: una sola barra, cada uno con su etiqueta encima y todos del mismo alto -->
+      <div class="trk__fbar mono">
+        <label class="trk__f trk__f--q"><small>Buscar</small><input class="input" type="search" data-f="q" placeholder="Referencia, cliente o código" aria-label="Buscar por referencia, cliente, código o imputación"></label>
+        <label class="trk__f"><small>Estado</small><select class="select" data-f="state"></select></label>
+        <label class="trk__f trk__f--lead"><small>Responsable</small><select class="select" data-f="lead"></select></label>
+        <label class="trk__f trk__f--who"><small>Personas</small><select class="select" data-add aria-label="Añadir una persona al filtro"></select></label>
+        <label class="trk__f"><small>Inicio</small><select class="select" data-f="start"></select></label>
+        <label class="trk__f"><small>Fecha de fin</small><select class="select" data-f="end"></select></label>
+        <label class="trk__f"><small>Progreso</small><select class="select" data-f="progress"></select></label>
+        <label class="trk__f trk__f--fb"><small>${rating ? 'Valoración' : 'Feedback'}</small><select class="select" data-f="fb"></select></label>
+      </div>
       <div class="trk__scroll">
         <div class="trk__head mono" role="row">${COLS.flatMap((c) => (c.key === 'end' && hours ? [c, { key: 'hours', label: 'Horas estimadas' }] : [c])).map((c) => ({ ...c, label: rating && c.key === 'fb' ? 'Valoración' : c.label })).map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
-        <div class="trk__filters mono">
-          <input class="input" type="search" data-f="q" placeholder="Buscar referencia, cliente o código" aria-label="Buscar por referencia, cliente, código o imputación">
-          <select class="select" data-f="lead" aria-label="Responsable"></select>
-          <select class="select" data-add aria-label="Añadir una persona al filtro"></select>
-          <select class="select" data-f="start" aria-label="Año de inicio"></select>
-          <select class="select" data-f="end" aria-label="Fecha de fin"></select>
-          ${hours ? '<span aria-hidden="true"></span>' : ''}
-          <select class="select" data-f="progress" aria-label="Progreso"></select>
-          <select class="select" data-f="fb" aria-label="${rating ? 'Valoración del cliente' : 'Feedback del cliente'}"></select>
-        </div>
         <div class="trk__body"></div>
       </div>`;
     el.addEventListener('input', (e) => {
@@ -172,7 +177,15 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
     el.addEventListener('click', (e) => {
       const s = e.target.closest('[data-sort]'), g = e.target.closest('[data-group]'), off = e.target.closest('[data-off]');
       if (s) { st.sort = { key: s.dataset.sort, dir: st.sort.key === s.dataset.sort ? -st.sort.dir : 1 }; el._draw(); }
-      else if (g) { st.shut.has(g.dataset.group) ? st.shut.delete(g.dataset.group) : st.shut.add(g.dataset.group); el._draw(); }
+      else if (g) {
+        // Por estado se recuerdan los plegados; por cliente, los desplegados (empiezan todos plegados)
+        const k = g.dataset.group, set = st.by === 'client' ? st.openC : st.shut;
+        set.has(k) ? set.delete(k) : set.add(k);
+        const open = st.by === 'client' ? set.has(k) : !set.has(k);
+        g.setAttribute('aria-expanded', open);
+        g.closest('.trk__g').classList.toggle('is-open', open);
+      }
+      else if (e.target.closest('[data-by]')) { st.by = e.target.closest('[data-by]').dataset.by; el._draw(); }
       else if (off) { st.who = st.who.filter((p) => norm(p) !== norm(off.dataset.off)); el._fill(); el._draw(); el._changed(); }
       else if (e.target.closest('[data-clear]')) { Object.keys(st.f).forEach((k) => { st.f[k] = ''; }); st.who = []; el._fill(); el._draw(); el._changed(); }
     });
@@ -231,7 +244,13 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
     el.querySelector('[data-clear]').hidden = !active;
     el.querySelector('[data-count]').textContent = active ? `${fmt(list.length)} de ${fmt(rows.length)} referencias` : `${fmt(rows.length)} ${rows.length === 1 ? 'referencia' : 'referencias'}`;
 
-    const groups = [...order.map((name) => ({ name, key: name, list: list.filter((r) => r.state === name) })),
+    st.by = groups.includes(st.by) ? st.by : groups[0];
+    st.openC = st.openC || new Set();
+    el.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.by === st.by));
+    const byClient = st.by === 'client';
+    const clients = byClient ? [...new Set(list.map((r) => r.client || ''))].map((c) => ({ name: c || 'Sin cliente', key: `c:${c}`, list: list.filter((r) => (r.client || '') === c) }))
+      .sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, locale)) : null;
+    const sets = clients || [...order.map((name) => ({ name, key: name, list: list.filter((r) => r.state === name) })),
       { name: 'Sin estado', key: '—', list: list.filter((r) => !r.state) }].filter((g) => g.list.length || (!active && g.key !== '—'));
     const row = (r, i) => {
       const p = r.progress === null ? null : clamp(r.progress);
@@ -255,19 +274,20 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         : feedback ? `<span class="trk__fb mono" data-k="${r.fbMiss ? 'miss' : r.fbDone ? 'done' : 'todo'}">${r.fbMiss ? '<i aria-hidden="true">!</i>Falta feedback' : r.fbDone ? '<i aria-hidden="true"></i>Recibido' : esc(r.fb || 'Sin estado')}</span>` : ''}
       </a>`;
     };
-    el.querySelector('.trk__body').innerHTML = groups.length ? groups.map((g) => {
-      const withP = g.list.filter((r) => r.progress !== null), open = !st.shut.has(g.key);
+    el.querySelector('.trk__body').innerHTML = sets.length ? sets.map((g) => {
+      const withP = g.list.filter((r) => r.progress !== null), open = byClient ? st.openC.has(g.key) : !st.shut.has(g.key);
+      const states = byClient ? uniq(g.list.map((r) => r.state)).map((s) => `${fmt(g.list.filter((r) => r.state === s).length)} ${s.toLowerCase()}`).join(' · ') : '';
       const mean = withP.length ? Math.round(withP.reduce((s, r) => s + clamp(r.progress), 0) / withP.length) : null;
       const late = g.list.filter((r) => r.due === 'late').length, miss = g.list.filter((r) => r.fbMiss).length;
       const votes = rating ? g.list.filter(has) : [];
       const sumH = hours ? g.list.reduce((s, r) => s + (Number.isFinite(r.hours) ? r.hours : 0), 0) : 0;
-      return `<section class="trk__g${isDone(g.name) ? ' is-done' : ''}">
+      return `<section class="trk__g${!byClient && isDone(g.name) ? ' is-done' : ''}${byClient ? ' is-client' : ''}${open ? ' is-open' : ''}">
         <button type="button" class="trk__gh" data-group="${esc(g.key)}" aria-expanded="${open}">
           <i aria-hidden="true"></i><b>${esc(g.name)}</b><span class="mono">${fmt(g.list.length)}</span>
-          <small class="mono">${[mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : '', votes.length ? `Valoración media ${note(votes.reduce((s, r) => s + r.rating, 0) / votes.length)}` : '', sumH ? `${fmt(sumH, { maximumFractionDigits: 0 })} h estimadas` : ''].filter(Boolean).join(' · ')}</small>
+          <small class="mono">${[states, mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : '', votes.length ? `Valoración media ${note(votes.reduce((s, r) => s + r.rating, 0) / votes.length)}` : '', sumH ? `${fmt(sumH, { maximumFractionDigits: 0 })} h estimadas` : ''].filter(Boolean).join(' · ')}</small>
           ${miss ? `<em class="trk__warn mono"><i aria-hidden="true">!</i>${fmt(miss)} sin feedback recibido</em>` : ''}
         </button>
-        ${open ? (g.list.length ? g.list.map(row).join('') : '<p class="trk__empty mono">Ninguna referencia en este estado</p>') : ''}
+        <div class="trk__gb"><div class="trk__gin">${g.list.length ? g.list.map(row).join('') : '<p class="trk__empty mono">Ninguna referencia en este estado</p>'}</div></div>
       </section>`;
     }).join('') : '<p class="trk__empty mono">Ninguna referencia cumple esos filtros.</p>';
     // Cada estado enseña sus diez primeras referencias; lo que se haya ampliado se conserva al reordenar o filtrar

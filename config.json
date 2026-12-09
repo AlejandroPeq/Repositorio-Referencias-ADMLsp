@@ -769,5 +769,12 @@
       "sent": "Pendiente de recibir",
       "received": "Recibido"
     }
+  },
+  "references": {
+    "_note": "Página referencias.html. featuredOnly: true muestra solo las marcadas en featuredField (Sí); false, todas. label: texto del menú y del título.",
+    "featuredOnly": true,
+    "featuredField": "destacado",
+    "orderField": "orden_destacado",
+    "label": "Referencias destacadas"
   }
 }
