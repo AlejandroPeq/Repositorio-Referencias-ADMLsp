@@ -10,6 +10,7 @@ en ArcGIS Online; el sitio es estático, sin build ni dependencias que instalar.
 |---|---|---|
 | `index.html` | Abierta; los datos, solo con sesión | Portada a página completa, sin scroll: una ciudad 3D de edificios de cristal sobre un relieve de curvas de nivel, con corrientes de viento y partículas que reaccionan al puntero. Los últimos proyectos aparecen como balizas sobre la ciudad. |
 | `referencias.html` | Con sesión y acceso al servicio | Galería en franjas: cada fila es un abanico de láminas que se abren al pasar por ellas. Con búsqueda, filtros, vista de lista y ficha de detalle con las imágenes adjuntas. |
+| `mis-referencias.html` | Cualquier persona con sesión | Mis referencias: las referencias en las que quien entra es responsable o forma parte del equipo, con indicadores clave, lista por estado y calendario. La persona propietaria ve todo el equipo y puede elegir a cualquiera |
 | `insights.html` | Grupo de Insights o propietario | Insights en pestañas (Resumen, Seguimiento, Proyectos, Tecnología, IA, Negocio, Dato): indicadores con su variación reciente, cintas de proyectos por periodo, tecnologías, servicios, los dos mundos de la IA y sus líneas, importes, clientes y calidad del dato. |
 | `editor.html` | Propietario o grupo de edición | Alta y modificación de referencias por pasos: los campos de la capa repartidos en secciones, autocompletado con plantillas, ubicación sobre un mapa de ArcGIS, imágenes y vídeos, y el enlace de valoración para el cliente. |
 | `feedback.html` | Cliente, sin sesión, con su enlace | Valoración del proyecto: nota de 0 a 10, comentario y permiso para citarlo. Se da de alta en un servicio aparte, público y solo de altas. |
@@ -319,3 +320,13 @@ como **PNG con fondo transparente** y a triple resolución, pensado para pegarlo
 de fondo oscuro. La imagen lleva el título y el gráfico, sin controles ni tablas. No hay librerías ni
 servidor: `js/export.js` clona el panel con sus estilos calculados, lo mete en un SVG con las
 tipografías incrustadas y lo pinta en un lienzo.
+
+## Mis referencias (`mis-referencias.html`)
+
+- **Quién es quién**: el nombre completo de la cuenta de ArcGIS se compara con el texto de los campos `responsable` y `equipo` (separados por comas, punto y coma o «y»). No distingue mayúsculas ni tildes, y basta con nombre y primer apellido: «Inés Teniente» coincide con «Inés Teniente García». Un nombre de pila suelto no coincide.
+- **Filtros por persona**: solo para la persona propietaria. Al elegir a alguien puede filtrar por papel (todas, responsable o equipo) y usar los filtros de responsable y equipo de la lista. El resto ve únicamente sus referencias, sin esos filtros.
+- **Propietario del servicio**: ve todas las referencias y elige a cualquier persona del selector (la lista sale de `editor.options.equipo` más los nombres que aparecen en las referencias). La persona elegida queda en la dirección (`#persona=…`).
+- **Perfil** (franja bajo la barra de filtros, sobre los indicadores): avatar (la foto de ArcGIS de quien ha entrado; si no, sus iniciales en un hexágono), referencias, clientes, sectores y año de la primera. Un hexágono con las seis tecnologías o los seis servicios más frecuentes (se cambia con los botones): cada vértice es el % de sus referencias que lo usan, y la línea discontinua, la media del equipo. Debajo, lo más frecuente de la otra dimensión con su nivel: Experto (60 % o más de sus referencias), Avanzado (30 % o más) o Iniciado.
+- **Indicadores**: referencias, abiertas y finalizadas, con retraso y que vencen pronto (`insights.tracking.soonDays`), progreso medio, valoración media y finalizadas sin feedback.
+- **Datos**: quien pertenece a Insights o Editor lee el servicio principal; el resto, la vista. Si la vista no expone `responsable` o `equipo`, la página lo explica.
+- Es un filtro de interfaz, no de seguridad: quien tiene sesión puede leer la vista entera igualmente (como en Referencias).
