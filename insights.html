@@ -51,6 +51,7 @@
           <button type="button" role="tab" data-tab="dato">Dato</button>
         </nav>
         <div class="ibar__f mono">
+          <label>Referencias <button type="button" class="select sel__btn" id="fRefs" aria-haspopup="listbox" aria-expanded="false"><span>Todas</span></button></label>
           <label>Sector <select class="select" id="fSector"><option value="">Todos</option></select></label>
           <label>Desde <select class="select" id="fFrom"></select></label>
           <label>Hasta <select class="select" id="fTo"></select></label>
@@ -66,8 +67,8 @@
         <div class="panels">
           <article class="panel panel--w12" id="pTime"><div class="panel__head"><h2>Línea de tiempo</h2><span class="panel__note mono">Los proyectos abordados, año a año</span></div><div id="chTime"></div></article>
           <article class="panel panel--w12" id="pSat"><div class="panel__head"><h2>Valoración de los clientes</h2><span class="panel__note mono" id="satNote"></span></div><div id="chSat"></div></article>
-          <article class="panel panel--w12" id="pRibbon"><div class="panel__head"><h2>Ritmo de proyectos</h2><span class="panel__note mono"><span id="ribNote"></span></span></div><div class="panel__tools mono"><div><small>Periodo</small><span class="panel__dims" id="ribPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="ribGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chRibbon"></div></article>
-          <article class="panel panel--w12" id="pGantt"><div class="panel__head"><h2>Cronograma de proyectos</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chGantt"></div></article>
+          <article class="panel panel--w6" id="pRibbon"><div class="panel__head"><h2>Ritmo de proyectos</h2><span class="panel__note mono"><span id="ribNote"></span></span></div><div class="panel__tools mono"><div><small>Periodo</small><span class="panel__dims" id="ribPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="ribGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chRibbon"></div></article>
+          <article class="panel panel--w6" id="pGantt"><div class="panel__head"><h2>Cronograma de proyectos</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chGantt"></div></article>
         </div>
       </section>
 
@@ -90,9 +91,9 @@
           <article class="panel panel--w6" id="pMix"><div class="panel__head"><h2>Cómo trabajamos</h2><span class="panel__note mono">Elige por qué campo agrupar</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chMix"></div></article>
           <article class="panel panel--w6" id="pGeo"><div class="panel__head"><h2>Dónde y para quién</h2><span class="panel__note mono">Ámbito nacional</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chGeo"></div></article>
           <article class="panel panel--w7" id="pHeat"><div class="panel__head"><h2>Mapa de calor</h2><span class="panel__note mono">Dónde se concentra el trabajo · <span id="heatNote"></span></span></div><div class="panel__tools mono"><div><small>Filas</small><select class="select" id="heatRows" aria-label="Filas"></select></div><div><small>Columnas</small><select class="select" id="heatCols" aria-label="Columnas"></select></div></div><div id="chHeat"></div></article>
-          <article class="panel panel--w5" id="pSpider"><div class="panel__head"><h2>Quién va por delante</h2><span class="panel__note mono">Un vértice por valor del campo</span></div><div class="panel__tools mono"><div><small>Campo</small><select class="select" id="spField" aria-label="Campo"></select></div><div id="spMeasureBox"><small>Medida</small><select class="select" id="spMeasure" aria-label="Medida"></select></div></div><div id="chSpider"></div></article>
+          <article class="panel panel--w6" id="pSpider"><div class="panel__head"><h2>Quién va por delante</h2><span class="panel__note mono">Un vértice por valor del campo</span></div><div class="panel__tools mono"><div><small>Campo</small><select class="select" id="spField" aria-label="Campo"></select></div><div id="spMeasureBox"><small>Medida</small><select class="select" id="spMeasure" aria-label="Medida"></select></div></div><div id="chSpider"></div></article>
           <article class="panel panel--w5" id="pRadar"><div class="panel__head"><h2>Perfil medio de los proyectos</h2><span class="panel__note mono">Media de las referencias filtradas</span></div><div id="chRadar"></div></article>
-          <article class="panel panel--w7" id="pBubble"><div class="panel__head"><h2>Importe frente a duración</h2><span class="panel__note mono">Tamaño: personas en el equipo</span></div><div id="chBubble"></div></article>
+          <article class="panel panel--w6" id="pBubble"><div class="panel__head"><h2>Importe frente a duración</h2><span class="panel__note mono">Tamaño: personas en el equipo</span></div><div id="chBubble"></div></article>
           <article class="panel panel--w12" id="pTree"><div class="panel__head"><h2>Peso por sector y cliente</h2><span class="panel__note mono"><span id="treeUnit"></span></span></div><div id="chTree"></div></article>
         </div>
       </section>

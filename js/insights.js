@@ -169,6 +169,64 @@ async function start() {
   fFrom.innerHTML = fTo.innerHTML = range.map((y) => `<option>${y}</option>`).join('');
   fTo.value = String(maxY);
 
+  // --- Filtro global por referencia: una o varias, con buscador. Se suma al de sector y años y vale para todas las pestañas.
+  const picked = new Set();
+  const fRefs = $('#fRefs'), refList = document.createElement('div');
+  refList.className = 'sel__list pick';
+  refList.popover = 'auto';
+  refList.setAttribute('role', 'listbox');
+  refList.setAttribute('aria-multiselectable', 'true');
+  refList.setAttribute('aria-label', 'Referencias');
+  refList.innerHTML = `<input class="input pick__q" type="search" placeholder="Buscar referencia o cliente" aria-label="Buscar referencia o cliente">
+    <button type="button" class="sel__opt pick__all" data-all>Todas las referencias</button>
+    ${[...all].sort((a, b) => short(a).localeCompare(short(b))).map((r) => `<button type="button" role="option" class="sel__opt pick__o" data-id="${esc(r.id)}" data-find="${esc(norm(`${r.title} ${short(r)} ${r.client || ''}`))}" aria-selected="false"><span><b>${esc(short(r))}</b><small>${esc(r.client || '')}</small></span></button>`).join('')}
+    <p class="pick__none" hidden>Ninguna coincide.</p>`;
+  document.body.append(refList);
+  fRefs.popoverTargetElement = refList;
+  const refSync = () => {
+    const one = picked.size === 1 ? all.find((r) => picked.has(String(r.id))) : null;
+    fRefs.firstElementChild.textContent = !picked.size ? 'Todas' : one ? short(one) : `${fmt(picked.size)} referencias`;
+    fRefs.classList.toggle('is-on', picked.size > 0);
+    $$('.pick__o', refList).forEach((o) => o.setAttribute('aria-selected', String(picked.has(o.dataset.id))));
+    $('.pick__all', refList).setAttribute('aria-selected', String(!picked.size));
+  };
+  const refFind = () => {
+    const q = norm($('.pick__q', refList).value).trim(), opts = $$('.pick__o', refList);
+    opts.forEach((o) => { o.hidden = Boolean(q) && !o.dataset.find.includes(q); });
+    $('.pick__none', refList).hidden = opts.some((o) => !o.hidden);
+  };
+  const refPlace = () => {
+    const r = fRefs.getBoundingClientRect(), cs = getComputedStyle(fRefs);
+    Object.assign(refList.style, { font: cs.font, letterSpacing: cs.letterSpacing, textTransform: cs.textTransform, minWidth: `${Math.max(300, r.width)}px`, maxHeight: `${Math.max(160, Math.min(440, innerHeight - r.bottom - 18))}px` });
+    refList.style.left = `${Math.max(8, Math.min(r.left, innerWidth - refList.offsetWidth - 8))}px`;
+    refList.style.top = `${r.bottom + 6}px`;
+  };
+  refList.addEventListener('toggle', (e) => {
+    const open = e.newState === 'open';
+    fRefs.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    $('.pick__q', refList).value = '';
+    refFind();
+    refPlace();
+    refPlace();
+    $('.pick__q', refList).focus({ preventScroll: true });
+  });
+  $('.pick__q', refList).addEventListener('input', refFind);
+  refList.addEventListener('click', (e) => {
+    const o = e.target.closest('.sel__opt');
+    if (!o) return;
+    if (o.dataset.all !== undefined) picked.clear();
+    else if (picked.has(o.dataset.id)) picked.delete(o.dataset.id); else picked.add(o.dataset.id);
+    refSync();
+    render();
+  });
+  refList.addEventListener('keydown', (e) => {
+    const opts = [$('.pick__q', refList), ...$$('.sel__opt', refList).filter((o) => !o.hidden)], k = opts.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); opts[Math.min(opts.length - 1, k + 1)]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); opts[Math.max(0, k - 1)]?.focus(); }
+  });
+  refSync();
+
   // --- Qué es «reciente»: altas en los últimos días (fecha de creación del registro en la capa);
   // si la capa no la guarda, las referencias del último año.
   const cKey = layer.all?.map((f) => f.name).find((n) => CREATED.test(n));
@@ -356,7 +414,7 @@ async function start() {
 
   function render() {
     const from = Number(fFrom.value) || -Infinity, to = Number(fTo.value) || Infinity;
-    items = all.filter((r) => (!fSector.value || r.sector === fSector.value) && (!r.year || (r.year >= from && r.year <= to)));
+    items = all.filter((r) => (!picked.size || picked.has(String(r.id))) && (!fSector.value || r.sector === fSector.value) && (!r.year || (r.year >= from && r.year <= to)));
     $('#scope').textContent = `${items.length} de ${all.length} referencias`;
     span = range.filter((y) => y >= from && y <= to);
     const old = items.filter((r) => !isRecent(r));

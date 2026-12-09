@@ -336,9 +336,7 @@
             "ArcGIS Maps SDK for JavaScript"
           ],
           "servicios": [
-            "Consultoría",
-            "Desarrollo",
-            "Formación"
+            "Consultoría"
           ],
           "capacidades": [
             "Visualización web",
@@ -379,9 +377,7 @@
             "ArcGIS API for Python"
           ],
           "servicios": [
-            "Consultoría",
-            "Desarrollo",
-            "Integración"
+            "Consultoría"
           ],
           "capacidades": [
             "Integración de sistemas",
@@ -416,11 +412,6 @@
             "ArcGIS Enterprise",
             "ArcGIS Pro"
           ],
-          "servicios": [
-            "Arquitectura",
-            "Implantación",
-            "Formación"
-          ],
           "capacidades": [
             "Arquitectura de plataforma",
             "Gobierno del dato"
@@ -430,7 +421,10 @@
           "moneda": "EUR",
           "estado": "En curso",
           "visibilidad": "Interna",
-          "destacado": "No"
+          "destacado": "No",
+          "servicios": [
+            "Instalación de Plataforma"
+          ]
         }
       },
       {
@@ -450,8 +444,7 @@
           ],
           "servicios": [
             "Consultoría",
-            "Migración",
-            "Formación"
+            "Migración Base de Datos"
           ],
           "capacidades": [
             "Migración de datos y servicios"
@@ -482,8 +475,7 @@
             "ArcGIS Maps SDK for JavaScript"
           ],
           "servicios": [
-            "Consultoría",
-            "Desarrollo"
+            "Consultoría"
           ],
           "capacidades": [
             "3D",
@@ -519,8 +511,7 @@
             "ArcGIS Experience Builder"
           ],
           "servicios": [
-            "Consultoría",
-            "Desarrollo"
+            "Consultoría"
           ],
           "capacidades": [
             "Analítica espacial",
@@ -558,8 +549,7 @@
             "ArcGIS AI Assistants"
           ],
           "servicios": [
-            "Consultoría",
-            "Desarrollo"
+            "Consultoría"
           ],
           "capacidades": [
             "Inteligencia artificial"
@@ -597,8 +587,7 @@
             "ArcGIS Dashboards"
           ],
           "servicios": [
-            "Consultoría",
-            "Análisis"
+            "Consultoría"
           ],
           "capacidades": [
             "Analítica espacial"
@@ -626,8 +615,7 @@
           "tipo_proyecto": "Soporte y mantenimiento",
           "estado": "En mantenimiento",
           "servicios": [
-            "Soporte",
-            "Mantenimiento"
+            "SAT"
           ],
           "tipo_contrato": "Bolsa de horas",
           "pais": "España",
@@ -668,17 +656,12 @@
         "Python"
       ],
       "servicios": [
+        "SAT",
         "Consultoría",
-        "Arquitectura",
-        "Implantación",
-        "Migración",
-        "Desarrollo",
-        "Integración",
-        "Análisis",
-        "Formación",
-        "Soporte",
-        "Mantenimiento",
-        "Gestión del proyecto",
+        "Instalación de Plataforma",
+        "Actualización de Plataforma",
+        "Migración Base de Datos",
+        "Dinamización Estratégica",
         "IA Boot Sprint",
         "Health Check",
         "Gobernanza del dato",

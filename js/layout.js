@@ -49,7 +49,33 @@ export function flexPanels(root, { key = 'panels.layout', top = () => 0, before 
     store();
     apply(p);
     bars();
+    fit();
   };
+
+  // Filas completas: cuando un panel se oculta por falta de datos (o lo oculta el usuario), el hueco que deja
+  // en su fila lo ocupa el panel más ancho de esa fila. Los que el usuario ha redimensionado no se tocan.
+  let queued = 0;
+  function fit() {
+    cancelAnimationFrame(queued);
+    queued = requestAnimationFrame(() => grids.forEach((g) => {
+      const left = panels.filter((p) => p.parentElement === g && !p.hidden && !state(p).h);
+      left.forEach((p) => p.style.removeProperty('--fit'));
+      while (left.length) {
+        // Misma colocación que la rejilla (grid-auto-flow: dense): la fila toma, en orden, los que caben
+        const row = [];
+        let used = 0;
+        for (let i = 0; i < left.length && used < COLS;) {
+          const w = Math.min(COLS, state(left[i]).w);
+          if (used + w <= COLS) { row.push(left.splice(i, 1)[0]); used += w; } else i++;
+        }
+        const free = row.filter((p) => !saved[p.id]);
+        if (used < COLS && free.length) {
+          const wide = free.reduce((a, b) => (state(b).w >= state(a).w ? b : a));
+          wide.style.setProperty('--fit', state(wide).w + COLS - used);
+        }
+      }
+    }));
+  }
 
   // Barra de cada pestaña: qué paneles están ocultos (para recuperarlos) y volver a la distribución original
   const grids = [...root.querySelectorAll('.panels')];
@@ -71,6 +97,7 @@ export function flexPanels(root, { key = 'panels.layout', top = () => 0, before 
       panels.filter((p) => p.parentElement === g).forEach((p) => { delete saved[p.id]; apply(p); });
       store();
       bars();
+      fit();
     }
   });
 
@@ -131,5 +158,8 @@ export function flexPanels(root, { key = 'panels.layout', top = () => 0, before 
     apply(p);
   });
   bars();
+  // Los gráficos sin datos se ocultan con el atributo hidden: al cambiar, se recolocan las filas
+  new MutationObserver(fit).observe(root, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  fit();
   return { unmax };
 }

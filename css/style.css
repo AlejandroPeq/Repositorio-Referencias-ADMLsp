@@ -2197,7 +2197,7 @@ a.pg__n { cursor: pointer; }
 .pg__n.is-pick text { fill: var(--c-ink); font-weight: 500; }
 
 /* PANELES FLEXIBLES (js/layout.js): ancho, contraer, ocultar y ampliar ------------------------- */
-@media (min-width: 1101px) { .panel.is-flex { grid-column: span var(--w, 6); } }
+@media (min-width: 1101px) { .panel.is-flex { grid-column: span var(--fit, var(--w, 6)); } }
 .panel.is-off { display: none; }
 .panel.is-collapsed { align-self: start; }
 .panel.is-collapsed > :not(.panel__head) { display: none; }
@@ -2466,3 +2466,19 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
   .deal { --deal: 1.6em 1fr auto; }
   .deal__head, .deal__tags, .deal__bar, .deal__p { display: none; }
 }
+
+/* Insights: un gráfico dibujado no crece sin límite al ensanchar su panel; así las filas guardan alturas parecidas */
+.panel:not(.is-max) > [id^="ch"] > svg.plot { max-height: 440px; }
+
+/* Insights: filtro global por una o varias referencias (lista con buscador y selección múltiple) */
+.ibar__f .sel__btn.is-on { border-color: var(--c-accent); color: var(--c-accent); }
+.ibar__f #fRefs { max-width: 16em; }
+.pick { padding: var(--sp-2); }
+.pick:popover-open { align-content: start; }
+.pick__q { position: sticky; top: 0; z-index: 1; min-height: 34px; margin-bottom: 4px; padding-block: 4px; font: inherit; letter-spacing: inherit; text-transform: none; background: var(--c-bg-3); }
+.pick__o[hidden] { display: none; }
+.pick__o span { display: grid; min-width: 0; gap: 1px; }
+.pick__o b { font-weight: 500; color: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick__o small { font-size: 10px; letter-spacing: 0.04em; color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick__all { border-bottom: var(--stroke) solid var(--c-line); border-radius: 8px 8px 0 0; margin-bottom: 2px; }
+.pick__none { padding: var(--sp-3); color: var(--c-ink-3); }
