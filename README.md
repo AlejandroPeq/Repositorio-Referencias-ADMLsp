@@ -70,7 +70,7 @@ apaga solo al indicar la capa real, o poniendo `demo.enabled` a `false`.
 | `arcgis.itemId` | Identificador del elemento del servicio en el portal. La web obtiene de él la dirección de la capa (`arcgis.layerIndex`, por defecto 0). El servicio es privado: los datos solo se leen con sesión iniciada y con una cuenta que tenga acceso a él. |
 | `arcgis.editItemId` | Identificador de la capa editable y privada. Insights y Editor la usan con sesión iniciada; Referencias, portada y Atlas leen `itemId` (la vista de solo lectura, también privada). |
 | `arcgis.featureLayerUrl` | Alternativa a `itemId` (tiene prioridad): URL directa de la capa, terminada en el índice: `…/FeatureServer/0`. |
-| `home.latestCount` | Cuántos proyectos muestra el panel «Últimas referencias» de la portada. |
+| `home.latestCount` | Cuántos proyectos muestra el panel «Últimas destacadas» de la portada. Con `references.featuredOnly` solo entran las marcadas como destacadas (y las balizas de la ciudad salen de ellas). |
 | `insights.ai` | Campos de la capa de los que sale toda la pestaña IA de Insights: `field` (Sí/No, implica IA), `actions` (lista de acciones de IA) y `worlds` (nombre, lema y campo Sí/No de cada mundo: «IA en el GIS» y «GIS en la IA»). No se interpreta ningún texto. |
 | `editor.aiBlock` | Campos que el Editor agrupa en la caja dorada «Inteligencia artificial» (los Sí/No salen como conmutadores; el primero gobierna el resto). Las opciones de `acciones_ia` salen de `insights.ai`. |
 | `home.terms` | Términos que flotan sobre la ciudad de la portada (IA, gemelo digital…). Hasta 16; lista vacía para no mostrar ninguno. |

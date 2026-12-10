@@ -1,6 +1,6 @@
 // Portada a página completa: ciudad 3D de cristal con viento, relieve y partículas.
 // Los últimos proyectos aparecen como balizas sobre los edificios más altos y, al pulsar
-// «Últimas referencias», en un panel animado que entra desde la derecha.
+// «Últimas destacadas» (solo las marcadas como destacadas), en un panel animado que entra desde la derecha.
 import { boot, loading, $, $$, esc, pad, countUp, toast } from './app.js';
 import { createCity } from './city.js';
 import { ParticleField } from './particles.js';
@@ -115,7 +115,10 @@ if (!locked) try {
   }
 
   const count = config.home?.latestCount || 6;
-  const recent = [...items].sort((a, b) => (b.year || 0) - (a.year || 0) || b.id - a.id).slice(0, count);
+  // Solo las destacadas (config.references.featuredOnly), igual que la página de Referencias destacadas
+  const RC = config.references || {};
+  const starred = (r) => [r.attrs, r.rawAttrs].some((a) => /^(s[ií]|true|1|yes)$/i.test(String(a?.[RC.featuredField || 'destacado'] ?? '').trim()));
+  const recent = (RC.featuredOnly ? items.filter(starred) : [...items]).sort((a, b) => (b.year || 0) - (a.year || 0) || b.id - a.id).slice(0, count);
   const href = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
   const list = $('#recent');
   loaded();
