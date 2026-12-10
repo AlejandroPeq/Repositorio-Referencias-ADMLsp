@@ -7,6 +7,8 @@ import { loadReferences, useEditableLayer } from './data.js';
 import { tracking } from './tracking.js';
 import { gantt, worlds } from './charts.js';
 import { cap } from './cap.js';
+import { activity, stamps } from './activity.js';
+import { peek } from './peek.js';
 import { ParticleField } from './particles.js';
 
 const DAY = 864e5;
@@ -40,6 +42,7 @@ if (guard(config, session)) { wind(); start().catch((e) => { loaded(); toast(e.m
 else loaded();
 
 async function start() {
+  peek(); // las fichas se abren encima, sin salir de la página (js/peek.js)
   // Quien tiene acceso al servicio principal (Insights o Editor) lo lee entero; el resto, la vista
   if (session.insights || session.editor) useEditableLayer();
   const app = $('#app');
@@ -239,7 +242,7 @@ async function start() {
   card.addEventListener('click', (e) => { const b = e.target.closest('[data-dim]'); if (!b || b.dataset.dim === dim) return; dim = b.dataset.dim; render(); });
 
   // --- Vistas con pestañas: una a la vez, sin scroll. Cada vista dice si tiene algo que enseñar.
-  const NOTES = { list: 'Por cliente o por estado · pulsa un grupo para desplegarlo · la marca dorada indica el plazo ya transcurrido', cal: 'Inicio y fin de cada proyecto' };
+  const NOTES = { list: 'Por cliente o por estado · pulsa un grupo para desplegarlo · la marca dorada indica el plazo ya transcurrido', cal: 'Inicio y fin de cada proyecto · debajo, cuándo se dio de alta y se actualizó cada referencia' };
   const avail = { list: true, cal: false, ai: false };
   const tabBar = $('#mineTabs'), ink = $('.tabs__ink', tabBar), tabBtns = [...tabBar.querySelectorAll('[data-view]')];
   const placeInk = () => { const b = tabBar.querySelector('[aria-selected="true"]'); if (!b) return; ink.style.width = `${b.offsetWidth}px`; ink.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`; };
@@ -302,7 +305,42 @@ async function start() {
     worlds($('#chMineAi'), pair.map((w) => ({ name: w.name, claim: w.claim, total: ai.filter((x) => x.ai.worlds.has(w.key)).length, lines: (w.actions || []).map(asLine) })),
       { both: both.length, bothTip: `En los dos mundos|${fmt(both.length)} proyectos${names(both)}`, base: { name: GLOBAL.name || 'Acciones globales', note: GLOBAL.note || '', items: globals.map(asLine) } });
     const loose = ai.filter((x) => !x.ai.lines.size).length;
+    drawAiRefs(ai, pair, list);
     $('#mineAiNote').textContent = `${fmt(ai.length)} de ${fmt(list.length)} ${list.length === 1 ? 'referencia' : 'referencias'} con IA${loose ? ` · ${fmt(loose)} sin acciones anotadas` : ''} · pulsa una línea para filtrar`;
+  }
+
+  // Visión IA: cada referencia con IA en detalle (mundos, acciones, estado, papel, tecnología y equipo)
+  function drawAiRefs(ai, pair, list) {
+    const ord = [...ai].sort((a, b) => (isDone(a.state) - isDone(b.state)) || (b.r.year || 0) - (a.r.year || 0) || a.title.localeCompare(b.title));
+    const lines = new Set(ai.flatMap((x) => [...x.ai.lines])), clients = new Set(ai.map((x) => x.r.client).filter(Boolean));
+    const open = ai.filter((x) => !isDone(x.state)).length, leads = ai.filter((x) => x.role === 'lead').length;
+    const stat = (n, label, sub = '') => `<span><b>${n}</b>${label}${sub ? `<small class="mono">${sub}</small>` : ''}</span>`;
+    $('#mineAiSum').innerHTML = [
+      stat(fmt(ai.length), ai.length === 1 ? 'referencia con IA' : 'referencias con IA', `${fmt(Math.round((ai.length / Math.max(1, list.length)) * 100))} % de las referencias`),
+      ...pair.map((w, k) => stat(fmt(ai.filter((x) => x.ai.worlds.has(w.key)).length), esc(w.name), k ? '' : '')),
+      stat(fmt(lines.size), lines.size === 1 ? 'acción de IA distinta' : 'acciones de IA distintas'),
+      stat(fmt(open), open === 1 ? 'abierta' : 'abiertas', `${fmt(ai.length - open)} finalizadas`),
+      leads ? stat(fmt(leads), 'como responsable') : '',
+      stat(fmt(clients.size), clients.size === 1 ? 'cliente' : 'clientes'),
+    ].join('');
+    $('#chMineAiRefs').innerHTML = ord.map((x, k) => {
+      const tech = listOf(x.r.technologies), crew = [x.lead, ...x.team].filter(Boolean).filter((p, i, a) => a.findIndex((q) => samePerson(q, p)) === i);
+      const p = x.progress === null ? null : Math.min(100, Math.max(0, x.progress));
+      const due = !isDone(x.state) && x.end !== null ? (x.end < now ? `Con retraso desde el ${new Date(x.end).toLocaleDateString('es-ES')}` : `Fin previsto: ${new Date(x.end).toLocaleDateString('es-ES')}`) : '';
+      return `<article class="mai" style="--k:${Math.min(k, 12)}">
+        <header><small class="mono">${esc([x.r.sector, x.r.year].filter(Boolean).join(' · '))}</small>${x.role ? `<span class="mai__role mono">${x.role === 'lead' ? 'Responsable' : 'Equipo'}</span>` : ''}</header>
+        <h3>${esc(x.r.title)}</h3>
+        <p class="mai__who">${esc([x.r.client, x.r.city].filter(Boolean).join(' · '))}</p>
+        ${x.ai.worlds.size ? `<ul class="mai__worlds">${pair.filter((w) => x.ai.worlds.has(w.key)).map((w) => `<li class="${w === pair[1] ? 'is-b' : ''}">${esc(w.name)}</li>`).join('')}</ul>` : ''}
+        <div class="mai__state"><span class="mono${isDone(x.state) ? ' is-done' : ''}">${esc(x.state || 'Sin estado')}</span>${p === null ? '' : `<span class="mai__prog" style="--v:${(p / 100).toFixed(3)}"><i></i></span><small class="mono">${Math.round(p)} %</small>`}</div>
+        ${due ? `<p class="mai__due mono${x.end < now ? ' is-late' : ''}">${esc(due)}</p>` : ''}
+        ${x.ai.lines.size ? `<div class="mai__sec"><b class="mono">Acciones de IA</b><ul class="tags">${[...x.ai.lines].map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '<div class="mai__sec"><b class="mono">Acciones de IA</b><p>Sin acciones anotadas.</p></div>'}
+        ${tech.length ? `<div class="mai__sec"><b class="mono">Tecnología</b><p>${esc(tech.slice(0, 5).join(' · '))}${tech.length > 5 ? ` · +${tech.length - 5}` : ''}</p></div>` : ''}
+        ${crew.length ? `<div class="mai__sec"><b class="mono">Equipo</b><p>${esc(crew.slice(0, 5).join(' · '))}${crew.length > 5 ? ` · +${crew.length - 5}` : ''}</p></div>` : ''}
+        <a class="mv__tool mono mai__go" href="referencias.html#ref=${encodeURIComponent(x.r.id)}">Ver ficha →</a>
+      </article>`;
+    }).join('');
+    $('#mineAiRefsTitle').textContent = ai.length === 1 ? 'La referencia con IA' : `Las ${fmt(ai.length)} referencias con IA`;
   }
 
   function render() {
@@ -373,9 +411,15 @@ async function start() {
       const s = x.start, e = x.end ?? (s !== null ? s + 30.44 * DAY : null);
       return s !== null && e > s ? { label: x.title, start: s, end: e, tip: `${x.r.title}|${day(s)} → ${day(e)}|${x.r.client || ''}` } : null;
     }).filter(Boolean).sort((a, b) => a.start - b.start);
-    avail.cal = timed.length > 0;
+    // Altas y actualizaciones de estas referencias (fechas de alta y de edición que guarda la capa)
+    const actRows = shown.map((x) => ({ id: x.id, title: x.title, sub: x.client, href: x.href, ...stamps(x.r) }));
+    const hasAct = actRows.some((a) => a.created || a.edited);
+    avail.cal = timed.length > 0 || hasAct;
     drawAi(shown);
+    $('#chMineGantt').hidden = !timed.length;
     if (timed.length) { gantt($('#chMineGantt'), timed); cap($('#chMineGantt'), '.gantt__r:not(.gantt__r--axis)'); }
+    $('#mineActBox').hidden = !hasAct;
+    if (hasAct) activity($('#chMineAct'), actRows);
     showView(view);
   }
   render();

@@ -14,9 +14,11 @@
 import { boot, guard, loading, loaderMark, $, $$, esc, toast } from './app.js';
 import { loadReferences, artFor } from './data.js';
 import { Relief } from './relief.js';
+import { peek } from './peek.js';
 
 // Un solo indicador de carga, de la comprobación de sesión hasta que el mapa está listo.
 const { config, session, loaded } = await boot({ gated: true, hold: true, wait: (c) => `Despertando a ${c.agent?.name || 'el agente'}` });
+peek(); // las fichas se abren encima, sin salir de la página (js/peek.js)
 const agent = config.agent || {};
 $$('[data-agent]').forEach((n) => { n.textContent = agent.name || 'Agente'; });
 
@@ -49,7 +51,7 @@ if (session.demo) {
   $('.gate__note').hidden = false;
   loaded();
 } else if (guard(config, session)) {
-  start().catch((e) => { loaded(); toast(e.message, 'err'); });
+  start().catch((e) => { loaded(); $('#app').classList.remove('is-booting'); toast(e.message, 'err'); });
 } else {
   loaded();
 }
@@ -57,6 +59,30 @@ if (session.demo) {
 async function start() {
   const root = $('#app'), host = $('#mapHost'), chat = $('#chatHost');
   if (!agent.webmapId) throw new Error('Falta agent.webmapId en config.json');
+
+  // Pregunta que llega desde el lanzador de otra página: el mapa no llega a verse. Desde el primer momento
+  // se muestran las curvas de nivel sobre un velo opaco, hasta que el agente responde.
+  const queued = Boolean(sessionStorage.getItem('refs.agent.q'));
+  if (queued) root.classList.add('is-thinking', 'is-queued');
+  const unqueue = () => root.classList.remove('is-queued');
+
+  // Arranque sin saltos: el modo guardado (ancho del panel) se aplica ya, sin transiciones, y el panel de
+  // conversación espera fuera de la pantalla hasta que se retira el indicador de carga; entonces entra una
+  // sola vez, ya con su ancho. Con una pregunta pendiente la conversación no se pliega: ahí llega la respuesta.
+  let first = localStorage.getItem('refs.agent.mode');
+  if (!MODES.includes(first)) first = 'map';
+  if (queued && first === 'solo') { first = 'map'; localStorage.setItem('refs.agent.mode', first); }
+  root.dataset.mode = first === 'solo' ? 'map' : first;
+  root.classList.toggle('is-wide', first === 'solo');
+  root.classList.add('is-booting');
+  let opened = false;
+  const open = () => {
+    if (opened) return;
+    opened = true;
+    loaded();
+    // El indicador tarda 0,3 s en fundirse: el panel empieza a entrar mientras se va
+    setTimeout(() => root.classList.remove('is-booting'), 120);
+  };
 
   // Curvas de nivel en movimiento: tras la conversación y, mientras el agente piensa, sobre el mapa.
   new Relief($('#reliefStage'), { cell: 28, levels: 10 });
@@ -71,7 +97,7 @@ async function start() {
   try {
     await Promise.all([defined('arcgis-map'), defined('arcgis-assistant')]);
   } catch (e) {
-    loaded();
+    open();
     host.insertAdjacentHTML('beforeend', `<p class="banner"><b>No se pudo iniciar el agente</b><span>${esc(e.message)}. Comprueba la conexión y que la versión del SDK en <code>config.json</code> incluya los componentes de IA.</span></p>`);
     throw e;
   }
@@ -109,8 +135,8 @@ async function start() {
   send.addEventListener('click', () => entry()?.submitMessage?.());
   assistantReady.then(() => { if (typeof entry()?.submitMessage !== 'function') send.remove(); });
 
-  map.addEventListener('arcgisViewReadyChange', () => loaded(), { once: true });
-  setTimeout(loaded, 15000);
+  map.addEventListener('arcgisViewReadyChange', open, { once: true });
+  setTimeout(open, 15000);
 
   // --- Conjunto de referencias sobre el que se reconocen las respuestas
   // Públicas (para enlazar su ficha) y, en cuanto el mapa está listo, todas las entidades del mapa web.
@@ -369,8 +395,8 @@ async function start() {
   let mods = null, turn = 0;
   const smart = () => (mods ??= window.$arcgis.import([
     '@arcgis/core/layers/FeatureLayer.js', '@arcgis/core/Graphic.js',
-    '@arcgis/core/smartMapping/renderers/type.js', '@arcgis/core/smartMapping/renderers/heatmap.js',
-  ]).then(([FeatureLayer, Graphic, typeRenderer, heatRenderer]) => ({ FeatureLayer, Graphic, typeRenderer, heatRenderer })));
+    '@arcgis/core/smartMapping/renderers/type.js', '@arcgis/core/smartMapping/statistics/heatmapStatistics.js',
+  ]).then(([FeatureLayer, Graphic, typeRenderer, heatStats]) => ({ FeatureLayer, Graphic, typeRenderer, heatStats })));
   const resultLayers = () => (map.view?.map?.layers?.toArray?.() ?? []).filter((l) => String(l.id).startsWith(RESULTS_ID));
   const dropLayer = () => resultLayers().forEach((l) => map.view.map.remove(l));
   // Las capas de resultados entran y salen fundiéndose, sin saltos
@@ -401,7 +427,7 @@ async function start() {
     // Los clústeres se dibujan como elementos propios (track), para poder animar su fusión
     if (use === 'cluster') { say('<span>Se funden y se separan según te alejas o te acercas · pulsa un grupo para abrirlo</span>'); return; }
     try {
-      const { FeatureLayer, Graphic, typeRenderer, heatRenderer } = await smart();
+      const { FeatureLayer, Graphic, typeRenderer, heatStats } = await smart();
       if (mineTurn !== turn) return;
       const layer = new FeatureLayer({
         id: `${RESULTS_ID}-${mineTurn}`, title: 'Resultados', opacity: 0, listMode: 'hide', popupEnabled: false, legendEnabled: false,
@@ -436,15 +462,34 @@ async function start() {
         };
         say('<span class="is-ramp">1 <i></i> más referencias por celda</span>');
       } else {
-        const { renderer } = await heatRenderer.createRenderer({ layer, view });
+        // Densidad que crece con la concentración. El mapa de calor automático toma como máximo el punto más
+        // denso de la vista: con referencias separadas, cada una es «el máximo» y todas salen igual, con un halo.
+        // Aquí se mide cuánto pesa una referencia sola y el máximo se fija en `heatSaturate` referencias juntas
+        // (3 por defecto): una aislada queda en azul tenue y solo las zonas donde se agrupan llegan al cálido.
+        // El radio va en la escala de la vista al crearla (referenceScale): es una distancia en el terreno, así
+        // que al acercarse las referencias próximas se separan y al alejarse se suman.
+        const R = agent.results?.heatRadius || 46, K = Math.max(2, agent.results?.heatSaturate || 3);
+        const all = await heatStats({ layer, view, radius: R });
+        const p0 = pts[0].r;
+        const solo = new FeatureLayer({
+          id: `${RESULTS_ID}-solo-${mineTurn}`, opacity: 0, listMode: 'hide', popupEnabled: false, legendEnabled: false,
+          objectIdField: 'oid', geometryType: 'point', spatialReference: { wkid: 4326 }, fields: [{ name: 'oid', type: 'oid' }],
+          source: [new Graphic({ geometry: { type: 'point', longitude: p0.lon, latitude: p0.lat, spatialReference: { wkid: 4326 } }, attributes: { oid: 1 } })],
+        });
+        view.map.add(solo);
+        let one = null;
+        try { await view.whenLayerView(solo); one = (await heatStats({ layer: solo, view, radius: R })).max; } finally { view.map.remove(solo); }
+        if (mineTurn !== turn) { view.map.remove(layer); return; }
+        const peak = one > 0 ? one : all.max / K;
         const cold = rgb(css('--c-accent')), hot = rgb(css('--c-accent-2'));
-        renderer.colorStops = [
-          { ratio: 0, color: [...cold, 0] }, { ratio: 0.12, color: [...cold, 0.35] }, { ratio: 0.45, color: [...cold, 0.75] },
-          { ratio: 0.8, color: [...hot, 0.85] }, { ratio: 1, color: [255, 244, 214, 0.95] },
-        ];
-        renderer.radius = Math.max(renderer.radius || 0, 34);
-        layer.renderer = renderer;
-        say('<span class="is-ramp">Menos <i></i> más referencias</span>');
+        layer.renderer = {
+          type: 'heatmap', radius: R, referenceScale: view.scale, minDensity: 0, maxDensity: Math.max(all.max || 0, peak * K),
+          colorStops: [
+            { ratio: 0, color: [...cold, 0] }, { ratio: 0.06, color: [...cold, 0] }, { ratio: 0.16, color: [...cold, 0.28] },
+            { ratio: 1 / K, color: [...cold, 0.72] }, { ratio: Math.min(0.75, 2 / K), color: [...hot, 0.85] }, { ratio: 1, color: [255, 244, 214, 0.97] },
+          ],
+        };
+        say(`<span class="is-ramp">1 referencia <i></i> ${K} o más juntas</span>`);
       }
       if (mineTurn === turn) fade(layer, 1);
     } catch (e) {
@@ -552,10 +597,11 @@ async function start() {
     send.disabled = on;
     if (on) {
       idle = 0;
-      if (!root.classList.contains('is-thinking')) { turn += 1; dropLayer(); } // el agente trabaja solo con las capas del mapa web
+      if (!root.classList.contains('is-thinking') || root.classList.contains('is-queued')) { turn += 1; dropLayer(); } // el agente trabaja solo con las capas del mapa web
       root.classList.add('is-thinking');
+      unqueue();
       step.textContent = `${assistant.awaitingResponseStep || thinking}…`;
-    } else if (root.classList.contains('is-thinking')) {
+    } else if (root.classList.contains('is-thinking') && !root.classList.contains('is-queued')) {
       // Lo normal es que lo retire settle(); esto es la red por si no llega el evento de respuesta
       idle ||= Date.now();
       if (Date.now() - idle > 3000) settle();
@@ -579,9 +625,13 @@ async function start() {
       await Promise.race([map.viewOnReady?.() ?? Promise.resolve(), later(20000)]);
       await Promise.all([...assistant.children].map((el) => el.componentOnReady?.()));
       wait();
-      assistant.submitMessage(pending).catch((e) => toast(e.message, 'err'));
+      assistant.submitMessage(pending).catch((e) => { unqueue(); settle(); toast(e.message, 'err'); });
+      // Red: si el asistente no llega a ponerse a trabajar, se retira el velo
+      setTimeout(() => { if (root.classList.contains('is-queued')) { unqueue(); settle(); } }, 15000);
     } catch (e) {
       wait();
+      unqueue();
+      settle();
       toast(e.message, 'err');
     }
   }

@@ -79,6 +79,19 @@
     "log": false
   },
   "insights": {
+    "quality": {
+      "when": {
+        "ia_en_gis": ["implica_ia", "^s[ií]$"],
+        "gis_en_ia": ["implica_ia", "^s[ií]$"],
+        "acciones_ia": ["implica_ia", "^s[ií]$"],
+        "orden_destacado": ["destacado", "^s[ií]$"],
+        "satisfaccion": ["estado_feedback_cliente", "^recibido"],
+        "cita_cliente": ["estado_feedback_cliente", "^recibido"],
+        "cita_autorizada": ["estado_feedback_cliente", "^recibido"],
+        "cita_autor": ["cita_autorizada", "^s[ií]$"],
+        "fecha_autorizacion": ["cita_autorizada", "^s[ií]$"]
+      }
+    },
     "recentDays": 30,
     "ai": {
       "field": "implica_ia",

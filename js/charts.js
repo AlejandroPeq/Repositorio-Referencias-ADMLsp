@@ -200,6 +200,47 @@ export function cloud(el, words, { unit = 'referencias', limit = 40 } = {}) {
   el.innerHTML = `<ul class="cloud">${words.slice(0, limit).map((w) => `<li tabindex="0" style="--w:${(w.value / top).toFixed(2)}" data-tip="${esc(`${w.label}|${fmt(w.value)} ${unit}`)}">${esc(w.label)}</li>`).join('')}</ul>`;
 }
 
+/**
+ * Nube de términos: cuanto más se repite un término, más grande, más grueso y más luminoso. Los más
+ * repetidos van al centro y los tres primeros se destacan con el acento. words: [{label, value}] ordenado.
+ */
+export function terms(el, words, { unit = 'referencias', limit = 48 } = {}) {
+  if (!words.length) { el.innerHTML = empty; return; }
+  const list = words.slice(0, limit), max = list[0].value, min = list[list.length - 1].value;
+  const t = (v) => (max === min ? 0.5 : (v - min) / (max - min));
+  const placed = [];
+  list.forEach((w, i) => (i % 2 ? placed.push(w) : placed.unshift(w)));
+  const rank = new Map(list.map((w, i) => [w, i]));
+  el.innerHTML = `<ul class="terms" aria-label="Términos por repetición">${placed.map((w) => {
+    const i = rank.get(w), tier = i < 3 && w.value > 1 && w.value > min ? ' is-top' : w.value > 1 ? ' is-rep' : '';
+    return `<li class="terms__w${tier}" tabindex="0" style="--t:${t(w.value).toFixed(2)};--i:${i}" data-tip="${esc(`${w.label}|${fmt(w.value)} ${unit}`)}">${esc(w.label)}${w.value > 1 ? `<sup>${fmt(w.value)}</sup>` : ''}</li>`;
+  }).join('')}</ul>${dataTable(['Término', unit[0].toUpperCase() + unit.slice(1)], words.map((w) => [w.label, fmt(w.value)]))}`;
+}
+
+/**
+ * Barras apiladas por periodo: el total encima y, dentro, cada serie con su color (la primera abajo).
+ * periods: [etiqueta]; series: [{label, values: [n por periodo], other?, color?}]
+ */
+export function stacked(el, periods, series, { unit = 'referencias' } = {}) {
+  const totals = periods.map((_, i) => series.reduce((s, x) => s + x.values[i], 0));
+  if (!periods.length || !series.length || !totals.some(Boolean)) { el.innerHTML = empty; return; }
+  const max = niceMax(Math.max(...totals), true), every = Math.ceil(periods.length / 14);
+  const col = (sr, k) => sr.color || seriesColor(k, sr.other);
+  const tip = (i) => [periods[i], `${fmt(totals[i])} ${unit}`, ...series.filter((sr) => sr.values[i]).map((sr) => `${sr.label}: ${fmt(sr.values[i])}`)].join('|');
+  el.innerHTML = `
+    <div class="stk" role="group" aria-label="${esc(unit)} por periodo">
+      <div class="cols__grid">${[0, 0.5, 1].map((k) => `<i style="bottom:${k * 100}%"><span>${fmt(max * k)}</span></i>`).join('')}</div>
+      ${periods.map((p, i) => `
+        <div class="stk__c" tabindex="0" data-tip="${esc(tip(i))}" style="--v:${(totals[i] / max).toFixed(4)};--k:${i}">
+          <div class="stk__bar">${series.map((sr, k) => (sr.values[i] ? `<i style="flex:${sr.values[i]};background:${col(sr, k)}"></i>` : '')).join('')}</div>
+          ${totals[i] ? `<b class="stk__top">${fmt(totals[i])}</b>` : ''}
+          ${i % every === 0 ? `<span class="cols__x">${esc(p)}</span>` : ''}
+        </div>`).join('')}
+    </div>
+    ${series.length > 1 ? `<ul class="legend">${series.map((sr, k) => ({ sr, k, n: sr.values.reduce((a, b) => a + b, 0) })).filter((x) => x.n).map(({ sr, k, n }) => `<li><i style="background:${col(sr, k)}"></i>${esc(sr.label)} · ${fmt(n)}</li>`).join('')}</ul>` : ''}
+    ${dataTable(['', ...series.map((sr) => sr.label), 'Total'], periods.map((p, i) => [p, ...series.map((sr) => sr.values[i]), totals[i]]))}`;
+}
+
 /** Barras con parte sobre total. rows: [{label, total, part}] */
 export function bullets(el, rows, { totalName = 'Total', partName = 'Parte' } = {}) {
   if (!rows.length) { el.innerHTML = empty; return; }

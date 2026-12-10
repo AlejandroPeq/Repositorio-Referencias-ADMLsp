@@ -4,6 +4,9 @@ import { auth } from './auth.js';
 import { contours } from './topo.js';
 import { selects } from './select.js';
 
+// Página cargada dentro de otra (la ficha que se abre encima del Atlas o de Insights, js/peek.js)
+export const EMBED = window.parent !== window && new URLSearchParams(location.search).has('embed');
+if (EMBED) document.documentElement.classList.add('is-embed');
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -384,7 +387,7 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
   const session = await auth.init(gated).catch(() => auth.state);
   if (!hold) ready?.();
   navAuth(session);
-  if (session.signedIn && !session.demo && page !== 'agente' && page !== 'feedback') agentLauncher(config);
+  if (session.signedIn && !session.demo && page !== 'agente' && page !== 'feedback' && !EMBED) agentLauncher(config);
   return { config, session, loaded: () => ready?.() };
 }
 

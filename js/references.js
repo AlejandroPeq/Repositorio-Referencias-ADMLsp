@@ -1,6 +1,6 @@
 // Índice de referencias (con sesión): filtros, galería en franjas (o lista) y ficha de detalle
 // con el visor de imágenes y vídeos (js/media.js).
-import { boot, guard, blocked, go, $, $$, esc, pad, toast } from './app.js';
+import { boot, guard, blocked, go, $, $$, esc, pad, toast, EMBED } from './app.js';
 import { getConfig } from './config.js';
 import { ParticleField } from './particles.js';
 import { loadReferences, coverFor } from './data.js';
@@ -25,7 +25,9 @@ const { config, session, loaded } = await boot({ gated: true, hold: true, wait: 
 // La sesión constaba pero ha caducado: salida con fundido, sin retirar el indicador
 if (session.configured && !session.signedIn) await toHome(true);
 if (!guard(config, session)) { loaded(); await new Promise(() => {}); } // OAuth sin configurar: puerta con el modo demo
-new ParticleField($('#field'), { mode: 'flow', max: 260, density: 0.00022 });
+if (!EMBED) new ParticleField($('#field'), { mode: 'flow', max: 260, density: 0.00022 });
+// Incrustada, la ficha es lo único que se ve: cerrarla devuelve a la página de debajo
+if (EMBED) $('#sheet [data-close]').innerHTML = '← Volver';
 
 const deck = $('#deck'), sheet = $('#sheet');
 const saved = localStorage.getItem('refs.view');
@@ -384,12 +386,17 @@ function closeSheet() {
   if (!sheet.open || sheet.classList.contains('is-closing')) return;
   viewer.pause();
   sheet.classList.add('is-closing');
-  setTimeout(() => { sheet.close(); sheet.classList.remove('is-closing'); }, 260);
+  setTimeout(() => {
+    sheet.close();
+    sheet.classList.remove('is-closing');
+    if (EMBED) parent.postMessage({ type: 'refs:peek-close' }, location.origin); // incrustada: vuelve a la página de debajo
+  }, 260);
 }
 sheet.addEventListener('close', () => {
   viewer.pause();
   setWide(false);
   history.replaceState(null, '', location.pathname + location.search);
+  if (EMBED) parent.postMessage({ type: 'refs:peek-close' }, location.origin);
 });
 // Escape cierra primero la lupa, después el visor ampliado y por último la ficha.
 // Flechas: recorren los medios; si la referencia solo tiene uno, cambian de proyecto.
@@ -401,6 +408,7 @@ sheet.addEventListener('keydown', (e) => {
     return;
   }
   if (viewer.key(e)) return;
+  if (EMBED) return; // incrustada no se pasa a otras referencias
   if (e.key === 'ArrowRight') open((current + 1) % shown.length);
   if (e.key === 'ArrowLeft') open((current - 1 + shown.length) % shown.length);
 });
@@ -435,7 +443,7 @@ try {
   const linked = decodeURIComponent((location.hash.match(/ref=([^&]+)/) || [])[1] || '');
   const yesF = (v) => /^(s[ií]|true|1|yes)$/i.test(String(v ?? '').trim());
   const starred = (r) => yesF(r.attrs?.[RC.featuredField || 'destacado']) || yesF(r.rawAttrs?.[RC.featuredField || 'destacado']);
-  const pool = RC.featuredOnly ? items.filter((r) => starred(r) || String(r.id) === linked) : items;
+  const pool = RC.featuredOnly && !EMBED ? items.filter((r) => starred(r) || String(r.id) === linked) : items;
   if (RC.featuredOnly) {
     const ord = (r) => Number(r.attrs?.[RC.orderField || 'orden_destacado']) || 999;
     pool.sort((a, b) => ord(a) - ord(b));
@@ -454,6 +462,7 @@ try {
   loaded();
   render();
   fromHash();
+  if (EMBED) parent.postMessage({ type: 'refs:peek-ready' }, location.origin);
 } catch (e) {
   loaded();
   blocked(e);

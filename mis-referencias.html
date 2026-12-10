@@ -81,21 +81,21 @@
       <section class="who" id="mineCard" aria-label="Perfil"></section>
       <section class="kpis" id="kpisMine" aria-label="Indicadores"></section>
       <div class="panels">
-        <!-- Vistas: una sola a la vez, con pestañas (referencias, calendario, IA). El perfil filtra las tres. -->
+        <!-- Vistas: una sola a la vez, con pestañas (referencias, calendario, visión IA). El perfil filtra las tres. -->
         <article class="panel panel--w12 mine__views" id="pMineViews">
           <div class="panel__head mine__vhead">
             <nav class="tabs" id="mineTabs" role="tablist" aria-label="Vistas">
               <i class="tabs__ink" aria-hidden="true"></i>
               <button type="button" role="tab" data-view="list">Referencias</button>
               <button type="button" role="tab" data-view="cal">Calendario</button>
-              <button type="button" role="tab" data-view="ai">IA</button>
+              <button type="button" role="tab" data-view="ai">Visión IA</button>
             </nav>
             <span class="mine__focus mono" id="mineFocus" hidden></span>
             <span class="panel__note mono" id="mineViewNote"></span>
           </div>
           <section class="mine__pane" data-pane="list" id="pMineList" role="tabpanel"><div class="trk" id="chMineList"></div></section>
-          <section class="mine__pane" data-pane="cal" id="pMineGantt" role="tabpanel" hidden><div id="chMineGantt"></div></section>
-          <section class="mine__pane" data-pane="ai" id="pMineAi" role="tabpanel" hidden><h2 class="mine__ptitle" id="mineAiTitle">Mi participación en los dos mundos de la IA</h2><span id="mineAiNote" hidden></span><div id="chMineAi"></div></section>
+          <section class="mine__pane" data-pane="cal" id="pMineGantt" role="tabpanel" hidden><div id="chMineGantt"></div><div class="mine__act" id="mineActBox"><h2 class="mine__ptitle">Altas y actualizaciones</h2><div id="chMineAct"></div></div></section>
+          <section class="mine__pane" data-pane="ai" id="pMineAi" role="tabpanel" hidden><h2 class="mine__ptitle" id="mineAiTitle">Mi participación en los dos mundos de la IA</h2><span id="mineAiNote" hidden></span><div id="chMineAi"></div><div class="mine__aiwrap" id="mineAiRefsBox"><h2 class="mine__ptitle" id="mineAiRefsTitle">Las referencias con IA</h2><div class="mai__sum" id="mineAiSum"></div><div class="mais" id="chMineAiRefs"></div></div></section>
         </article>
       </div>
     </div>

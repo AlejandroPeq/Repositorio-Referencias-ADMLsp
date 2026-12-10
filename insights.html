@@ -61,13 +61,10 @@
       <div class="ibar glass">
         <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones">
           <i class="tabs__ink" aria-hidden="true"></i>
-          <button type="button" role="tab" data-tab="resumen">Resumen</button>
           <button type="button" role="tab" data-tab="seguimiento">Seguimiento</button>
-          <button type="button" role="tab" data-tab="proyectos">Proyectos</button>
           <button type="button" role="tab" data-tab="tecnologia">Tecnología</button>
-          <button type="button" role="tab" data-tab="ia">IA <em id="aiCount"></em></button>
-          <button type="button" role="tab" data-tab="negocio">Negocio</button>
-          <button type="button" role="tab" data-tab="dato">Dato</button>
+          <button type="button" role="tab" data-tab="ia">Visión IA <em id="aiCount"></em></button>
+          <button type="button" role="tab" data-tab="dato">Calidad de los Datos</button>
         </nav>
         <div class="ibar__f mono">
           <label>Referencias <button type="button" class="select sel__btn" id="fRefs" aria-haspopup="listbox" aria-expanded="false"><span>Todas</span></button></label>
@@ -81,61 +78,83 @@
 
       <p class="banner" id="demo" hidden><b>Datos de ejemplo</b><span>Cifras ficticias. Conecta la capa real en <code>config.json</code>.</span></p>
 
-      <!-- Resumen: indicadores con su variación reciente, ritmo de entrega y cronograma -->
-      <section class="tabpane" data-pane="resumen" role="tabpanel">
-        <section class="kpis" id="kpis" aria-label="Indicadores"></section>
-        <div class="panels">
-          <article class="panel panel--w12" id="pTime"><div class="panel__head"><h2>Línea de tiempo</h2><span class="panel__note mono">Los proyectos abordados, año a año</span></div><div id="chTime"></div></article>
-          <article class="panel panel--w12" id="pSat"><div class="panel__head"><h2>Valoración de los clientes</h2><span class="panel__note mono" id="satNote"></span></div><div id="chSat"></div></article>
-          <article class="panel panel--w6" id="pRibbon"><div class="panel__head"><h2>Ritmo de proyectos</h2><span class="panel__note mono"><span id="ribNote"></span></span></div><div class="panel__tools mono"><div><small>Según</small><span class="panel__dims" id="ribBasis" role="group" aria-label="Fecha de referencia"></span></div><div><small>Periodo</small><span class="panel__dims" id="ribPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="ribGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chRibbon"></div></article>
-          <article class="panel panel--w6" id="pGantt"><div class="panel__head"><h2>Cronograma de proyectos</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chGantt"></div></article>
-        </div>
-      </section>
-
-      <!-- Seguimiento: carga de trabajo por persona y lista de referencias por estado, con fechas y progreso -->
-      <section class="tabpane" data-pane="seguimiento" role="tabpanel" hidden>
+      <!-- Seguimiento: indicadores y carga de trabajo; debajo, en subpestañas, el seguimiento de las referencias, su cronograma y el resto de vistas -->
+      <section class="tabpane" data-pane="seguimiento" role="tabpanel">
         <section class="kpis" id="kpisTrack" aria-label="Indicadores de seguimiento"></section>
         <div class="panels">
           <article class="panel panel--w12" id="pLoad"><div class="panel__head"><h2>Carga de trabajo</h2><span class="panel__note mono">Referencias de cada persona del equipo, como responsable o como parte del equipo</span></div><div id="chLoad"></div></article>
-          <article class="panel panel--w12" id="pTrack"><div class="panel__head"><h2>Seguimiento de referencias</h2><span class="panel__note mono">Por estado · pulsa una cabecera para ordenar · la marca dorada indica el plazo ya transcurrido</span></div><div class="trk" id="chTrack"></div></article>
-          <article class="panel panel--w12" id="pGanttTrack"><div class="panel__head"><h2>Cronograma de proyectos</h2><span class="panel__note mono">Inicio y fin de cada proyecto</span></div><div id="chGanttTrack"></div></article>
         </div>
-      </section>
-
-      <!-- Proyectos: cómo son, dónde y para quién -->
-      <section class="tabpane" data-pane="proyectos" role="tabpanel" hidden>
-        <div class="panels">
+        <nav class="subtabs" id="trackTabs" role="tablist" aria-label="Vistas del seguimiento">
+          <button type="button" role="tab" data-sub="track" aria-selected="true">Seguimiento</button>
+          <button type="button" role="tab" data-sub="gantt" aria-selected="false">Cronograma</button>
+          <button type="button" role="tab" data-sub="pRefs" aria-selected="false">Listado</button>
+          <button type="button" role="tab" data-sub="pHoursRef" aria-selected="false">Horas</button>
+          <button type="button" role="tab" data-sub="pPeople" aria-selected="false">Equipos</button>
+          <button type="button" role="tab" data-sub="pMix" aria-selected="false">Cómo son</button>
+          <button type="button" role="tab" data-sub="pGeo" aria-selected="false">Dónde</button>
+          <button type="button" role="tab" data-sub="pHeat" aria-selected="false">Mapa de calor</button>
+          <button type="button" role="tab" data-sub="pSpider" aria-selected="false">Qué destaca</button>
+          <button type="button" role="tab" data-sub="pRadar" aria-selected="false">Perfil medio</button>
+          <button type="button" role="tab" data-sub="pBubble" aria-selected="false">Importe y duración</button>
+          <button type="button" role="tab" data-sub="pTree" aria-selected="false">Sector y cliente</button>
+        </nav>
+        <div class="subpane panels" data-subpane="track">
+          <article class="panel panel--w12" id="pTrack"><div class="panel__head"><h2>Seguimiento de referencias</h2><span class="panel__note mono">Por estado o por cliente · pulsa una cabecera para ordenar · la marca dorada indica el plazo ya transcurrido</span></div><div class="trk" id="chTrack"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="gantt" hidden>
+          <article class="panel panel--w12" id="pActivity"><div class="panel__head"><h2>Altas y actualizaciones de las referencias</h2><span class="panel__note mono">Cuándo se dio de alta cada referencia y cuándo se actualizó por última vez</span></div><div id="chActivity"></div></article>
+          <article class="panel panel--w12" id="pGanttTrack"><div class="panel__head"><h2>Cronograma de las referencias</h2><span class="panel__note mono">Inicio y fin de cada referencia</span></div><div id="chGanttTrack"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pRefs" hidden>
           <article class="panel panel--w12" id="pRefs"><div class="panel__head"><h2>Listado de referencias</h2><span class="panel__note mono">Por estado · pulsa una cabecera para ordenar · la última columna es la nota del cliente de 0 a 10</span></div><div class="trk" id="chRefs"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pHoursRef" hidden>
           <article class="panel panel--w12" id="pHoursRef"><div class="panel__head"><h2>Horas estimadas frente a reales</h2><span class="panel__note mono">Por referencia · de la que más se desvió a la que menos</span></div><div id="chHoursRef"></div></article>
-          <article class="panel panel--w12" id="pPeople"><div class="panel__head"><h2>Quién trabaja con quién</h2><span class="panel__note mono">Responsables, equipos y proyectos · señala un nodo para ver sus vínculos</span></div><div id="chPeople"></div></article>
-          <article class="panel panel--w6" id="pMix"><div class="panel__head"><h2>Cómo trabajamos</h2><span class="panel__note mono">Elige por qué campo agrupar</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chMix"></div></article>
-          <article class="panel panel--w6" id="pGeo"><div class="panel__head"><h2>Dónde y para quién</h2><span class="panel__note mono">Ámbito nacional</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chGeo"></div></article>
-          <article class="panel panel--w7" id="pHeat"><div class="panel__head"><h2>Mapa de calor</h2><span class="panel__note mono">Dónde se concentra el trabajo · <span id="heatNote"></span></span></div><div class="panel__tools mono"><div><small>Filas</small><select class="select" id="heatRows" aria-label="Filas"></select></div><div><small>Columnas</small><select class="select" id="heatCols" aria-label="Columnas"></select></div></div><div id="chHeat"></div></article>
-          <article class="panel panel--w6" id="pSpider"><div class="panel__head"><h2>Quién va por delante</h2><span class="panel__note mono">Un vértice por valor del campo</span></div><div class="panel__tools mono"><div><small>Campo</small><select class="select" id="spField" aria-label="Campo"></select></div><div id="spMeasureBox"><small>Medida</small><select class="select" id="spMeasure" aria-label="Medida"></select></div></div><div id="chSpider"></div></article>
-          <article class="panel panel--w5" id="pRadar"><div class="panel__head"><h2>Perfil medio de los proyectos</h2><span class="panel__note mono">Media de las referencias filtradas</span></div><div id="chRadar"></div></article>
-          <article class="panel panel--w6" id="pBubble"><div class="panel__head"><h2>Importe frente a duración</h2><span class="panel__note mono">Tamaño: personas en el equipo</span></div><div id="chBubble"></div></article>
-          <article class="panel panel--w12" id="pTree"><div class="panel__head"><h2>Peso por sector y cliente</h2><span class="panel__note mono"><span id="treeUnit"></span></span></div><div id="chTree"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pPeople" hidden>
+          <article class="panel panel--w12" id="pPeople"><div class="panel__head"><h2>Quién trabaja con quién en las referencias</h2><span class="panel__note mono">Responsables, equipos y referencias · señala un nodo para ver sus vínculos</span></div><div id="chPeople"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pMix" hidden>
+          <article class="panel panel--w12" id="pMix"><div class="panel__head"><h2>Cómo son las referencias</h2><span class="panel__note mono">Elige por qué campo agrupar</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chMix"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pGeo" hidden>
+          <article class="panel panel--w12" id="pGeo"><div class="panel__head"><h2>Dónde y para quién son las referencias</h2><span class="panel__note mono">Ámbito nacional</span></div><div class="panel__dims" role="group" aria-label="Agrupar por"></div><div id="chGeo"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pHeat" hidden>
+          <article class="panel panel--w12" id="pHeat"><div class="panel__head"><h2>Mapa de calor de las referencias</h2><span class="panel__note mono">Dónde se concentra el trabajo · <span id="heatNote"></span></span></div><div class="panel__tools mono"><div><small>Filas</small><select class="select" id="heatRows" aria-label="Filas"></select></div><div><small>Columnas</small><select class="select" id="heatCols" aria-label="Columnas"></select></div></div><div id="chHeat"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pSpider" hidden>
+          <article class="panel panel--w12" id="pSpider"><div class="panel__head"><h2>Qué destaca en las referencias</h2><span class="panel__note mono">Un vértice por valor del campo</span></div><div class="panel__tools mono"><div><small>Campo</small><select class="select" id="spField" aria-label="Campo"></select></div><div id="spMeasureBox"><small>Medida</small><select class="select" id="spMeasure" aria-label="Medida"></select></div></div><div id="chSpider"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pRadar" hidden>
+          <article class="panel panel--w12" id="pRadar"><div class="panel__head"><h2>Perfil medio de las referencias</h2><span class="panel__note mono">Media de las referencias filtradas</span></div><div id="chRadar"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pBubble" hidden>
+          <article class="panel panel--w12" id="pBubble"><div class="panel__head"><h2>Importe frente a duración de las referencias</h2><span class="panel__note mono">Tamaño: personas en el equipo</span></div><div id="chBubble"></div></article>
+        </div>
+        <div class="subpane panels" data-subpane="pTree" hidden>
+          <article class="panel panel--w12" id="pTree"><div class="panel__head"><h2>Referencias por sector y cliente</h2><span class="panel__note mono"><span id="treeUnit"></span></span></div><div id="chTree"></div></article>
         </div>
       </section>
 
-      <!-- Tecnología: qué usamos, qué servicios prestamos y qué va junto -->
+      <!-- Tecnología: tecnologías, servicios y capacidades de las referencias -->
       <section class="tabpane" data-pane="tecnologia" role="tabpanel" hidden>
         <section class="kpis" id="kpisTech" aria-label="Indicadores de tecnología"></section>
         <div class="panels">
           <article class="panel panel--w7" id="pPack"><div class="panel__head"><h2>Tecnologías utilizadas</h2><span class="panel__note mono">A mayor burbuja, más referencias</span></div><div id="chPack"></div></article>
           <article class="panel panel--w5" id="pServ"><div class="panel__head"><h2>Servicios más prestados</h2><span class="panel__note mono">Nº de referencias por servicio</span></div><div id="chServ"></div></article>
           <article class="panel panel--w5" id="pNet"><div class="panel__head"><h2>Tecnologías que trabajan juntas</h2><span class="panel__note mono">Señala una para ver con cuáles coincide</span></div><div id="chNet"></div></article>
-          <article class="panel panel--w7" id="pCloud"><div class="panel__head"><h2>Capacidades y palabras clave</h2><span class="panel__note mono">A mayor tamaño, más referencias</span></div><div id="chCloud"></div></article>
+          <article class="panel panel--w7" id="pCloud"><div class="panel__head"><h2>Capacidades y palabras clave</h2><span class="panel__note mono">Cuanto más se repite, más grande y luminoso</span></div><div class="panel__dims" id="cloudDim" role="group" aria-label="Términos"></div><div id="chCloud"></div></article>
         </div>
       </section>
 
-      <!-- IA: los proyectos que aplican inteligencia artificial (campos de la capa indicados en config.json → insights.ai) -->
+      <!-- Visión IA: los proyectos que aplican inteligencia artificial (campos de la capa indicados en config.json → insights.ai) -->
       <section class="tabpane" data-pane="ia" role="tabpanel" hidden>
         <div class="panels">
           <article class="panel panel--w4" id="pAiHero"><div class="panel__head"><h2>Proyectos con IA</h2><span class="panel__note mono">Sobre las referencias filtradas</span></div><div class="aihero" id="chAiHero"></div></article>
           <article class="panel panel--w8" id="pAiWorlds"><div class="panel__head"><h2>Los dos mundos de la IA</h2><span class="panel__note mono" id="aiLoose"></span></div><div id="chAiWorlds"></div></article>
-          <article class="panel panel--w12" id="pAiLines"><div class="panel__head"><h2>Línea a línea</h2><span class="panel__note mono">Las acciones de IA anotadas en cada proyecto</span></div><div class="lines" id="chAiLines"></div></article>
-          <article class="panel panel--w7" id="pAiTime"><div class="panel__head"><h2>La IA en el tiempo</h2><span class="panel__note mono" id="aiTimeNote"></span></div><div class="panel__tools mono"><div><small>Según</small><span class="panel__dims" id="aiBasis" role="group" aria-label="Fecha de referencia"></span></div><div><small>Periodo</small><span class="panel__dims" id="aiPeriod" role="group" aria-label="Periodo"></span></div><div><small>Cintas por</small><span class="panel__dims" id="aiGroup" role="group" aria-label="Cintas por"></span></div></div><div id="chAiTime"></div></article>
+          <article class="panel panel--w12" id="pAiLines"><div class="panel__head"><h2>Línea a línea</h2><span class="panel__note mono">Por mundo, de más a menos referencias · pulsa una línea para ver sus referencias</span></div><div class="lanes" id="chAiLines"></div></article>
+          <article class="panel panel--w7" id="pAiTime"><div class="panel__head"><h2>La IA en el tiempo</h2><span class="panel__note mono" id="aiTimeNote"></span></div><div class="panel__tools mono"><div><small>Según</small><span class="panel__dims" id="aiBasis" role="group" aria-label="Fecha de referencia"></span></div><div><small>Periodo</small><span class="panel__dims" id="aiPeriod" role="group" aria-label="Periodo"></span></div><div><small>Separar por</small><span class="panel__dims" id="aiGroup" role="group" aria-label="Separar por"></span></div></div><div id="chAiTime"></div></article>
           <article class="panel panel--w5" id="pAiWhat"><div class="panel__head"><h2>Con qué la hacemos</h2><span class="panel__note mono">Tecnologías de los proyectos con IA</span></div><div id="chAiWhat"></div></article>
           <article class="panel panel--w12" id="pAiWhere"><div class="panel__head"><h2>Dónde aplicamos cada línea</h2><span class="panel__note mono">Líneas de IA frente al campo elegido</span></div><div class="panel__tools mono"><div><small>Columnas</small><select class="select" id="aiCols" aria-label="Columnas"></select></div></div><div id="chAiWhere"></div></article>
           <article class="panel panel--w12" id="pAiList"><div class="panel__head"><h2>Las referencias con IA</h2><span class="panel__note mono"><span class="ailist__f" id="aiFilter" hidden>Línea: <span></span> <button type="button" class="mv__tool mono" id="aiFilterOff">Quitar filtro</button></span></span></div><div class="aicards" id="chAiList"></div></article>
@@ -143,23 +162,13 @@
         </div>
       </section>
 
-      <!-- Negocio: valor comercial, esfuerzo e importes -->
-      <section class="tabpane" data-pane="negocio" role="tabpanel" hidden>
-        <section class="kpis" id="kpisBiz" aria-label="Indicadores económicos"></section>
-        <div class="panels">
-          <article class="panel panel--w8" id="pBizTrend"><div class="panel__head"><h2>Evolución del importe</h2><span class="panel__note mono"><span id="bizTrendNote"></span></span></div><div class="panel__tools mono"><div><small>Periodo</small><span class="panel__dims" id="bizGran" role="group" aria-label="Periodo"></span></div><div><small>Vista</small><span class="panel__dims" id="bizMode" role="group" aria-label="Vista"></span></div></div><div id="chBizTrend"></div></article>
-          <article class="panel panel--w4" id="pBizAi"><div class="panel__head"><h2>Venta de servicios IA</h2><span class="panel__note mono">Peso en el importe</span></div><div id="chBizAi"></div></article>
-          <article class="panel panel--w5" id="pBizRace"><div class="panel__head"><h2>Año contra año</h2><span class="panel__note mono">Importe acumulado mes a mes</span></div><div id="chBizRace"></div></article>
-          <article class="panel panel--w7" id="pBizMix"><div class="panel__head"><h2>De dónde viene el importe</h2><span class="panel__note mono"><span id="bizMixNote"></span></span></div><div class="panel__tools mono"><div><small>Repartir por</small><span class="panel__dims" id="bizDim" role="group" aria-label="Repartir por"></span></div></div><div id="chBizMix"></div></article>
-          <article class="panel panel--w12" id="pBizDeals"><div class="panel__head"><h2>Contratos, uno a uno</h2><span class="panel__note mono">De mayor a menor importe</span></div><div class="panel__tools mono"><div><small>Ver</small><span class="panel__dims" id="bizPick" role="group" aria-label="Ver"></span></div><div><span id="bizDealsN"></span></div></div><div id="chBizDeals"></div></article>
-          <article class="panel panel--w6" id="pBids"><div class="panel__head"><h2>Referencias que más venden</h2><span class="panel__note mono">Uso en ofertas y ofertas ganadas</span></div><div id="chBids"></div></article>
-        </div>
-      </section>
-
-      <!-- Dato: cómo de completa está cada referencia (campos, adjuntos, ubicación y feedback), con buscador -->
+      <!-- Calidad de los Datos: cómo de completa está cada referencia (campos, adjuntos, ubicación y feedback), con buscador -->
       <section class="tabpane" data-pane="dato" role="tabpanel" hidden>
-        <section class="kpis" id="kpisData" aria-label="Indicadores del dato"></section>
+        <section class="kpis" id="kpisData" aria-label="Indicadores de la calidad de los datos"></section>
         <div class="panels">
+          <article class="panel panel--w4" id="pQScore"><div class="panel__head"><h2>Grado general de cumplimentación</h2><span class="panel__note mono" id="qScoreNote"></span></div><div id="chQScore"></div></article>
+          <article class="panel panel--w8" id="pQBlocks"><div class="panel__head"><h2>Cumplimentación por bloque</h2><span class="panel__note mono">Cada referencia frente a los pasos del Editor · pasa el cursor para ver qué falta</span></div><div id="chQBlocks"></div></article>
+          <article class="panel panel--w12" id="pQFields"><div class="panel__head"><h2>Campo a campo</h2><span class="panel__note mono" id="qFieldsNote"></span></div><div id="chQFields"></div></article>
           <article class="panel panel--w12" id="pRecords"><div class="panel__head"><h2>Cómo está cada referencia</h2><span class="panel__note mono">Campos rellenos, adjuntos, ubicación y feedback · de menos a más completa</span></div><div class="panel__tools mono"><div class="recs__find"><input class="input" type="search" id="recFind" placeholder="Buscar referencia o cliente" aria-label="Buscar referencia o cliente"><span id="recFound"></span></div></div><div class="recs" id="chRecords"></div><p class="recs__none mono" id="recNone" hidden>Ninguna referencia coincide con la búsqueda.</p></article>
         </div>
       </section>

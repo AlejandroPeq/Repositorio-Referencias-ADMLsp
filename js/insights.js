@@ -1,15 +1,16 @@
 // Insights (privado: grupo de Insights de la organización o persona propietaria del servicio): indicadores y gráficos
 // calculados en el navegador sobre todos los campos útiles de la capa de referencias.
-// La página se organiza en pestañas por concepto (Resumen, Seguimiento, Proyectos, Tecnología, IA, Negocio, Dato).
+// La página se organiza en pestañas: Seguimiento (con sus vistas en subpestañas), Tecnología, Visión IA y Calidad de los Datos.
 import { boot, guard, $, $$, esc, fmt, money, toast } from './app.js';
 import { loadReferences, useEditableLayer } from './data.js';
 import { flexPanels } from './layout.js';
 import { tracking, workload } from './tracking.js';
-import { trend, yearRace, mix as moneyMix, aiSplit, contracts } from './business.js';
 import { cap } from './cap.js';
-import { columns, hbars, heat, dataTable, gantt, bubbles, radar, diverging, treemap, cloud, bullets, ribbons, pack, radial, network, timeline, spider, worlds, hours as hoursChart, people as peopleChart } from './charts.js';
+import { columns, hbars, heat, dataTable, gantt, bubbles, radar, diverging, treemap, terms as termCloud, stacked, pack, radial, network, spider, worlds, hours as hoursChart, people as peopleChart } from './charts.js';
 import { ParticleField } from './particles.js';
 import { exportable } from './export.js';
+import { peek } from './peek.js';
+import { activity, stamps } from './activity.js';
 
 // Fondo: corrientes de viento, como en el resto del sitio
 function wind() {
@@ -23,6 +24,7 @@ function wind() {
 useEditableLayer();
 
 const { config, session, loaded } = await boot({ gated: true, wait: 'Calculando los insights', hold: true });
+peek(); // las fichas se abren encima, sin salir de la página (js/peek.js)
 if (guard(config, session, { insights: true })) { wind(); start().catch((e) => toast(e.message, 'err')); }
 else loaded();
 
@@ -320,17 +322,6 @@ async function start() {
     { key: 'client', label: 'Cliente', pick: (r) => r.client },
   ]);
 
-  // --- Ritmo de proyectos: cintas por categoría y periodo
-  const ribPeriod = chips($('#ribPeriod'), PERIODS, () => rhythm());
-  if (!hasDates) ribPeriod.only(['year']);
-  const ribBasis = chips($('#ribBasis'), [{ key: 'start', label: 'Fecha de inicio' }, { key: 'end', label: 'Fin previsto' }], () => rhythm());
-  const ribGroup = chips($('#ribGroup'), [
-    { key: 'sector', label: 'Sector', pick: (r) => r.sector },
-    ...SUB,
-    { key: 'type', label: 'Tipo de proyecto', pick: (r) => at(r, 'type') },
-    { key: 'status', label: 'Estado', pick: (r) => r.status },
-    { key: 'none', label: 'Sin separar', pick: () => 'Proyectos' },
-  ], () => rhythm());
   // IA en el tiempo: mismas opciones de fecha y detalle, y las variables propias de la IA
   let drawAiTime = null;
   const aiBasis = chips($('#aiBasis'), [{ key: 'start', label: 'Fecha de inicio' }, { key: 'end', label: 'Fin previsto' }], () => drawAiTime?.());
@@ -340,23 +331,6 @@ async function start() {
     { key: 'world', label: 'Mundo' },
     { key: 'line', label: 'Línea de IA', unit: 'líneas anotadas', pick: (r) => [...r._ai.lines] },
   ], () => drawAiTime?.());
-  function rhythm() {
-    const p = ribPeriod.value, g = ribGroup.value;
-    const basis = ribBasis.value.key;
-    const placed = items.map((r) => ({ r, i: periodIndex(r, p, basis) })).filter((x) => x.i !== null);
-    const missing = items.length - placed.length;
-    $('#ribNote').textContent = missing ? `${missing} sin fecha ${basis === 'end' ? 'de fin ' : ''}no aparecen en este detalle` : basis === 'end' ? 'Proyectos según cuándo está previsto que terminen' : 'Proyectos según cuándo empiezan';
-    if (!show('pRibbon', items.length > 0)) return;
-    const idx = placed.map((x) => x.i);
-    const from = Math.max(Math.min(...idx), Math.max(...idx) - 23); // como mucho, los 24 últimos periodos
-    const ids = placed.length ? Array.from({ length: Math.max(...idx) - from + 1 }, (_, k) => from + k) : [];
-    const cats = countBy(placed.map((x) => x.r), (r) => g.pick(r) || 'Sin dato');
-    const head = cats.slice(0, 5).map((c) => c.label), rest = cats.length > 5;
-    const series = head.map((label) => ({ label, values: ids.map((i) => placed.filter((x) => x.i === i && (g.pick(x.r) || 'Sin dato') === label).length) }));
-    if (rest) series.push({ label: 'Otros', other: true, values: ids.map((i) => placed.filter((x) => x.i === i && !head.includes(g.pick(x.r) || 'Sin dato')).length) });
-    ribbons($('#chRibbon'), ids.map(p.name), series, { unit: 'proyectos' });
-  }
-
   // --- Mapa de calor y radar: el campo se elige en un desplegable
   const DIMS = [
     { key: 'sector', label: 'Sector', pick: (r) => r.sector },
@@ -371,6 +345,12 @@ async function start() {
   ].filter((d) => all.some((r) => [d.pick(r)].flat().some(Boolean)));
   const fill = (sel, opts, value) => { sel.innerHTML = opts.map((d) => `<option value="${d.key}">${esc(d.label)}</option>`).join(''); sel.value = opts.some((d) => d.key === value) ? value : opts[0]?.key; };
   const has = (r, d, v) => [d.pick(r)].flat().includes(v);
+  // Nube de términos (Tecnología): palabras clave por defecto; cada término cuenta una vez por referencia,
+  // sin distinguir mayúsculas ni tildes
+  let drawCloud = () => {};
+  const CLOUD = [{ key: 'keywords', label: 'Palabras clave', pick: (r) => words(r, 'keywords') }, { key: 'skills', label: 'Capacidades', pick: (r) => words(r, 'skills') }]
+    .filter((d) => all.some((r) => d.pick(r).length));
+  const cloudDim = chips($('#cloudDim'), CLOUD.length ? CLOUD : [{ key: 'keywords', label: 'Palabras clave', pick: () => [] }], () => drawCloud());
   const hRows = $('#heatRows'), hCols = $('#heatCols'), spField = $('#spField'), spMeasure = $('#spMeasure');
   fill(hRows, DIMS, 'serv');
   fill(hCols, [{ key: 'year', label: 'Año' }, ...DIMS], 'tech');
@@ -419,6 +399,36 @@ async function start() {
 
   const nav = tabs();
 
+  // Seguimiento: una vista cada vez, en subpestañas. Las que no tienen datos con el filtro actual se ocultan.
+  const subBar = $('#trackTabs');
+  const selectSub = (k, remember = true) => {
+    const btns = $$('[data-sub]', subBar).filter((b) => !b.hidden);
+    const btn = btns.find((b) => b.dataset.sub === k) || btns[0];
+    if (!btn) return;
+    $$('[data-sub]', subBar).forEach((b) => { b.setAttribute('aria-selected', String(b === btn)); b.tabIndex = b === btn ? 0 : -1; });
+    $$('[data-subpane]').forEach((p) => {
+      const on = p.dataset.subpane === btn.dataset.sub;
+      p.hidden = !on;
+      p.classList.remove('is-in');
+      if (on) { void p.offsetWidth; p.classList.add('is-in'); }
+    });
+    if (remember) history.replaceState(null, '', `#tab=seguimiento&vista=${btn.dataset.sub}`);
+  };
+  const syncSubs = () => {
+    $$('[data-sub]', subBar).forEach((b) => { b.hidden = !$$('.panel', $(`[data-subpane="${b.dataset.sub}"]`)).some((p) => !p.hidden); });
+    const cur = $('[data-sub][aria-selected="true"]', subBar);
+    if (!cur || cur.hidden) selectSub((location.hash.match(/vista=([\w-]+)/) || [])[1], false);
+  };
+  subBar.addEventListener('click', (e) => { const b = e.target.closest('[data-sub]'); if (b) selectSub(b.dataset.sub); });
+  subBar.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const btns = $$('[data-sub]', subBar).filter((b) => !b.hidden), k = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const next = btns[(k + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length];
+    selectSub(next.dataset.sub); next.focus();
+  });
+  const wanted = (location.hash.match(/vista=([\w-]+)/) || [])[1];
+  if (wanted) selectSub(wanted, false);
+
   // Cada gráfico se puede guardar como imagen PNG transparente (js/export.js)
   exportable($('#app'));
   // Paneles flexibles: ancho, contraer, ocultar y ampliar bajo la navegación y la barra de filtros
@@ -433,18 +443,6 @@ async function start() {
     },
   });
   let trackPeople = [];
-  // Negocio: controles de los gráficos económicos (se crean una vez; drawBiz los vuelve a pintar con el filtro vigente)
-  let drawBiz = () => {};
-  const bizGran = chips($('#bizGran'), [{ key: 'year', label: 'Año' }, { key: 'quarter', label: 'Trimestre' }, { key: 'month', label: 'Mes' }], () => drawBiz());
-  const bizMode = chips($('#bizMode'), [{ key: 'period', label: 'Por periodo' }, { key: 'cum', label: 'Acumulado' }], () => drawBiz());
-  const bizDim = chips($('#bizDim'), [
-    { key: 'sector', label: 'Sector', of: (r) => [r.sector] },
-    ...SUB.map((d) => ({ ...d, of: (r) => [d.pick(r)] })),
-    { key: 'service', label: 'Servicio', of: (r) => [r.services].flat(), split: true },
-    { key: 'type', label: 'Tipo de proyecto', of: (r) => [at(r, 'type')] },
-    { key: 'route', label: 'Vía de contratación', of: (r) => [at(r, 'route')] },
-  ], () => drawBiz());
-  const bizPick = chips($('#bizPick'), [{ key: 'all', label: 'Todas' }, { key: 'ai', label: 'Con IA' }, { key: 'rest', label: 'Sin IA' }], () => drawBiz());
   // Dato: el buscador deja a la vista las referencias cuyo título, cliente, año o estado de feedback contiene lo escrito
   const findRecs = () => {
     const q = norm($('#recFind').value).trim(), rows = $$('#chRecords .recs__row');
@@ -457,13 +455,12 @@ async function start() {
   // Listas que crecen con cada referencia: por defecto, las diez primeras, con botones para ver más o todas
   const capLists = () => {
     cap($('#chHoursRef'), '.hrs__row');
-    cap($('#chGantt'), '.gantt__r:not(.gantt__r--axis)');
     cap($('#chGanttTrack'), '.gantt__r:not(.gantt__r--axis)');
-    cap($('#chBizDeals'), '.deal__row');
   };
   $('#recFind').addEventListener('input', findRecs);
 
   function render() {
+    queueMicrotask(syncSubs); // al terminar de pintar: qué subpestañas tienen algo que enseñar
     const from = Number(fFrom.value) || -Infinity, to = Number(fTo.value) || Infinity;
     items = all.filter((r) => (!picked.size || picked.has(String(r.id))) && (!fSector.value || r.sector === fSector.value) && (!fState.value || r.status === fState.value)
       && (!r.year || r.year >= from) && (!endYear(r) || endYear(r) <= to));
@@ -495,26 +492,6 @@ async function start() {
       return now === null ? null : { n: text(now), label, delta: delta(k, now), value: now };
     };
     const kAi = kp('Con IA', (l) => l.filter((r) => r._ai.is).length);
-    const kSat = kp('Satisfacción media', (l) => mean(l, 'satisfaction'), { text: (v) => `${one(v)}<small>/ 10</small>`, plain: one, kind: 'mean' });
-    const kWins = kp('Ofertas ganadas con referencia', (l) => { const b = sum(l, (r) => num(r, 'bids')); return b ? (sum(l, (r) => num(r, 'wins')) / b) * 100 : null; }, { text: pctText, plain: pp, kind: 'mean' });
-    const kPub = kp('Publicables con cita', (l) => pct(publishableOf(l)), { text: pctText, plain: pp, kind: 'mean' });
-    const kMedia = kp('Con imágenes o vídeo', (l) => (l.length ? (l.filter((r) => r.media.some((m) => !m.generated)).length / l.length) * 100 : null), { text: pctText, plain: pp, kind: 'mean' });
-    const perYearAll = [...span.map((y) => ({ label: String(y), value: items.filter((r) => r.year === y).length })),
-      ...(items.some((r) => !r.year) ? [{ label: 'Sin año', value: items.filter((r) => !r.year).length }] : [])];
-    tiles($('#kpis'), [
-      { ico: 'layers', hero: true, items: [kp('Referencias', (l) => l.length)], spark: perYearAll },
-      { ico: 'cal', items: [kp(`Proyectos en ${thisYear}`, (l) => l.filter((r) => r.year === thisYear).length)] },
-      { ico: 'users', items: [kp('Clientes', distinct((r) => r.client)), kp('Sectores', distinct((r) => r.sector))] },
-      { ico: 'pin', items: [kp('Regiones', distinct((r) => r.region)), kp('Municipios', distinct((r) => r.city))] },
-      { ico: 'spark', gold: true, items: [kAi], meter: items.length ? kAi.value / items.length : 0 },
-      { ico: 'coin', items: [kp('Importe total', (l) => (l.some((r) => r.budget) ? sum(l, (r) => r.budget) : null), { text: kpiMoney, plain: money }),
-        kp('Importe medio', (l) => avg(l.map((r) => r.budget || null)), { text: kpiMoney, plain: money, kind: 'mean' })] },
-      { ico: 'clock', items: [kp('Duración media', (l) => avg(l.map((r) => r.duration || null)), { text: (v) => `${one(v)}<small>meses</small>`, plain: one, kind: 'mean' })] },
-      { ico: 'gauge', items: [kSat], meter: kSat ? kSat.value / 10 : NaN },
-      { ico: 'target', items: [kWins], meter: kWins ? kWins.value / 100 : NaN },
-      { ico: 'quote', items: [kPub], meter: kPub ? kPub.value / 100 : NaN },
-      { ico: 'image', items: [kMedia], meter: kMedia ? kMedia.value / 100 : NaN },
-    ]);
     // Tecnología: la misma lectura rápida antes de los gráficos
     const perRef = (pick) => (l) => (l.length ? sum(l, (r) => [pick(r)].flat().filter(Boolean).length) / l.length : null);
     tiles($('#kpisTech'), [
@@ -524,15 +501,6 @@ async function start() {
       { ico: 'spark', gold: true, items: [kAi], meter: items.length ? kAi.value / items.length : 0 },
     ]);
 
-    // ===== Resumen =====
-    // Línea de tiempo: los proyectos de cada año, de los más recientes del filtro a los más antiguos
-    const byYear = span.map((y) => ({
-      year: y,
-      items: items.filter((r) => r.year === y).sort((a, b) => (num(a, 'start') || 0) - (num(b, 'start') || 0) || a.title.localeCompare(b.title))
-        .map((r) => ({ title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), tip: `${r.title}|${[r.client, r.city].filter(Boolean).join(' · ')}`, href: `referencias.html#ref=${encodeURIComponent(r.id)}` })),
-    }));
-    if (show('pTime', byYear.some((y) => y.items.length))) timeline($('#chTime'), byYear);
-    rhythm();
     // Cronograma: cuándo empieza y acaba cada proyecto
     const timed = items.map((r) => {
       let s = num(r, 'start'), e = num(r, 'end');
@@ -540,10 +508,12 @@ async function start() {
       if (e === null && s !== null) e = s + (r.duration || 1) * 30.44 * DAY;
       return s !== null && e > s ? { label: short(r), start: s, end: e, tip: `${r.title}|${day(s)} → ${day(e)}|${r.client}` } : null;
     }).filter(Boolean).sort((a, b) => b.start - a.start).slice(0, 30);
-    if (show('pGantt', timed.length > 0)) gantt($('#chGantt'), timed);
     if (show('pGanttTrack', timed.length > 0)) gantt($('#chGanttTrack'), timed);
+    // Altas y últimas actualizaciones (fechas de alta y de edición que guarda la capa)
+    const actRows = items.map((r) => ({ id: r.id, title: short(r), sub: r.client || '', href: `referencias.html#ref=${encodeURIComponent(r.id)}`, ...stamps(r) }));
+    if (show('pActivity', actRows.some((x) => x.created || x.edited))) activity($('#chActivity'), actRows);
 
-    // ===== Proyectos =====
+    // ===== Seguimiento: vistas de las subpestañas =====
     mix();
     geo();
     const sectors = countBy(items, (r) => r.sector).map((s) => s.label);
@@ -564,35 +534,8 @@ async function start() {
     ];
     if (show('pRadar', profile.filter((p) => p.value !== null).length >= 3)) radar($('#chRadar'), profile);
 
-    // Valoración de los clientes (0 a 10): el conjunto en Resumen y proyecto a proyecto en Proyectos
     const satField = (layer.all || []).some((f) => f.name.toLowerCase() === String(F.satisfaction).toLowerCase());
-    const rated = items.map((r) => ({ r, v: num(r, 'satisfaction') })).filter((x) => x.v !== null).sort((a, b) => b.v - a.v || a.r.title.localeCompare(b.r.title));
-    const unrated = items.filter((r) => num(r, 'satisfaction') === null);
     const refUrl = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
-    if (show('pSat', satField && items.length > 0)) {
-      $('#satNote').textContent = `${fmt(rated.length)} de ${fmt(items.length)} referencias valoradas`;
-      if (!rated.length) {
-        $('#chSat').innerHTML = '<p class="sat__none mono">Todavía no hay ninguna valoración. Llegan al consolidar el feedback del cliente desde el Editor.</p>';
-      } else {
-        const bins = Array.from({ length: 11 }, (_, n) => rated.filter((x) => Math.min(10, Math.max(0, Math.round(x.v))) === n));
-        const top = Math.max(...bins.map((b) => b.length));
-        const groups = [
-          { name: 'Muy satisfechos', range: '9 – 10', list: rated.filter((x) => x.v >= 9), k: 'hi' },
-          { name: 'Satisfechos', range: '7 – 8', list: rated.filter((x) => x.v >= 7 && x.v < 9), k: 'mid' },
-          { name: 'A mejorar', range: '0 – 6', list: rated.filter((x) => x.v < 7), k: 'low' },
-        ];
-        const names = (list) => list.slice(0, 6).map((x) => short(x.r)).join(', ') + (list.length > 6 ? ` y ${list.length - 6} más` : '');
-        $('#chSat').innerHTML = `
-          <div class="sat">
-            <div class="sat__hero"><b>${one(sat)}</b><span>de 10<small class="mono">Nota media</small></span></div>
-            <div class="sat__hist" role="img" aria-label="Reparto de las notas de 0 a 10">${bins.map((b, n) => `
-              <span class="sat__col${b.length ? '' : ' is-zero'}" style="--v:${top ? (b.length / top).toFixed(3) : 0};--k:${n}" tabindex="0" data-tip="${esc(`Nota ${n}|${b.length ? `${fmt(b.length)} referencia${b.length > 1 ? 's' : ''}|${names(b)}` : 'Ninguna referencia'}`)}">
-                <em class="mono">${b.length || ''}</em><i></i><small class="mono">${n}</small></span>`).join('')}</div>
-            <div class="sat__groups">${groups.map((g) => `
-              <span class="sat__g" data-k="${g.k}" data-tip="${esc(`${g.name} (${g.range})|${g.list.length ? names(g.list) : 'Ninguna referencia'}`)}"><b>${fmt(g.list.length)}</b><span>${g.name}<small class="mono">${g.range} · ${Math.round((g.list.length / rated.length) * 100)} %</small></span></span>`).join('')}</div>
-          </div>`;
-      }
-    }
     // Horas estimadas frente a reales, referencia a referencia
     const hasField = (name) => (layer.all || []).some((f) => f.name.toLowerCase() === String(name).toLowerCase());
     const editUrl = (r) => (document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(r.id)}` : refUrl(r));
@@ -639,8 +582,16 @@ async function start() {
     });
     const links = [...pairs].map(([k, value]) => { const [a, b] = k.split('-').map(Number); return { a, b, value }; });
     if (show('pNet', links.length > 0)) network($('#chNet'), tech, links);
-    const terms = countBy(items, (r) => [...words(r, 'skills'), ...words(r, 'keywords')]);
-    if (show('pCloud', terms.length > 0)) cloud($('#chCloud'), terms);
+    drawCloud = () => {
+      const seen = new Map();
+      items.forEach((r) => new Map(cloudDim.value.pick(r).map((w) => [norm(w).trim(), w])).forEach((label, k) => {
+        const o = seen.get(k) || { label, value: 0 };
+        o.value++;
+        seen.set(k, o);
+      }));
+      termCloud($('#chCloud'), [...seen.values()].sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)), { unit: 'referencias' });
+    };
+    if (show('pCloud', CLOUD.length > 0)) drawCloud();
 
     // ===== IA =====
     // Dos mundos (campos Sí/No de la capa): la IA dentro del GIS y el GIS dentro de la IA. Las líneas
@@ -651,7 +602,7 @@ async function start() {
     ['pAiHero', 'pAiWorlds', 'pAiLines', 'pAiTime', 'pAiWhat', 'pAiWhere', 'pAiList'].forEach((id) => show(id, ai.length > 0));
     if (ai.length) {
       const part = ai.length / items.length, C = 2 * Math.PI * 62;
-      const aiBudget = sum(ai, (r) => r.budget), first = Math.min(...ai.map((r) => r.year || Infinity));
+      const first = Math.min(...ai.map((r) => r.year || Infinity));
       const acts = countBy(ai, (r) => [...r._ai.lines]);
       const dual = ai.filter((r) => WORLDS.length > 1 && WORLDS.every((w) => r._ai.worlds.has(w.key)));
       $('#chAiHero').innerHTML = `
@@ -666,7 +617,7 @@ async function start() {
             <div><dt>Proyectos con IA</dt><dd>${fmt(ai.length)}<small>de ${fmt(items.length)}</small></dd></div>
             <div><dt>Clientes</dt><dd>${fmt(countBy(ai, (r) => r.client).length)}</dd></div>
             <div><dt>Acciones distintas</dt><dd>${fmt(acts.length)}</dd></div>
-            ${aiBudget ? `<div><dt>Importe</dt><dd>${money(aiBudget)}</dd></div>` : Number.isFinite(first) ? `<div><dt>Desde</dt><dd>${first}</dd></div>` : ''}
+            ${Number.isFinite(first) ? `<div><dt>Desde</dt><dd>${first}</dd></div>` : ''}
           </dl>
         </div>
         <section><h3 class="mono">Por mundo</h3><div id="aiByWorld"></div></section>
@@ -703,17 +654,19 @@ async function start() {
       const allLines = [...pair.flatMap((w, k) => (w.actions || []).map((name) => ({ name, world: w.name, k }))),
         ...globals.map((name) => ({ name, world: GLOBAL.name || 'Acciones globales', k: 2 }))];
       if (show('pAiLines', allLines.length > 0)) {
-        $('#chAiLines').innerHTML = allLines.map((l, i) => {
-          const li = inLine(l.name), peak = Math.max(1, ...span.map((y) => li.filter((r) => r.year === y).length));
-          const sec = countBy(li, (r) => r.sector).slice(0, 2).map((s) => s.label).join(', ');
-          return `<article class="ailine${l.k === 1 ? ' is-b' : l.k === 2 ? ' is-g' : ''}${li.length ? '' : ' is-empty'}" tabindex="0" role="button" data-line="${esc(l.name)}" style="--k:${i}">
-            <small>${esc(l.world)}</small>
-            <h3>${esc(l.name)}</h3>
-            <span class="ailine__n">${fmt(li.length)}<em>${li.length === 1 ? 'proyecto' : 'proyectos'} · ${Math.round((li.length / ai.length) * 100)} % de la IA</em></span>
-            <span class="ailine__bar" style="--v:${li.length / ai.length}"><i></i></span>
-            <span class="ailine__years" title="Proyectos por año">${span.map((y) => `<i style="--v:${li.filter((r) => r.year === y).length / peak};"></i>`).join('')}</span>
-            ${li.length ? `${sec ? `<p><b>Sectores</b>${esc(sec)}</p>` : ''}<p><b>Clientes</b>${fmt(countBy(li, (r) => r.client).length)}</p>` : '<p>Aún sin referencias en esta línea.</p>'}
-          </article>`;
+        const lanes = [...pair.map((w, k) => ({ name: w.name, k, lines: w.actions || [] })), { name: GLOBAL.name || 'Acciones globales', k: 2, lines: globals }].filter((g) => g.lines.length);
+        $('#chAiLines').innerHTML = lanes.map((g, gi) => {
+          const rows = g.lines.map((name) => ({ name, li: inLine(name) })).sort((x, y) => y.li.length - x.li.length || x.name.localeCompare(y.name));
+          const on = rows.filter((x) => x.li.length), off = rows.filter((x) => !x.li.length), refs = new Set(on.flatMap((x) => x.li));
+          return `<section class="lane${g.k === 1 ? ' is-b' : g.k === 2 ? ' is-g' : ''}" style="--k:${gi}">
+            <header class="lane__head"><small class="mono">${esc(g.name)}</small><b>${fmt(on.length)}<em>de ${fmt(rows.length)} líneas en uso</em></b><span class="mono">${fmt(refs.size)} ${refs.size === 1 ? 'referencia' : 'referencias'}</span></header>
+            ${on.length ? `<div class="lane__rows">${on.map((x, i) => {
+              const sec = countBy(x.li, (r) => r.sector).slice(0, 2).map((d) => d.label).join(', ');
+              return `<div class="lane__row" role="button" tabindex="0" data-line="${esc(x.name)}" style="--i:${i};--v:${(x.li.length / ai.length).toFixed(3)}" data-tip="${esc(`${x.name}|${fmt(x.li.length)} ${x.li.length === 1 ? 'proyecto' : 'proyectos'} · ${Math.round((x.li.length / ai.length) * 100)} % de la IA${sec ? `|${sec}` : ''}${listed(x.li)}`)}">
+                <span class="lane__name">${esc(x.name)}</span><span class="lane__n">${fmt(x.li.length)}<small>${Math.round((x.li.length / ai.length) * 100)} %</small></span><span class="lane__bar"><i></i></span></div>`;
+            }).join('')}</div>` : '<p class="lane__none mono">Ninguna línea con referencias todavía.</p>'}
+            ${off.length ? `<div class="lane__off"><small class="mono">Sin referencias aún · ${fmt(off.length)}</small><ul>${off.map((x) => `<li>${esc(x.name)}</li>`).join('')}</ul></div>` : ''}
+          </section>`;
         }).join('');
       }
 
@@ -732,7 +685,10 @@ async function start() {
         const series = [];
         if (g.key === 'world') {
           const TONES = ['color-mix(in srgb, var(--c-accent) 72%, var(--c-bg-2))', 'color-mix(in srgb, var(--c-accent-2) 80%, var(--c-bg-2))'];
-          pair.forEach((w, k) => series.push({ label: w.name, color: TONES[k], values: count((r) => r._ai.worlds.has(w.key)) }));
+          // Grupos que no se solapan: cada proyecto cuenta una sola vez (los de los dos mundos, aparte)
+          const inBoth = (r) => pair.length === 2 && pair.every((w) => r._ai.worlds.has(w.key));
+          pair.forEach((w, k) => series.push({ label: pair.length === 2 ? `Solo ${w.name}` : w.name, color: TONES[k], values: count((r) => r._ai.worlds.has(w.key) && !inBoth(r)) }));
+          if (ai.some(inBoth)) series.push({ label: 'En los dos mundos', color: `linear-gradient(180deg, ${TONES[1]}, ${TONES[0]})`, values: count(inBoth) });
           const loose = (r) => r._ai.is && (!pair.length || !r._ai.worlds.size);
           if (ai.some(loose)) series.push({ label: pair.length ? 'IA sin mundo indicado' : 'Con IA', color: 'color-mix(in srgb, var(--c-glass-tint) 55%, var(--c-bg-2))', values: count(loose) });
           series.push({ label: 'Sin IA', color: 'color-mix(in srgb, var(--c-ink-3) 50%, var(--c-bg-2))', values: count((r) => !r._ai.is) });
@@ -742,7 +698,7 @@ async function start() {
           head.forEach((label) => series.push({ label, values: count((r) => of(r).includes(label)) }));
           if (cats.length > 5) series.push({ label: 'Otros', other: true, values: count((r) => of(r).some((v) => !head.includes(v))) });
         }
-        ribbons($('#chAiTime'), ids.map(p.name), series, { unit: g.unit || 'proyectos' });
+        stacked($('#chAiTime'), ids.map(p.name), series, { unit: g.unit || 'proyectos' });
       };
       drawAiTime();
 
@@ -781,151 +737,115 @@ async function start() {
       drawAiList();
     }
 
-    // ===== Negocio =====
-    // Valor comercial: qué referencias se usan y ganan ofertas
-    const bids = items.map((r) => ({ label: short(r), total: num(r, 'bids') || 0, part: num(r, 'wins') || 0 })).filter((b) => b.total > 0).sort((a, b) => b.total - a.total).slice(0, 12);
-    if (show('pBids', bids.length > 0)) bullets($('#chBids'), bids, { totalName: 'Ofertas en las que se usó', partName: 'Ofertas ganadas' });
-    // Parte económica: importes por periodo, acumulados, año contra año, reparto y peso de los servicios IA.
-    // Solo cuentan las referencias con importe; las que no lo tienen se dicen, no se estiman.
-    const paid = items.filter((r) => r.budget > 0), tot = sum(paid, (r) => r.budget);
-    const aiRefs = items.filter((r) => r._ai.is), aiTot = sum(aiRefs, (r) => r.budget);
-    const isOpen = (r) => !/finaliz|termin|cerrad|complet/i.test(r.status || '');
-    const dateB = (r) => num(r, 'start') ?? num(r, 'end');
-    const yearB = (r) => r.year || (dateB(r) !== null ? new Date(dateB(r)).getFullYear() : null);
-    const subOf = (r) => [r.client, yearB(r)].filter(Boolean).join(' · ');
-    const bizYear = new Map();
-    paid.forEach((r) => { const y = yearB(r); if (y) bizYear.set(y, (bizYear.get(y) || 0) + r.budget); });
-    const lastY = bizYear.size ? Math.max(...bizYear.keys()) : null, firstY = bizYear.size ? Math.min(...bizYear.keys()) : null;
-    const yearSeries = lastY ? Array.from({ length: lastY - firstY + 1 }, (_, k) => ({ label: String(firstY + k), value: bizYear.get(firstY + k) || 0 })) : [];
-    // Variación del último año con importe sobre el anterior
-    const prevV = lastY ? bizYear.get(lastY - 1) || 0 : 0, lastV = lastY ? bizYear.get(lastY) : 0;
-    const yoy = prevV > 0 ? (lastV - prevV) / prevV : null;
-    const yoyChip = yoy === null ? (lastY && bizYear.size > 1 ? `<span class="kpi__d">sin importe en ${lastY - 1}</span>` : '')
-      : `<span class="kpi__d ${yoy > 0 ? 'is-up' : yoy < 0 ? 'is-down' : ''}">${yoy > 0 ? '▲ +' : yoy < 0 ? '▼ −' : '= '}${fmt(Math.abs(yoy) * 100, { maximumFractionDigits: 0 })} % <em>· sobre ${lastY - 1}</em></span>`;
-    const biggest = paid.reduce((m, r) => (!m || r.budget > m.budget ? r : m), null);
-    const openTot = sum(paid.filter(isOpen), (r) => r.budget);
-    const bizTimed = paid.filter((r) => num(r, 'hoursReal') > 0);
-    const perHour = bizTimed.length ? sum(bizTimed, (r) => r.budget) / sum(bizTimed, (r) => num(r, 'hoursReal')) : null;
-    const planned = items.filter((r) => num(r, 'hoursPlan') > 0 && num(r, 'hoursReal') !== null);
-    const drift = planned.length ? (sum(planned, (r) => num(r, 'hoursReal')) - sum(planned, (r) => num(r, 'hoursPlan'))) / sum(planned, (r) => num(r, 'hoursPlan')) : null;
-    const byClient = countBy(paid, (r) => r.client).map((c) => ({ label: c.label, value: sum(paid.filter((r) => r.client === c.label), (r) => r.budget) })).sort((x, y) => y.value - x.value);
-    const pcText = (v) => `${fmt(v * 100, { maximumFractionDigits: 0 })}<small>%</small>`;
-    const plainK = (n, label, delta = '') => ({ n, label, delta });
-    const noteK = (t, tone = '') => `<span class="kpi__d ${tone}">${t}</span>`;
-    tiles($('#kpisBiz'), [
-      { ico: 'coin', hero: true, spark: yearSeries, sparkTip: money, items: [
-        plainK(tot ? kpiMoney(tot) : '—', 'Importe contratado', noteK(`${fmt(paid.length)} de ${fmt(items.length)} referencias con importe`)),
-        lastY ? plainK(kpiMoney(lastV), `Contratado en ${lastY}`, yoyChip) : null] },
-      { ico: 'spark', gold: true, meter: tot ? aiTot / tot : 0, items: [
-        plainK(kpiMoney(aiTot), 'Importe en servicios IA', noteK(`${fmt(aiRefs.length)} ${aiRefs.length === 1 ? 'referencia' : 'referencias'} con IA${aiRefs.some((r) => !r.budget) ? ` · ${fmt(aiRefs.filter((r) => !r.budget).length)} sin importe` : ''}`, aiRefs.length ? 'is-up' : '')),
-        tot ? plainK(pcText(aiTot / tot), 'Del importe total') : null] },
-      { ico: 'target', items: [
-        paid.length ? plainK(kpiMoney(tot / paid.length), 'Importe medio por contrato') : null,
-        biggest ? plainK(kpiMoney(biggest.budget), `Mayor contrato · ${esc(short(biggest))}`) : null] },
-      { ico: 'case', meter: tot ? openTot / tot : NaN, items: [
-        tot ? plainK(kpiMoney(openTot), 'En proyectos abiertos') : null,
-        tot ? plainK(kpiMoney(tot - openTot), 'En proyectos cerrados') : null] },
-      { ico: 'users', meter: byClient.length ? byClient[0].value / tot : NaN, items: [
-        byClient.length ? plainK(fmt(byClient.length), byClient.length === 1 ? 'Cliente con importe' : 'Clientes con importe') : null,
-        byClient.length ? plainK(pcText(byClient[0].value / tot), `Del importe viene de ${esc(byClient[0].label)}`) : null] },
-      { ico: 'clock', items: [
-        perHour !== null ? plainK(`${fmt(perHour, { maximumFractionDigits: 0 })}<small>${esc(money(0).replace(/[\d\s.,]/g, '') || config.site.currency)}/h</small>`, 'Ingreso por hora trabajada', noteK(`${fmt(bizTimed.length)} con importe y horas`)) : null,
-        drift !== null ? plainK(`${drift > 0 ? '+' : drift < 0 ? '−' : ''}${fmt(Math.abs(drift) * 100, { maximumFractionDigits: 0 })}<small>%</small>`, 'Desviación global de horas') : null] },
-      { ico: 'gauge', items: [kWins], meter: kWins ? kWins.value / 100 : NaN },
-    ]);
-
-    show('pBizAi', items.length > 0);
-    aiSplit($('#chBizAi'), {
-      ai: aiTot, rest: tot - aiTot, nAi: aiRefs.length, nRest: items.length - aiRefs.length,
-      refs: [...aiRefs].sort((x, y) => (y.budget || 0) - (x.budget || 0)).map((r) => ({ label: short(r), sub: subOf(r), value: r.budget || null, lines: [...r._ai.lines], href: editUrl(r) })),
-    });
-
-    drawBiz = () => {
-      // Evolución: por año se usa el año de la referencia; por trimestre o mes, su fecha de inicio (o de fin)
-      const g = bizGran.value.key, buckets = [];
-      let out = 0;
-      const add = (key, r) => { const b = buckets.find((x) => x.key === key); if (!b) { out++; return; } b[r._ai.is ? 'ai' : 'rest'] += r.budget; b.n++; };
-      if (g === 'year') {
-        if (lastY) for (let y = firstY; y <= lastY; y++) buckets.push({ key: y, label: String(y), ai: 0, rest: 0, n: 0 });
-        paid.forEach((r) => add(yearB(r), r));
-      } else {
-        const size = g === 'quarter' ? 3 : 1;
-        const idx = (t) => { const d = new Date(t); return Math.floor((d.getFullYear() * 12 + d.getMonth()) / size); };
-        const dated = paid.filter((r) => dateB(r) !== null);
-        if (dated.length) {
-          const from = Math.min(...dated.map((r) => idx(dateB(r)))), to = Math.max(...dated.map((r) => idx(dateB(r))));
-          for (let i = from; i <= to; i++) {
-            const mo = i * size, y = Math.floor(mo / 12), mm = mo % 12;
-            buckets.push({ key: i, label: size === 3 ? `T${mm / 3 + 1} ${String(y).slice(2)}` : `${MONTHS[mm]} ${String(y).slice(2)}`, tip: size === 3 ? `Trimestre ${mm / 3 + 1} de ${y}` : `${MONTHS[mm]} ${y}`, ai: 0, rest: 0, n: 0 });
-          }
-        }
-        paid.forEach((r) => add(dateB(r) === null ? null : idx(dateB(r)), r));
-      }
-      if (show('pBizTrend', paid.length > 0)) {
-        trend($('#chBizTrend'), buckets, { cumulative: bizMode.value.key === 'cum' });
-        $('#bizTrendNote').textContent = out ? `${fmt(out)} sin ${g === 'year' ? 'año' : 'fecha'}, fuera del gráfico` : config.site.currency;
-      }
-
-      // Año contra año: acumulado mes a mes, según la fecha de inicio de cada contrato
-      const dated = paid.filter((r) => dateB(r) !== null);
-      const yrs = [...new Set(dated.map((r) => new Date(dateB(r)).getFullYear()))].sort((x, y) => x - y);
-      const today = new Date();
-      if (show('pBizRace', dated.length > 0)) {
-        yearRace($('#chBizRace'), yrs.map((y) => {
-          const months = Array(12).fill(0);
-          dated.forEach((r) => { const d = new Date(dateB(r)); if (d.getFullYear() === y) months[d.getMonth()] += r.budget; });
-          return { year: y, months };
-        }), { months: MONTHS, nowYear: today.getFullYear(), until: Math.max(today.getMonth(), ...dated.filter((r) => new Date(dateB(r)).getFullYear() === today.getFullYear()).map((r) => new Date(dateB(r)).getMonth())) });
-      }
-
-      // Reparto por un campo; con varios valores (servicios), el importe se reparte a partes iguales
-      const dim = bizDim.value, groups = new Map();
-      paid.forEach((r) => {
-        const vals = dim.of(r).filter(Boolean), keys = vals.length ? vals : ['Sin dato'];
-        keys.forEach((k) => {
-          const o = groups.get(k) || { label: k, value: 0, ai: 0, n: 0 };
-          o.value += r.budget / keys.length; o.n++;
-          if (r._ai.is) o.ai += r.budget / keys.length;
-          groups.set(k, o);
-        });
-      });
-      if (show('pBizMix', paid.length > 0)) {
-        moneyMix($('#chBizMix'), [...groups.values()].sort((x, y) => y.value - x.value));
-        $('#bizMixNote').textContent = dim.split ? 'Con varios valores, a partes iguales' : config.site.currency;
-      }
-
-      // Contratos, uno a uno
-      const pick = bizPick.value.key;
-      const list = items.filter((r) => pick === 'all' || (pick === 'ai') === r._ai.is)
-        .sort((x, y) => (y.budget || 0) - (x.budget || 0) || short(x).localeCompare(short(y)));
-      show('pBizDeals', items.length > 0);
-      contracts($('#chBizDeals'), list.map((r) => ({ label: short(r), sub: subOf(r), value: r.budget || null, ai: r._ai.is, state: r.status || '', open: isOpen(r), href: editUrl(r) })));
-      const withV = list.filter((r) => r.budget > 0);
-      cap($('#chBizDeals'), '.deal__row');
-      $('#bizDealsN').textContent = `${fmt(list.length)} ${list.length === 1 ? 'referencia' : 'referencias'} · ${money(sum(withV, (r) => r.budget))}${list.length - withV.length ? ` · ${fmt(list.length - withV.length)} sin importe` : ''}`;
-    };
-    drawBiz();
-
-    // ===== Dato =====
+    // ===== Calidad de los Datos =====
     // Cómo está cada referencia: campos rellenos sobre los editables de la capa, adjuntos, ubicación y feedback
     const FBS = config.feedback?.status || {};
     const fbField = (layer.all || []).find((f) => f.name.toLowerCase() === String(FBS.field || 'estado_feedback_cliente').toLowerCase());
     const fbKind = (v) => (/recibido/i.test(v || '') ? 'done' : /recibir/i.test(v || '') ? 'wait' : v ? 'todo' : 'none');
     const dataFields = layer.all?.length ? layer.all.filter((f) => !SYSTEM.test(f.name) && f.editable !== false) : [];
     const filledIn = (r, f) => r.attrs[f.name] !== null && r.attrs[f.name] !== undefined && r.attrs[f.name] !== '';
+    // Un campo que depende de otro (config.json → insights.quality.when) solo se pide cuando se cumple: las
+    // acciones de IA si implica IA, la cita y la nota si el feedback se ha recibido… Así no penaliza lo que no aplica.
+    const fieldBy = (name) => (layer.all || []).find((x) => x.name.toLowerCase() === String(name).toLowerCase());
+    const WHEN = Object.entries(config.insights?.quality?.when || {}).map(([f, [c, p]]) => ({ f: f.toLowerCase(), c: fieldBy(c), re: new RegExp(p, 'i') }));
+    const applies = (r, f) => {
+      const w = WHEN.find((x) => x.f === f.name.toLowerCase());
+      return !w || (Boolean(w.c) && (w.re.test(String(r.attrs[w.c.name] ?? '')) || w.re.test(String(r.rawAttrs?.[w.c.name] ?? ''))));
+    };
+    const aliasOf = (key) => { const f = dataFields.find((x) => x.name.toLowerCase() === key); return f?.alias || f?.name || key; };
     const recs = items.map((r) => {
-      const missing = dataFields.filter((f) => !filledIn(r, f));
-      const done = dataFields.length - missing.length;
-      return { r, done, pc: dataFields.length ? done / dataFields.length : 0, missing: missing.map((f) => f.alias || f.name), fb: fbField ? r.attrs[fbField.name] : null };
+      const need = dataFields.filter((f) => applies(r, f));
+      const missing = need.filter((f) => !filledIn(r, f));
+      const done = need.length - missing.length;
+      return { r, need: need.length, done, pc: need.length ? done / need.length : 1, missing: missing.map((f) => f.alias || f.name),
+        needF: new Set(need.map((f) => f.name.toLowerCase())), missF: new Set(missing.map((f) => f.name.toLowerCase())), fb: fbField ? r.attrs[fbField.name] : null };
     }).sort((a, b) => a.pc - b.pc || a.r.title.localeCompare(b.r.title));
+    const pcMean = recs.length ? recs.reduce((t, x) => t + x.pc, 0) / recs.length : 0;
+    const empties = recs.reduce((t, x) => t + x.need - x.done, 0);
+    const grade = (v) => (v >= 0.9 ? 'Excelente' : v >= 0.75 ? 'Bueno' : v >= 0.5 ? 'Mejorable' : 'Insuficiente');
+    // Campo a campo: de las referencias a las que se pide, cuántas lo tienen
+    const rates = dataFields.map((f) => {
+      const ap = items.filter((r) => applies(r, f)), d = ap.filter((r) => filledIn(r, f)).length;
+      return { key: f.name.toLowerCase(), label: f.alias || f.name, n: ap.length, d, v: ap.length ? d / ap.length : null };
+    }).filter((x) => x.n > 0);
+    const zeroF = rates.filter((x) => x.v === 0).length, fullF = rates.filter((x) => x.v === 1).length;
+    // Bloques: las secciones del Editor (config.json → editor.sections); la ubicación cuenta también el punto y
+    // el bloque de imágenes y vídeos, si tiene alguno propio
+    const known = new Set(dataFields.map((f) => f.name.toLowerCase()));
+    const BLOCKS = (config.editor?.sections || []).map((sec) => ({ name: sec.name, kind: sec.kind || '', names: (sec.fields || []).map((x) => String(x).toLowerCase()).filter((x) => known.has(x)) }));
+    const placedF = new Set(BLOCKS.flatMap((b) => b.names)), looseF = [...known].filter((x) => !placedF.has(x));
+    if (looseF.length) { const at = BLOCKS.findIndex((b) => b.kind === 'media'); BLOCKS.splice(at < 0 ? BLOCKS.length : at, 0, { name: 'Otros datos', kind: '', names: looseF }); }
+    const blocks = BLOCKS.filter((b) => b.names.length || b.kind === 'media' || b.kind === 'location');
+    const ownMedia = (r) => r.media.some((m) => !m.generated);
+    const blockOf = (x, b) => {
+      const need = b.names.filter((k) => x.needF.has(k)), miss = need.filter((k) => x.missF.has(k)).map(aliasOf);
+      let total = need.length, done = need.length - miss.length;
+      if (b.kind === 'location') { total++; if (Number.isFinite(x.r.lon)) done++; else miss.push('Punto en el mapa'); }
+      if (b.kind === 'media') { total++; if (ownMedia(x.r)) done++; else miss.push('Imágenes o vídeos'); }
+      return { n: total, d: done, v: total ? done / total : null, miss };
+    };
+    const refLink = (r) => (document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(r.id)}` : `referencias.html#ref=${encodeURIComponent(r.id)}`);
+    const BANDS = [
+      { name: 'Completas', range: '90 – 100 %', k: 3, test: (v) => v >= 0.9 },
+      { name: 'Casi completas', range: '75 – 89 %', k: 2, test: (v) => v >= 0.75 && v < 0.9 },
+      { name: 'A medias', range: '50 – 74 %', k: 1, test: (v) => v >= 0.5 && v < 0.75 },
+      { name: 'Por completar', range: '0 – 49 %', k: 0, test: (v) => v < 0.5 },
+    ].map((b) => ({ ...b, list: recs.filter((x) => b.test(x.pc)) }));
+    if (show('pQScore', recs.length > 0 && dataFields.length > 0)) {
+      const C = 2 * Math.PI * 62;
+      $('#qScoreNote').textContent = `${fmt(recs.length)} ${recs.length === 1 ? 'referencia' : 'referencias'} · ${fmt(rates.length)} campos`;
+      $('#chQScore').innerHTML = `
+        <div class="qscore">
+          <svg class="ring qring" viewBox="0 0 160 160" role="img" aria-label="Grado general: ${Math.round(pcMean * 100)} %, ${grade(pcMean)}">
+            <circle class="ring__t" cx="80" cy="80" r="62"/>
+            <circle class="ring__v" cx="80" cy="80" r="62" transform="rotate(-90 80 80)" stroke-dasharray="${(C * pcMean).toFixed(1)} 9999"/>
+            <text class="ring__n" x="80" y="86" text-anchor="middle">${Math.round(pcMean * 100)} %</text>
+            <text class="ring__l" x="80" y="106" text-anchor="middle">${grade(pcMean)}</text>
+          </svg>
+          <div class="qscore__side">
+            <div class="qbands" role="img" aria-label="Referencias por grado de cumplimentación">${BANDS.filter((b) => b.list.length).map((b) => `<i data-k="${b.k}" style="flex:${b.list.length}" tabindex="0" data-tip="${esc(`${b.name} (${b.range})|${fmt(b.list.length)} ${b.list.length === 1 ? 'referencia' : 'referencias'}|${b.list.slice(0, 6).map((x) => short(x.r)).join(' · ')}${b.list.length > 6 ? ` · +${b.list.length - 6}` : ''}`)}"></i>`).join('')}</div>
+            <ul class="qbands__l">${BANDS.map((b) => `<li data-k="${b.k}"${b.list.length ? '' : ' class="is-zero"'}><i></i><b>${fmt(b.list.length)}</b><span>${b.name}<small class="mono">${b.range}</small></span></li>`).join('')}</ul>
+          </div>
+        </div>
+        <p class="qscore__foot mono"><span><b>${fmt(empties)}</b> campos vacíos</span><span><b>${fmt(fullF)}</b> campos completos en todas</span><span><b>${fmt(zeroF)}</b> sin ningún dato</span></p>`;
+    }
+    if (show('pQBlocks', recs.length > 0 && blocks.length > 0)) {
+      const rows = recs.map((x) => ({ x, cells: blocks.map((b) => blockOf(x, b)) }));
+      const avgB = blocks.map((_, j) => avg(rows.map((rw) => rw.cells[j].v)));
+      const num0 = (v) => (v === null ? '—' : String(Math.round(v * 100)));
+      const tipOf = (x, b, c) => `${short(x.r)} · ${b.name}|${c.n ? `${c.d} de ${c.n}` : 'No aplica'}${c.miss.length ? `|Faltan: ${c.miss.slice(0, 8).join(', ')}${c.miss.length > 8 ? ` y ${c.miss.length - 8} más` : ''}` : c.n ? '|Completo' : ''}`;
+      $('#chQBlocks').innerHTML = `
+        <div class="qgrid" style="--cols:${blocks.length}">
+          <div class="qgrid__row is-head"><span></span>${blocks.map((b) => `<span class="qgrid__h mono" title="${esc(b.name)}">${esc(b.name)}</span>`).join('')}<span class="qgrid__h mono">Total</span></div>
+          ${rows.map(({ x, cells }, i) => `
+          <div class="qgrid__row" style="--i:${Math.min(i, 14)}">
+            <a class="qgrid__n" href="${refLink(x.r)}"><b>${esc(short(x.r))}</b><small>${esc(x.r.client || '')}</small></a>
+            ${cells.map((c, j) => `<span class="qgrid__c${c.v === 1 ? ' is-full' : ''}${c.v === null ? ' is-na' : ''}" style="--v:${(c.v ?? 0).toFixed(3)}" tabindex="0" data-tip="${esc(tipOf(x, blocks[j], c))}">${num0(c.v)}</span>`).join('')}
+            <span class="qgrid__c is-total" style="--v:${x.pc.toFixed(3)}">${num0(x.pc)}</span>
+          </div>`).join('')}
+          <div class="qgrid__row is-foot"><span class="qgrid__n"><b>Media</b></span>${avgB.map((v) => `<span class="qgrid__c is-avg" style="--v:${(v ?? 0).toFixed(3)}">${num0(v)}</span>`).join('')}<span class="qgrid__c is-avg is-total" style="--v:${pcMean.toFixed(3)}">${num0(pcMean)}</span></div>
+        </div>
+        <p class="heat__legend mono">Porcentaje de campos rellenos en cada bloque · cuanto más intenso, más completo</p>`;
+      cap($('#chQBlocks'), '.qgrid__row:not(.is-head):not(.is-foot)');
+    }
+    if (show('pQFields', rates.length > 0)) {
+      const secOf = (key) => blocks.find((b) => b.names.includes(key))?.name || 'Otros datos';
+      const groupsQ = [...new Set([...blocks.map((b) => b.name), 'Otros datos'])].map((name) => ({ name, list: rates.filter((x) => secOf(x.key) === name).sort((p, q) => p.v - q.v || p.label.localeCompare(q.label)) })).filter((g) => g.list.length);
+      $('#qFieldsNote').textContent = `${fmt(fullF)} al 100 % · ${fmt(zeroF)} sin ningún dato · en cada bloque, de menos a más rellenos`;
+      $('#chQFields').innerHTML = `<div class="qfields">${groupsQ.map((g, gi) => `
+        <section class="qfields__g" style="--k:${gi}">
+          <h3 class="mono">${esc(g.name)}<span>${Math.round(avg(g.list.map((x) => x.v)) * 100)} %</span></h3>
+          <div>${g.list.map((x) => `<span class="qf${x.v === 1 ? ' is-full' : x.v === 0 ? ' is-zero' : ''}" style="--v:${x.v.toFixed(3)}" tabindex="0" data-tip="${esc(`${x.label}|${fmt(x.d)} de ${fmt(x.n)} referencias${x.n < items.length ? `|Solo se pide en ${fmt(x.n)} de ${fmt(items.length)}` : ''}`)}"><span>${esc(x.label)}</span><b>${Math.round(x.v * 100)}<small>%</small></b><i></i></span>`).join('')}</div>
+        </section>`).join('')}</div>`;
+    }
     if (show('pRecords', recs.length > 0 && dataFields.length > 0)) {
       const yn = (ok, yes, no) => `<span class="recs__tag${ok ? ' is-ok' : ' is-no'}">${ok ? yes : no}</span>`;
       $('#chRecords').innerHTML = recs.map((x, i) => `
-        <a class="recs__row" data-find="${esc(norm(`${x.r.title} ${short(x.r)} ${x.r.client || ''} ${x.r.year || ''} ${x.fb || ''}`))}" href="${document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(x.r.id)}&paso=feedback` : `referencias.html#ref=${encodeURIComponent(x.r.id)}`}" style="--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${x.done} de ${dataFields.length} campos${x.missing.length ? `|Faltan: ${x.missing.slice(0, 8).join(', ')}${x.missing.length > 8 ? ` y ${x.missing.length - 8} más` : ''}` : '|Completa'}`)}">
+        <a class="recs__row" data-find="${esc(norm(`${x.r.title} ${short(x.r)} ${x.r.client || ''} ${x.r.year || ''} ${x.fb || ''}`))}" href="${document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(x.r.id)}&paso=feedback` : `referencias.html#ref=${encodeURIComponent(x.r.id)}`}" style="--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${x.done} de ${x.need} campos${x.missing.length ? `|Faltan: ${x.missing.slice(0, 8).join(', ')}${x.missing.length > 8 ? ` y ${x.missing.length - 8} más` : ''}` : '|Completa'}`)}">
           <span class="recs__name"><b>${esc(short(x.r))}</b><small>${esc([x.r.client, x.r.year].filter(Boolean).join(' · '))}</small></span>
           <span class="recs__bar" style="--v:${x.pc.toFixed(3)}"><i></i></span>
           <span class="recs__pc">${Math.round(x.pc * 100)}<small>%</small></span>
-          <span class="recs__n mono">${x.done}/${dataFields.length} campos</span>
+          <span class="recs__n mono">${x.done}/${x.need} campos</span>
           <span class="recs__tags mono">
             ${yn(Number.isFinite(x.r.lon), 'Situada', 'Sin situar')}
             ${yn(x.r.images.length > 0, `${x.r.images.length} img`, 'Sin imágenes')}
@@ -945,7 +865,7 @@ async function start() {
     const stField = (layer.all || []).find((f) => f.name.toLowerCase() === String(config.fields.status).toLowerCase());
     const stNames = stField?.domain?.codedValues?.map((c) => c.name) || countBy(all, (r) => r.status).map((d) => d.label);
     const trackRows = items.map((r) => ({
-      id: r.id, title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), code: String(raw(r, TRK.code || config.feedback?.codeField || 'codigo') ?? '').trim(),
+      id: r.id, client: r.client || '', title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), code: String(raw(r, TRK.code || config.feedback?.codeField || 'codigo') ?? '').trim(),
       find: [r.title, ...(TRK.search || []).map((f) => raw(r, f))].filter(Boolean).join(' '), rating: num(r, 'satisfaction'), lead: String(at(r, 'lead') ?? '').trim(), team: split(at(r, 'crew')),
       start: num(r, 'start'), end: num(r, 'end'), state: r.status || '', progress: num(r, 'progress'), href: editUrl(r),
       fb: fbField ? r.attrs[fbField.name] || '' : '', fbDone: Boolean(fbField) && fbKind(r.attrs[fbField.name]) === 'done',
@@ -954,12 +874,12 @@ async function start() {
       const drawLoad = () => {
         if (show('pLoad', people.length > 0)) workload($('#chLoad'), trackRows, { people, soonDays, picked: trackPeople, onPick: (name) => { trackPeople = list.toggle(name); drawLoad(); } });
       };
-      const list = tracking($('#chTrack'), trackRows, { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), onChange: (who) => { trackPeople = who; drawLoad(); } });
+      const list = tracking($('#chTrack'), trackRows, { states: stNames, groups: ['state', 'client'], locale: config.site.locale, soonDays, feedback: Boolean(fbField), onChange: (who) => { trackPeople = who; drawLoad(); } });
       trackPeople = list.people;
       drawLoad();
     } else show('pLoad', false);
     // Proyectos: el mismo listado, con la valoración del cliente en la última columna (filas propias: cada lista anota su estado)
-    if (show('pRefs', items.length > 0)) tracking($('#chRefs'), trackRows.map((r) => ({ ...r })), { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb' });
+    if (show('pRefs', items.length > 0)) tracking($('#chRefs'), trackRows.map((r) => ({ ...r })), { states: stNames, groups: ['state', 'client'], locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb' });
     const openRows = trackRows.filter((r) => !r.done), lateRows = openRows.filter((r) => r.due === 'late'), soonRows = openRows.filter((r) => r.due === 'soon');
     const openProg = avg(openRows.map((r) => r.progress));
     const closedRows = trackRows.filter((r) => r.done), closedFb = closedRows.filter((r) => r.fbDone).length;
@@ -973,14 +893,14 @@ async function start() {
     ]);
 
     // Lectura rápida del dato
-    const pcMean = recs.length ? recs.reduce((s, x) => s + x.pc, 0) / recs.length : 0;
     const part = (n) => (items.length ? n / items.length : 0);
     const nLoc = items.filter((r) => Number.isFinite(r.lon)).length, nMedia = items.filter((r) => r.media.some((m) => !m.generated)).length;
     const nFull = recs.filter((x) => x.pc >= 0.8).length, nFb = fbField ? items.filter((r) => fbKind(r.attrs[fbField.name]) === 'done').length : 0;
     const pctN = (v) => `${Math.round(v * 100)}<small>%</small>`;
     tiles($('#kpisData'), [
-      { ico: 'gauge', hero: true, items: [dataFields.length ? { n: pctN(pcMean), label: 'Completitud media' } : null, dataFields.length ? { n: fmt(dataFields.length), label: 'Campos por referencia' } : null], meter: pcMean },
+      { ico: 'gauge', hero: true, items: [dataFields.length ? { n: pctN(pcMean), label: `Grado general · ${grade(pcMean)}` } : null, dataFields.length ? { n: fmt(dataFields.length), label: 'Campos en el formulario' } : null], meter: pcMean },
       { ico: 'target', items: [dataFields.length ? { n: `${fmt(nFull)}<small>de ${fmt(items.length)}</small>`, label: 'Al 80 % o más' } : null], meter: part(nFull) },
+      { ico: 'layers', items: [dataFields.length ? { n: fmt(empties), label: 'Campos vacíos' } : null, dataFields.length ? { n: fmt(zeroF), label: 'Campos sin ningún dato' } : null] },
       { ico: 'image', items: [{ n: `${fmt(nMedia)}<small>de ${fmt(items.length)}</small>`, label: 'Con imágenes o vídeo' }], meter: part(nMedia) },
       { ico: 'pin', items: [{ n: `${fmt(nLoc)}<small>de ${fmt(items.length)}</small>`, label: 'Situadas en el mapa' }], meter: part(nLoc) },
       { ico: 'quote', gold: true, items: [fbField ? { n: `${fmt(nFb)}<small>de ${fmt(items.length)}</small>`, label: 'Feedback recibido' } : null], meter: part(nFb) },
