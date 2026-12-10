@@ -201,7 +201,7 @@ export class MediaViewer {
     const two = (v) => String(v).padStart(2, '0');
     this.count.textContent = m.placeholder ? '' : `${two(this.idx + 1)} / ${two(n)}`;
     this.kind.textContent = m.placeholder ? '' : video ? 'Vídeo' : 'Imagen';
-    this.name.textContent = m.name || '';
+    this.name.textContent = ''; // el nombre del archivo no se muestra
     this.root.dataset.kind = m.kind;
     this.root.classList.toggle('is-empty', Boolean(m.placeholder));
     this.zoomBtn.hidden = !this.#zoomable();

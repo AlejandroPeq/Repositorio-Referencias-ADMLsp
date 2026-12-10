@@ -206,6 +206,7 @@ function navAuth(state) {
     const name = state.user.fullName || state.user.username;
     const initials = name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
     btn.classList.add('is-on');
+    btn.title = `${name} · Salir`;
     btn.innerHTML = `${state.user.thumbnail ? `<img class="nav__avatar" src="${esc(state.user.thumbnail)}" alt="">` : `<b class="nav__avatar">${esc(initials)}</b>`}<span>${esc(name)} ·</span> Salir`;
     btn.title = `Cerrar la sesión de ${name}`;
     btn.onclick = () => auth.signOut();

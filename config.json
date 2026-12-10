@@ -775,6 +775,75 @@
     "featuredOnly": true,
     "featuredField": "destacado",
     "orderField": "orden_destacado",
-    "label": "Referencias destacadas"
+    "label": "Referencias destacadas",
+    "techFamilies": {
+      "_note": "Capas en las que la ficha agrupa las tecnologías, de arriba abajo. match: expresión regular (sin distinguir mayúsculas). Lo que no encaje va a «Otras».",
+      "families": [
+        {
+          "key": "ai",
+          "name": "Inteligencia artificial",
+          "short": "IA",
+          "match": "^(ia|ai|geoai|geo ?ia)$|inteligencia artificial|asistente|assistant|agente|agent|llm|copilot"
+        },
+        {
+          "key": "apps",
+          "name": "Aplicaciones",
+          "short": "Apps",
+          "match": "experience builder|dashboard|story ?maps?|survey ?123|field maps|quickcapture|instant apps|hub|workforce|web ?app ?builder|sites|urban|indoors|^arcgis apps$|nova|cowork"
+        },
+        {
+          "key": "dev",
+          "name": "Desarrollo",
+          "short": "Desarrollo",
+          "match": "sdk|api|notebook|python|javascript|arcpy|developer|calcite|rest"
+        },
+        {
+          "key": "data",
+          "name": "Datos y análisis",
+          "short": "Datos",
+          "match": "data interop|data pipelines|network analyst|utility network|workflow manager|knowledge|velocity|image|3d|geoevent|big data"
+        },
+        {
+          "key": "desk",
+          "name": "Escritorio",
+          "short": "Escritorio",
+          "match": "arcgis pro|desktop|arcmap|drone2map|cityengine|city engine|site ?scan"
+        },
+        {
+          "key": "platform",
+          "name": "Plataforma",
+          "short": "Plataforma",
+          "match": "arcgis online|enterprise|portal|server|location platform|arcgis platform"
+        }
+      ],
+      "other": "Otras"
+    },
+    "inProgress": "curso|ejecuci|marcha|activ",
+    "scores": {
+      "_note": "Matriz de la ficha: el primer indicador en horizontal y el segundo en vertical, de 1 a 5. quadrants: nombres de los cuadrantes (arriba-derecha, abajo-derecha, arriba-izquierda, abajo-izquierda).",
+      "items": [
+        {
+          "field": "innovacion",
+          "name": "Innovación"
+        },
+        {
+          "field": "complejidad",
+          "name": "Complejidad"
+        }
+      ],
+      "levels": [
+        "Muy baja",
+        "Baja",
+        "Media",
+        "Alta",
+        "Muy alta"
+      ],
+      "quadrants": [
+        "Punteros",
+        "Innovación ágil",
+        "Retos técnicos",
+        "Entrega estándar"
+      ]
+    }
   }
 }

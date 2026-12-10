@@ -241,8 +241,10 @@ async function start() {
   const filled = (b) => b.toggle || (aiMaster && b !== aiMaster && aiNames.includes(b.field.name.toLowerCase()) && !aiOn()) || form.elements[b.ctl]?.value !== '';
 
   form.innerHTML = `
-    <nav class="steps" id="steps" aria-label="Pasos del formulario" style="--cols:${Math.ceil(steps.length / 2)}">
-      ${steps.map((st, k) => `<button type="button" data-go="${k}"><i>${k + 1}</i><span>${esc(st.name)}</span><em class="mono"></em></button>`).join('')}
+    <nav class="steps" id="steps" aria-label="Pasos del formulario"><div class="tl" style="--n:${steps.length}">
+      <span class="tl__rail" aria-hidden="true"><b class="tl__fill"></b><b class="tl__spark"></b></span>
+      ${steps.map((st, k) => `<button type="button" data-go="${k}" style="--k:${k}"><i><b>${k + 1}</b></i><span>${esc(st.name)}</span><em class="mono"></em></button>`).join('')}
+    </div>
     </nav>
     ${steps.map((st, k) => `
       <section class="step${st.kind === 'location' ? ' step--loc' : ''}" data-step="${k}" hidden>
@@ -288,9 +290,15 @@ async function start() {
   const panes = $$('.step', form), tabs = $$('#steps button', form);
   const stepOf = (el) => Number(el.closest('.step')?.dataset.step ?? 0);
   function go(k) {
+    const was = step;
     step = Math.max(0, Math.min(steps.length - 1, k));
     panes.forEach((pn, i) => { pn.hidden = i !== step; });
-    tabs.forEach((t, i) => t.setAttribute('aria-current', i === step ? 'step' : 'false'));
+    tabs.forEach((t, i) => { t.setAttribute('aria-current', i === step ? 'step' : 'false'); t.classList.toggle('is-past', i < step); });
+    // Línea de tiempo: la barra avanza hasta el paso actual y el paso entra desde el lado hacia el que se va
+    $('.tl', form).style.setProperty('--p', steps.length > 1 ? step / (steps.length - 1) : 0);
+    const pn = panes[step];
+    pn.dataset.dir = step < was ? 'back' : 'fwd';
+    pn.classList.remove('is-in'); void pn.offsetWidth; pn.classList.add('is-in');
     tabs[step].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     $('#prev').disabled = step === 0;
     $('#next').hidden = step === steps.length - 1;
@@ -505,7 +513,11 @@ async function start() {
       if (st.kind === 'location') bits.push(loc.next || loc.saved ? 'situada' : 'sin situar');
       if (st.kind === 'media') bits.push(`${stored().filter((m) => !gone.has(m.id)).length + queue.length}`);
       $('em', tabs[k]).textContent = bits.join(' · ');
-      tabs[k].classList.toggle('is-done', st.names.length > 0 && done === st.names.length);
+      // El círculo de cada paso se rellena con lo completado (campos, posición o al menos un adjunto)
+      const media = st.kind === 'media' ? stored().filter((m) => !gone.has(m.id)).length + queue.length : 0;
+      const r = st.names.length ? done / st.names.length : st.kind === 'location' ? Number(Boolean(loc.next || loc.saved)) : st.kind === 'media' ? Number(media > 0) : 0;
+      $('i', tabs[k]).style.setProperty('--r', r.toFixed(3));
+      tabs[k].classList.toggle('is-done', r === 1);
     });
   }
 

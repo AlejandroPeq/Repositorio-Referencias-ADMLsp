@@ -256,6 +256,12 @@ El formulario se reparte en pasos (`config.json → editor.sections`); cada paso
 tiene rellenos y, al guardar, se abre solo el paso donde falte algo obligatorio. Un campo nuevo en el
 servicio aparece sin tocar código en «Otros datos» hasta que se le asigne una sección.
 
+Los pasos se dibujan como una línea de tiempo: una barra luminosa avanza del primero al actual, el
+círculo de cada paso se va rellenando con sus campos completados (posición situada o al menos un
+adjunto en Ubicación e Imágenes) y lleva un check al completarse. Se puede saltar a cualquier paso o ir
+con Anterior/Siguiente; el contenido entra desde el lado hacia el que se avanza. Con
+`prefers-reduced-motion` no hay animaciones.
+
 El panel dorado **Atlas · Autocompletado** aparece plegado y se abre al pulsarlo. Rellena lo previsible de tres maneras: describiendo el
 proyecto en una frase, pulsando una plantilla o partiendo de otra referencia. Solo escribe en campos
 vacíos, marca con ✦ lo que ha puesto y se puede deshacer. Son reglas locales (plantillas, valores de
@@ -356,3 +362,18 @@ tipografías incrustadas y lo pinta en un lienzo.
 - Las redes no ejecutan JavaScript: la dirección pública (`https://alejandropeq.github.io/Repositorio-Referencias-ADMLsp/`) está escrita en cada `<head>`. Si cambia `feedback.publicUrl`, hay que cambiarla también ahí.
 - Para regenerar la imagen: con el servidor local en marcha, `chrome --headless=new --window-size=1200,630 --virtual-time-budget=9000 --screenshot=og-portada.png http://localhost:5173/index.html` y pasarla a JPG.
 - Teams, WhatsApp o LinkedIn guardan la vista previa en caché: un enlace ya compartido puede tardar en cambiar (LinkedIn la refresca con su Post Inspector).
+
+## Ficha de referencia
+
+El botón «Ver proyecto» (si hay `url_publica`) va arriba a la derecha de la ficha, en la línea del antetítulo. La ficha de detalle de Referencias destacadas añade, tras los datos básicos:
+
+- **Avance** (solo en curso, según `references.inProgress` sobre el estado o un `progreso` entre 0 y 100): barra de avance y los meses que quedan hasta `fecha_fin`.
+- **Innovación y complejidad** (`references.scores`, campos de 1 a 5): matriz con la innovación en horizontal y la complejidad en vertical, el proyecto como punto brillante (con guías a sus ejes) y el resto de referencias valoradas del archivo en gris; los cuadrantes se nombran en `scores.quadrants` (Punteros, Innovación ágil, Retos técnicos, Entrega estándar). Al lado, los dos valores con su nivel. Sin los dos valores no se muestra.
+- **IA** (si `implica_ia` es Sí o, sin dato, si alguna tecnología cae en la capa de IA): tarjeta cálida con los dos mundos como círculos que se cruzan (GIS e IA), encendidos según sus campos, y las acciones de IA de cada uno; etiqueta «IA» junto al antetítulo.
+- **Tecnología**, en dos pestañas:
+  - *Huella*: hexágono grande de las seis capas (`references.techFamilies`: IA, Aplicaciones, Desarrollo, Datos y análisis, Escritorio y Plataforma). Cada eje se mide frente a la referencia que más tiene en esa capa, con la media del archivo en discontinuo; debajo, el total de herramientas, las capas cubiertas y la capa en la que más destaca.
+  - *Herramientas*: el catálogo completo (`editor.options.tecnologias` más las que aparezcan en los datos) por capas, encendidas las del proyecto; la barra inferior de cada casilla es lo usada que está en todo el archivo.
+  - Los duplicados («Story Maps» y «StoryMaps», «Survey123» y «Survey 123»…) cuentan una vez.
+- **Servicios prestados**: aparte de la tecnología y antes que ella, en tarjetas con borde de luz, cuántos del catálogo (`editor.options.servicios`) y en cuántas referencias del archivo aparece cada uno.
+
+El visor de imágenes no muestra el nombre del archivo. Con `prefers-reduced-motion` no hay animaciones.

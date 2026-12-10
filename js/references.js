@@ -114,6 +114,216 @@ const setWide = (on) => {
 };
 const viewer = new MediaViewer($('#viewer'), { onWide: () => setWide(!sheet.classList.contains('is-wide')) });
 
+// --- Huella radial de la ficha: seis ejes (cinco capas de tecnología y servicios) frente al archivo
+const RCF = config.references || {};
+const rawOf = (r, name) => { const o = r.rawAttrs || r.attrs || {}, k = Object.keys(o).find((x) => x.toLowerCase() === String(name || '').toLowerCase()); return k ? o[k] : null; };
+const numOf = (r, name) => { const v = rawOf(r, name); return v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v); };
+const isYes = (v) => /^(s[ií]|true|1|yes)$/i.test(String(v ?? '').trim());
+const listOf = (v) => String(v ?? '').split(/[,;]/).map((t) => t.trim()).filter(Boolean);
+const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const FAM = (RCF.techFamilies?.families || []).map((f) => ({ ...f, re: new RegExp(f.match, 'i') }));
+const PF = { progress: config.mine?.fields?.progress || config.insights?.tracking?.progress || 'progreso', start: config.mine?.fields?.start || 'fecha_inicio', end: config.mine?.fields?.end || 'fecha_fin' };
+let every = []; // todas las referencias legibles (no solo las destacadas): escala de cada eje
+
+// «Experience Builder» y «ArcGIS Experience Builder», o «Story Maps» y «StoryMaps», son la misma: se queda el nombre más completo
+function dedupe(list) {
+  const seen = new Map();
+  list.forEach((t) => { const k = fold(t).replace(/^arcgis\s*/, '').replace(/[^a-z0-9]/g, ''); if (!seen.has(k) || t.length > seen.get(k).length) seen.set(k, t); });
+  return [...seen.values()];
+}
+// Capas de tecnología de una referencia (los servicios van aparte: no son herramientas)
+function axesOf(r) {
+  const fam = FAM.map((f) => ({ key: f.key, name: f.name, short: f.short || f.name, items: [] }));
+  const other = [];
+  dedupe(r.technologies || []).forEach((t) => { const k = FAM.findIndex((f) => f.re.test(t)); (k >= 0 ? fam[k].items : other).push(t); });
+  return { axes: fam, other };
+}
+const isAi = (r) => {
+  const AIC = config.insights?.ai, flag = AIC ? rawOf(r, AIC.field) : null;
+  return isYes(flag) || ((flag === null || flag === '') && axesOf(r).axes.some((x) => x.key === 'ai' && x.items.length));
+};
+const keyOf = (t) => fold(t).replace(/^arcgis\s*/, '').replace(/[^a-z0-9]/g, '');
+
+// Pestaña «Huella»: hexágono de capas frente a la referencia que más tiene en cada una y a la media del archivo
+function radar(r) {
+  const { axes } = axesOf(r);
+  const pool = every.length ? every : [r];
+  const all = pool.map((x) => axesOf(x).axes);
+  const max = axes.map((_, i) => Math.max(1, ...all.map((ax) => ax[i].items.length)));
+  const avg = axes.map((_, i) => all.reduce((t, ax) => t + ax[i].items.length, 0) / all.length / max[i]);
+  const val = axes.map((x, i) => x.items.length / max[i]);
+  const W = 560, H = 400, cx = W / 2, cy = H / 2, R = 148, n = axes.length;
+  const pt = (i, k) => { const ang = -Math.PI / 2 + (i / n) * Math.PI * 2; return [cx + Math.cos(ang) * R * k, cy + Math.sin(ang) * R * k]; };
+  const poly = (ks) => ks.map((k, i) => pt(i, Math.max(0.06, k)).map((v) => v.toFixed(1)).join(',')).join(' ');
+  const svg = `<svg class="fp__svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Huella tecnológica" style="--cx:${cx}px;--cy:${cy}px">
+    <defs><radialGradient id="fpFill" cx="50%" cy="50%" r="55%"><stop offset="0" stop-color="var(--c-accent)" stop-opacity="0.05"/><stop offset="1" stop-color="var(--c-accent)" stop-opacity="0.38"/></radialGradient></defs>
+    ${[0.25, 0.5, 0.75, 1].map((k) => `<polygon class="fp__ring${k === 1 ? ' is-out' : ''}" points="${poly(axes.map(() => k))}"/>`).join('')}
+    ${axes.map((_, i) => { const [x, y] = pt(i, 1); return `<line class="fp__ax" x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}"/>`; }).join('')}
+    <polygon class="fp__avg" points="${poly(avg)}"/>
+    <polygon class="fp__area" points="${poly(val)}" fill="url(#fpFill)"/>
+    ${axes.map((x, i) => {
+      const [px, py] = pt(i, Math.max(0.06, val[i])), [lx, ly] = pt(i, 1.16);
+      const anchor = Math.abs(lx - cx) < 12 ? 'middle' : lx > cx ? 'start' : 'end';
+      const dy = ly < cy - R ? -8 : ly > cy + R ? 16 : 5;
+      return `<g class="fp__v${x.key === 'ai' ? ' is-ai' : ''}${x.items.length ? '' : ' is-zero'}" style="--i:${i}">
+        <circle class="fp__halo" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11"/>
+        <circle class="fp__dot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5.5"><title>${esc(`${x.name}: ${x.items.length ? x.items.join(', ') : 'ninguna'}`)}</title></circle>
+        <text class="fp__n" x="${lx.toFixed(1)}" y="${(ly + dy).toFixed(1)}" text-anchor="${anchor}">${esc(x.name)}<tspan class="fp__c" dx="8">${x.items.length}</tspan></text>
+      </g>`;
+    }).join('')}
+  </svg>`;
+  const used = axes.filter((x) => x.items.length).length;
+  const tot = axes.reduce((t, x) => t + x.items.length, 0);
+  const wide = axes.map((x, i) => ({ x, d: val[i] - avg[i] })).sort((p, q) => q.d - p.d)[0];
+  return `${svg}<div class="fp__stats">
+    <p><b>${tot}</b><span>herramientas</span></p>
+    <p><b>${used}<small>/${axes.length}</small></b><span>capas cubiertas</span></p>
+    ${wide && wide.d > 0 ? `<p><b class="is-word">${esc(wide.x.name)}</b><span>donde más destaca</span></p>` : ''}
+    <p class="fp__key mono"><span><i class="is-me"></i>Este proyecto</span><span><i class="is-avg"></i>Media del archivo</span></p>
+  </div>`;
+}
+
+// Pestaña «Herramientas»: el catálogo completo por capas. Encendidas las del proyecto; la barra de cada
+// casilla es el calor de uso en todo el archivo.
+function heat(r) {
+  const mine = new Set(dedupe(r.technologies || []).map(keyOf));
+  const cat = new Map();
+  [...(config.editor?.options?.[config.fields?.technologies || 'tecnologias'] || []), ...(r.technologies || []), ...every.flatMap((x) => x.technologies || [])]
+    .forEach((t) => { const k = keyOf(t); if (k && (!cat.has(k) || t.length > cat.get(k).length)) cat.set(k, t); });
+  const uses = new Map();
+  every.forEach((x) => new Set((x.technologies || []).map(keyOf)).forEach((k) => uses.set(k, (uses.get(k) || 0) + 1)));
+  const top = Math.max(1, ...uses.values());
+  const rows = FAM.map((f) => ({ ...f, tools: [] })).concat({ key: 'other', name: RCF.techFamilies?.other || 'Otras', tools: [] });
+  [...cat.entries()].forEach(([k, t]) => (rows.find((x) => x.re?.test(t)) || rows[rows.length - 1]).tools.push({ k, t, on: mine.has(k), n: uses.get(k) || 0 }));
+  let j = 0;
+  return `<div class="hm">${rows.filter((x) => x.tools.length).map((x) => `
+    <div class="hm__row${x.key === 'ai' ? ' is-ai' : ''}"><span class="hm__fam">${esc(x.short || x.name)}<small class="mono">${x.tools.filter((t) => t.on).length}/${x.tools.length}</small></span>
+      <ul>${x.tools.sort((p, q) => q.on - p.on || q.n - p.n).map((t) => `<li class="${t.on ? 'is-on' : ''}" style="--h:${(t.n / top).toFixed(2)};--j:${j++}" title="${esc(`${t.t} · ${t.on ? 'usada en este proyecto' : 'no usada'} · ${t.n} ${t.n === 1 ? 'referencia' : 'referencias'} del archivo`)}">${esc(t.t.replace(/^ArcGIS\s+/, ''))}<i></i></li>`).join('')}</ul></div>`).join('')}
+    <p class="hm__key mono"><span><i class="is-on"></i>Usada en el proyecto</span><span><i class="is-heat"></i>Uso en el archivo</span></p>
+  </div>`;
+}
+
+function footprint(r) {
+  if (!(r.technologies || []).length) return '';
+  return `<section class="fp" aria-label="Tecnología">
+    <div class="fp__tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-fp="hex">Huella</button><button type="button" role="tab" aria-selected="false" data-fp="heat">Herramientas</button></div>
+    <div class="fp__pane fp__body" data-pane="hex">${radar(r)}</div>
+    <div class="fp__pane" data-pane="heat" hidden>${heat(r)}</div>
+  </section>`;
+}
+
+function servicesHtml(r) {
+  const list = r.services || [];
+  if (!list.length) return '';
+  const cat = config.editor?.options?.[config.fields?.services || 'servicios'] || [];
+  const uses = new Map();
+  every.forEach((x) => new Set(x.services || []).forEach((k) => uses.set(k, (uses.get(k) || 0) + 1)));
+  return `<section class="rsv" aria-label="Servicios prestados">
+    <header class="rsv__head"><p class="eyebrow">Servicios prestados</p>${cat.length ? `<span class="mono">${list.length} de ${cat.length} del catálogo</span>` : ''}</header>
+    <ul>${list.map((x, i) => { const n = uses.get(x) || 0; return `<li style="--i:${i}">
+      <i class="mono">${String(i + 1).padStart(2, '0')}</i><strong>${esc(x)}</strong>
+      ${every.length ? `<small>${n <= 1 ? 'Solo en este proyecto del archivo' : `En ${n} de ${every.length} referencias`}</small>` : ''}</li>`; }).join('')}</ul>
+  </section>`;
+}
+
+// Innovación y complejidad (1-5) como diales; la IA como diagrama de los dos mundos que se cruzan
+function scoresHtml(r) {
+  const SC = RCF.scores || {}, lv = SC.levels || [];
+  const [X, Y] = SC.items || [];
+  const clamp = (v) => (v === null || v <= 0 ? null : Math.max(1, Math.min(5, Math.round(v))));
+  const xv = X ? clamp(numOf(r, X.field)) : null, yv = Y ? clamp(numOf(r, Y.field)) : null;
+  const AIC = config.insights?.ai, ai = isAi(r);
+  const hasM = xv !== null && yv !== null;
+  if (!hasM && !ai) return '';
+  // Matriz: el proyecto frente al resto del archivo. Varias referencias en la misma casilla se reparten en corro.
+  let matrix = '';
+  if (hasM) {
+    const W = 330, H = 250, L = 34, T = 12, S = 270, V = 200, cw = S / 5, ch = V / 5;
+    const px = (v) => L + (v - 0.5) * cw, py = (v) => T + V - (v - 0.5) * ch;
+    const cells = new Map();
+    every.filter((o) => o !== r).forEach((o) => {
+      const ox = clamp(numOf(o, X.field)), oy = clamp(numOf(o, Y.field));
+      if (ox === null || oy === null) return;
+      const k = `${ox},${oy}`; cells.set(k, [...(cells.get(k) || []), o]);
+    });
+    const others = [...cells.entries()].flatMap(([k, list]) => {
+      const [ox, oy] = k.split(',').map(Number), same = ox === xv && oy === yv;
+      return list.map((o, i) => {
+        const n = list.length + (same ? 1 : 0), ang = (i / n) * Math.PI * 2 + (same ? Math.PI / n : 0), rad = n > 1 ? 9 : 0;
+        return `<circle class="mx__o" cx="${(px(ox) + Math.cos(ang) * rad).toFixed(1)}" cy="${(py(oy) + Math.sin(ang) * rad).toFixed(1)}" r="3.5"><title>${esc(`${o.title} · ${X.name} ${ox} · ${Y.name} ${oy}`)}</title></circle>`;
+      });
+    }).join('');
+    const q = SC.quadrants || [];
+    matrix = `<div class="mx">
+      <svg class="mx__svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(`${X.name} ${xv} de 5 y ${Y.name} ${yv} de 5`)}">
+        <rect class="mx__q is-top" x="${L + S / 2}" y="${T}" width="${S / 2}" height="${V / 2}"/>
+        ${[1, 2, 3, 4].map((k) => `<line class="mx__g" x1="${L + k * cw}" y1="${T}" x2="${L + k * cw}" y2="${T + V}"/><line class="mx__g" x1="${L}" y1="${T + k * ch}" x2="${L + S}" y2="${T + k * ch}"/>`).join('')}
+        <line class="mx__mid" x1="${L + S / 2}" y1="${T}" x2="${L + S / 2}" y2="${T + V}"/><line class="mx__mid" x1="${L}" y1="${T + V / 2}" x2="${L + S}" y2="${T + V / 2}"/>
+        <rect class="mx__frame" x="${L}" y="${T}" width="${S}" height="${V}" rx="6"/>
+        <text class="mx__ql" x="${L + S - 8}" y="${T + 16}" text-anchor="end">${esc(q[0] || '')}</text>
+        <text class="mx__ql" x="${L + S - 8}" y="${T + V - 8}" text-anchor="end">${esc(q[1] || '')}</text>
+        <text class="mx__ql" x="${L + 8}" y="${T + 16}">${esc(q[2] || '')}</text>
+        <text class="mx__ql" x="${L + 8}" y="${T + V - 8}">${esc(q[3] || '')}</text>
+        ${[1, 2, 3, 4, 5].map((k) => `<text class="mx__t" x="${px(k)}" y="${T + V + 14}" text-anchor="middle">${k}</text><text class="mx__t" x="${L - 8}" y="${py(k) + 3.5}" text-anchor="end">${k}</text>`).join('')}
+        <text class="mx__ax" x="${L + S}" y="${H - 2}" text-anchor="end">${esc(X.name)} →</text>
+        <text class="mx__ax" x="10" y="${T}" text-anchor="end" transform="rotate(-90 10 ${T})">${esc(Y.name)} →</text>
+        ${others}
+        <g class="mx__me" style="--x:${px(xv)}px;--y:${py(yv)}px">
+          <line class="mx__guide" x1="${px(xv)}" y1="${py(yv)}" x2="${px(xv)}" y2="${T + V}"/><line class="mx__guide" x1="${L}" y1="${py(yv)}" x2="${px(xv)}" y2="${py(yv)}"/>
+          <circle class="mx__pulse" cx="${px(xv)}" cy="${py(yv)}" r="9"/><circle class="mx__dot" cx="${px(xv)}" cy="${py(yv)}" r="7"/>
+        </g>
+      </svg>
+      <div class="mx__read">
+        <p><span>${esc(X.name)}</span><b>${xv}<small>/5</small></b><em>${esc(lv[xv - 1] || '')}</em></p>
+        <p><span>${esc(Y.name)}</span><b>${yv}<small>/5</small></b><em>${esc(lv[yv - 1] || '')}</em></p>
+        <p class="mx__key mono"><i class="is-me"></i>Este proyecto <i class="is-o"></i>Resto del archivo</p>
+      </div>
+    </div>`;
+  }
+  let venn = '';
+  if (ai && AIC) {
+    const acts = listOf(rawOf(r, AIC.actions));
+    const W = (AIC.worlds || []).slice(0, 2).map((w) => ({ ...w, a: acts.filter((x) => (w.actions || []).includes(x)) }))
+      .map((w) => ({ ...w, on: isYes(rawOf(r, w.field)) || w.a.length > 0 }));
+    const rest = acts.filter((x) => !(AIC.worlds || []).some((w) => (w.actions || []).includes(x)));
+    const known = W.some((w) => w.on) || rest.length;
+    venn = `<div class="ai">
+      <svg class="ai__venn" viewBox="0 0 150 96" width="150" height="96" aria-hidden="true">
+        <circle class="ai__c${W[0]?.on || !known ? ' is-on' : ''}" cx="54" cy="48" r="38"/><circle class="ai__c${W[1]?.on || !known ? ' is-on' : ''}" cx="96" cy="48" r="38"/>
+        <text x="36" y="52" text-anchor="middle" class="ai__t">GIS</text><text x="114" y="52" text-anchor="middle" class="ai__t">IA</text><path class="ai__spark" d="M75 34c.6 6 2.8 8.8 10 10.6v.5c-7.2 1.8-9.4 4.6-10 10.6h-.5c-.6-6-2.8-8.8-10-10.6v-.5c7.2-1.8 9.4-4.6 10-10.6z"/>
+      </svg>
+      <div class="ai__txt"><p class="eyebrow">Proyecto con IA</p>
+        ${known ? W.filter((w) => w.on).map((w) => `<p><b>${esc(w.name)}</b>${w.a.length ? ` · ${esc(w.a.join(', '))}` : ''}</p>`).join('') + (rest.length ? `<p><b>${esc(AIC.global?.name || 'Acciones globales')}</b> · ${esc(rest.join(', '))}</p>` : '')
+          : '<p>La inteligencia artificial forma parte de la solución.</p>'}
+      </div></div>`;
+  }
+  return `<section class="sc${ai && hasM ? ' has-ai' : ''}" aria-label="Innovación, complejidad e IA">${matrix}${venn}</section>`;
+}
+
+// Avance (solo en curso): dos barras finas, avance y plazo consumido, y si va por delante o por detrás
+function progressHtml(r) {
+  const p = numOf(r, PF.progress), s = numOf(r, PF.start), e = numOf(r, PF.end);
+  const live = new RegExp(RCF.inProgress || 'curso', 'i').test(r.status || '') || (p !== null && p > 0 && p < 100);
+  const span = s && e && e > s ? Math.max(0, Math.min(1, (Date.now() - s) / (e - s))) : null;
+  if (!live || (p === null && span === null)) return '';
+  const v = p === null ? null : Math.max(0, Math.min(100, p));
+  const left = span !== null ? Math.max(0, Math.round((e - Date.now()) / 2629746000)) : null;
+  const bar = (label, k, cls) => `<div class="pg__row ${cls}"><span>${label}</span><div class="pg__bar" style="--v:${k.toFixed(3)}"><b></b></div><strong class="mono">${Math.round(k * 100)} %</strong></div>`;
+  return `<section class="pg" aria-label="Avance">
+    <p class="eyebrow"><i class="pg__live"></i>En curso${left !== null ? ` · ${left ? `quedan ${left} ${left === 1 ? 'mes' : 'meses'}` : 'último mes'}` : ''}</p>
+    ${v !== null ? bar('Avance', v / 100, 'is-v') : ''}
+  </section>`;
+}
+
+// Pestañas de la tecnología (Huella / Herramientas)
+$('#info').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fp]');
+  if (!b) return;
+  const fp = b.closest('.fp');
+  $$('[data-fp]', fp).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+  $$('.fp__pane', fp).forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.fp; });
+});
+
 function open(k) {
   const r = shown[k];
   if (!r) return;
@@ -125,18 +335,20 @@ function open(k) {
     ['Cliente', r.client], ['Sector', r.sector], ['Año', r.year], ['Ubicación', [r.city, r.country].filter(Boolean).join(', ')],
     ['Duración', r.duration ? `${r.duration} meses` : ''], ['Equipo', r.team ? `${r.team} personas` : ''], ['Estado', r.status],
   ].filter(([, v]) => v !== '' && v !== null && v !== undefined);
-  const group = (label, list) => (list.length
-    ? `<div class="sheet__group"><p class="eyebrow">${label}</p><ul class="tags">${list.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : '');
+  const ai = isAi(r);
+  sheet.classList.toggle('is-ai', ai);
 
   $('#info').innerHTML = `
-    <p class="eyebrow">${esc([r.sector, r.year].filter(Boolean).join(' · '))}</p>
+    <div class="sheet__top"><p class="eyebrow">${esc([r.sector, r.year].filter(Boolean).join(' · '))}${ai ? '<span class="sheet__aitag">IA</span>' : ''}</p>
+      ${/^https?:\/\//i.test(r.url) ? `<a class="btn sheet__go" href="${esc(r.url)}" target="_blank" rel="noopener">Ver proyecto <span>↗</span></a>` : ''}</div>
     <h2 id="sheetTitle">${esc(r.title)}</h2>
     ${r.client ? `<p class="sheet__client">${esc(r.client)}</p>` : ''}
     ${r.description || r.summary ? `<p class="sheet__desc">${esc(r.description || r.summary)}</p>` : ''}
     <dl class="facts">${facts.map(([k2, v]) => `<div><dt>${k2}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-    ${group('Tecnología', r.technologies)}
-    ${group('Servicios', r.services)}
-    ${/^https?:\/\//i.test(r.url) ? `<p><a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">Ver proyecto <span>↗</span></a></p>` : ''}`;
+    ${progressHtml(r)}
+    ${scoresHtml(r)}
+    ${servicesHtml(r)}
+    ${footprint(r)}`;
   $('#info').scrollTop = 0;
 
   if (!sheet.open) {
@@ -216,6 +428,7 @@ $('.viewtoggle').addEventListener('click', (e) => {
 // --- Carga
 try {
   const { items, source } = await loadReferences();
+  every = items;
   // Destacadas (config.references): solo las marcadas, en su orden. La que llega por enlace directo
   // (#ref=…, desde Mis referencias o el Atlas) se enseña aunque no esté destacada.
   const RC = config.references || {};
