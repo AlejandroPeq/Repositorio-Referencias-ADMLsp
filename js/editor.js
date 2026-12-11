@@ -10,7 +10,7 @@
 import { boot, guard, $, $$, esc, toast } from './app.js';
 import { datePickers } from './datepicker.js';
 import { steppers } from './stepper.js';
-import { loadReferences, saveReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor } from './data.js';
+import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor } from './data.js';
 
 useEditableLayer();
 
@@ -257,6 +257,7 @@ async function start() {
       <button class="btn btn--small" type="button" id="next">Siguiente →</button>
       <button class="btn btn--small btn--accent" type="submit" id="save">Guardar <span>→</span></button>
       <button class="btn btn--small btn--ghost" type="button" id="discard">Descartar</button>
+      <button class="btn btn--small btn--danger" type="button" id="del" hidden title="Eliminar esta referencia del servicio">Eliminar</button>
       <span class="sv" id="sv" data-state="locked" role="status">
         <span class="sv__ic" aria-hidden="true">
           <svg class="sv__ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/></svg>
@@ -697,6 +698,8 @@ async function start() {
     if (fbStep) $('#fbRes').hidden = true;
     locAsk += 1;
     if ($('#locFound')) $('#locFound').hidden = true;
+    // Eliminar: solo la persona propietaria del servicio y con una referencia ya guardada
+    $('#del').hidden = !(session.owner && it);
     const allowed = it ? layer.canUpdate : layer.canCreate;
     $('#readonly').hidden = allowed;
     $('#save').disabled = !allowed;
@@ -1101,6 +1104,67 @@ async function start() {
       if (g || u) { dirty = true; shots(); tally(); }
     });
   }
+
+  // --- Eliminar una referencia (persona propietaria del servicio). Confirmación integrada: un diálogo con lo
+  // que se va a borrar, que pide escribir ELIMINAR antes de habilitar el botón. No se puede deshacer.
+  const delDlg = document.createElement('dialog');
+  delDlg.className = 'del';
+  delDlg.setAttribute('aria-labelledby', 'delTitle');
+  document.body.append(delDlg);
+  $('#del').addEventListener('click', () => {
+    const it = item();
+    if (!it || !session.owner) return;
+    const media = (it.images?.length || 0) + (it.videos?.length || 0);
+    delDlg.innerHTML = `
+      <form method="dialog" class="del__box">
+        <span class="del__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.9 12.2a1.6 1.6 0 0 0 1.6 1.5h6a1.6 1.6 0 0 0 1.6-1.5L17.5 7M10 11v6M14 11v6"/></svg></span>
+        <p class="eyebrow">Eliminar referencia · registro ${esc(it.id)}</p>
+        <h2 id="delTitle">${esc(it.title)}</h2>
+        <p class="del__sub">${esc([it.client, it.year].filter(Boolean).join(' · '))}</p>
+        <ul class="del__what">
+          <li>Se borra la referencia del servicio${media ? ` junto con sus <b>${media}</b> ${media === 1 ? 'adjunto' : 'adjuntos'}` : ''}.</li>
+          <li>Deja de verse en Referencias, Mis referencias, Insights y el Atlas.</li>
+          <li>Las valoraciones del cliente guardadas en el servicio de feedback se conservan.</li>
+          <li><b>No se puede deshacer.</b></li>
+        </ul>
+        <label class="del__type"><span class="mono">Escribe ELIMINAR para confirmar</span>
+          <input class="input" name="sure" autocomplete="off" spellcheck="false" aria-describedby="delTitle"></label>
+        <p class="del__err" role="alert" hidden></p>
+        <div class="del__foot">
+          <button class="btn btn--small btn--ghost" value="cancel" type="submit">Cancelar</button>
+          <button class="btn btn--small btn--danger" type="button" data-go disabled>Eliminar definitivamente</button>
+        </div>
+      </form>`;
+    const sure = delDlg.querySelector('[name="sure"]'), goBtn = delDlg.querySelector('[data-go]'), err = delDlg.querySelector('.del__err');
+    sure.addEventListener('input', () => { goBtn.disabled = sure.value.trim().toUpperCase() !== 'ELIMINAR'; });
+    goBtn.addEventListener('click', async () => {
+      goBtn.disabled = true;
+      sure.disabled = true;
+      goBtn.textContent = 'Eliminando…';
+      err.hidden = true;
+      try {
+        await deleteReference(it.id);
+        delDlg.close();
+        dirty = false;
+        data = await loadReferences({ fresh: true });
+        currentId = null;
+        renderList();
+        suggestions();
+        autoSources();
+        fill();
+        go(0);
+        toast(`Referencia eliminada: ${it.title}`, 'ok');
+      } catch (ex) {
+        err.textContent = `No se pudo eliminar: ${ex.message}`;
+        err.hidden = false;
+        goBtn.textContent = 'Eliminar definitivamente';
+        sure.disabled = false;
+        goBtn.disabled = sure.value.trim().toUpperCase() !== 'ELIMINAR';
+      }
+    });
+    delDlg.showModal();
+    sure.focus();
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

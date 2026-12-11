@@ -1,6 +1,6 @@
 // Portada a página completa: ciudad 3D de cristal con viento, relieve y partículas.
 // Los últimos proyectos aparecen como balizas sobre los edificios más altos y, al pulsar
-// «Últimas destacadas» (solo las marcadas como destacadas), en un panel animado que entra desde la derecha.
+// «Últimas referencias» (todas; las destacadas, marcadas), en un panel animado que entra desde la derecha.
 import { boot, loading, $, $$, esc, pad, countUp, toast } from './app.js';
 import { createCity } from './city.js';
 import { ParticleField } from './particles.js';
@@ -115,16 +115,16 @@ if (!locked) try {
   }
 
   const count = config.home?.latestCount || 6;
-  // Solo las destacadas (config.references.featuredOnly), igual que la página de Referencias destacadas
+  // Las últimas referencias, todas; las destacadas llevan su marca
   const RC = config.references || {};
   const starred = (r) => [r.attrs, r.rawAttrs].some((a) => /^(s[ií]|true|1|yes)$/i.test(String(a?.[RC.featuredField || 'destacado'] ?? '').trim()));
-  const recent = (RC.featuredOnly ? items.filter(starred) : [...items]).sort((a, b) => (b.year || 0) - (a.year || 0) || b.id - a.id).slice(0, count);
+  const recent = [...items].sort((a, b) => (b.year || 0) - (a.year || 0) || b.id - a.id).slice(0, count);
   const href = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
   const list = $('#recent');
   loaded();
   list.innerHTML = recent.map((r, k) => `
     <a class="lcard" href="${href(r)}" data-k="${k}" style="--k:${k}">
-      <span class="lcard__img"><img src="${esc(coverFor(r))}" alt="" loading="lazy"><b>${esc(r.year ?? '—')}</b></span>
+      <span class="lcard__img"><img src="${esc(coverFor(r))}" alt="" loading="lazy"><b>${esc(r.year ?? '—')}</b>${starred(r) ? '<i class="star" title="Referencia destacada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.6l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg><span>Destacada</span></i>' : ''}</span>
       <span class="lcard__body">
         <small>${esc([r.client, r.city].filter(Boolean).join(' · '))}</small>
         <strong>${esc(r.title)}</strong>

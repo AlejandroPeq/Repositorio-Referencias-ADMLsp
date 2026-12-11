@@ -112,10 +112,10 @@ const PROG = [
 const inProg = (p, f) => (f === 'none' ? p === null : p !== null && (f === '100' ? p >= 100 : p >= Number(f) && p < Math.min(100, Number(f) + 25)));
 
 // Valoración del cliente: cara de robot según la nota (contento desde 8, neutro desde 5, triste por debajo; apagado sin nota)
-const mood = (v) => (v === null ? 'off' : v >= 8 ? 'happy' : v >= 5 ? 'ok' : 'sad');
+export const mood = (v) => (v === null ? 'off' : v >= 8 ? 'happy' : v >= 5 ? 'ok' : 'sad');
 const MOUTH = { happy: 'M8.5 14.6q3.5 3 7 0', ok: 'M9 15.6h6', sad: 'M8.5 16.6q3.5-3 7 0', off: 'M10 15.6h4' };
 const MOOD = { happy: 'Cliente contento', ok: 'Valoración normal', sad: 'Cliente descontento', off: 'Sin valorar' };
-const robot = (m) => `<svg class="trk__bot" viewBox="0 0 24 24" role="img" aria-label="${MOOD[m]}"><path d="M12 2.6v2.6"/><circle cx="12" cy="2.4" r="1" class="f"/><rect x="4.5" y="5.4" width="15" height="14.2" rx="4.2"/><path d="M2.4 11v3.4M21.6 11v3.4"/>${m === 'off' ? '<path d="M8 10.8h2.4M13.6 10.8H16"/>' : '<circle cx="9.2" cy="10.6" r="1.25" class="f"/><circle cx="14.8" cy="10.6" r="1.25" class="f"/>'}<path d="${MOUTH[m]}"/></svg>`;
+export const robot = (m) => `<svg class="trk__bot" viewBox="0 0 24 24" role="img" aria-label="${MOOD[m]}"><path d="M12 2.6v2.6"/><circle cx="12" cy="2.4" r="1" class="f"/><rect x="4.5" y="5.4" width="15" height="14.2" rx="4.2"/><path d="M2.4 11v3.4M21.6 11v3.4"/>${m === 'off' ? '<path d="M8 10.8h2.4M13.6 10.8H16"/>' : '<circle cx="9.2" cy="10.6" r="1.25" class="f"/><circle cx="14.8" cy="10.6" r="1.25" class="f"/>'}<path d="${MOUTH[m]}"/></svg>`;
 
 /**
  * Lista de seguimiento.

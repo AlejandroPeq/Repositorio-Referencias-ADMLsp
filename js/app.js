@@ -119,19 +119,72 @@ function backLink() {
   }
 }
 
-export function toast(message, kind = 'info') {
+/**
+ * Avisos de las operaciones (guardar, eliminar, exportar, errores…): tarjetas de cristal arriba a la derecha,
+ * bajo el menú, con icono según el tipo, título y detalle, botón de cerrar y una línea que marca el tiempo
+ * que les queda (se detiene al pasar el cursor o con el foco). Como mucho se ven tres; uno igual a otro
+ * visible no se repite, se reinicia.
+ * toast('Referencia eliminada: IDE Jaén', 'ok') → título «Referencia eliminada» y detalle «IDE Jaén»: el texto
+ * antes de los dos puntos hace de título. kind: ok | err | warn | info. opts: {title, detail, ms, action: {label, href | run}}.
+ */
+const TOAST_ICON = {
+  ok: '<circle cx="12" cy="12" r="9"/><path class="toast__draw" pathLength="1" d="M7.8 12.4l2.9 2.9 5.5-5.9"/>',
+  err: '<circle cx="12" cy="12" r="9"/><path d="M12 7.6v5.6"/><circle class="toast__dot" cx="12" cy="16.4" r="1.1"/>',
+  warn: '<path d="M12 3.6l9 15.6H3z"/><path d="M12 9.6v4.4"/><circle class="toast__dot" cx="12" cy="16.9" r="1.05"/>',
+  info: '<path d="M12 2.8c.8 5 3.5 7.7 9.2 9.2-5.7 1.5-8.4 4.2-9.2 9.2-.8-5-3.5-7.7-9.2-9.2 5.7-1.5 8.4-4.2 9.2-9.2z"/>',
+};
+const TOAST_LABEL = { ok: 'Hecho', err: 'Error', warn: 'Atención', info: 'Aviso' };
+export function toast(message, kind = 'info', opts = {}) {
+  if (!TOAST_ICON[kind]) kind = 'info';
   let box = $('.toasts');
   if (!box) {
-    box = document.createElement('div');
+    box = document.createElement('section');
     box.className = 'toasts';
-    box.setAttribute('role', 'status');
+    box.setAttribute('aria-label', 'Avisos');
     document.body.append(box);
   }
+  const text = String(message ?? '');
+  const cut = text.indexOf(': ');
+  const title = opts.title || (cut > 0 && cut < 60 ? text.slice(0, cut) : text);
+  const detail = opts.detail ?? (cut > 0 && cut < 60 && !opts.title ? text.slice(cut + 2) : opts.title ? text : '');
+  const key = `${kind}|${title}|${detail}`;
+  const ms = opts.ms || (kind === 'err' ? 9000 : kind === 'warn' ? 7000 : 4500);
+
+  const same = [...box.children].find((n) => n.dataset.key === key && !n.classList.contains('is-out'));
+  if (same) { same.restart(); return same; }
+
   const t = document.createElement('div');
   t.className = `toast toast--${kind}`;
-  t.textContent = message;
-  box.append(t);
-  setTimeout(() => t.remove(), kind === 'err' ? 8000 : 4000);
+  t.dataset.key = key;
+  t.setAttribute('role', kind === 'err' ? 'alert' : 'status');
+  t.style.setProperty('--ms', `${ms}ms`);
+  t.innerHTML = `
+    <span class="toast__ico" aria-hidden="true"><svg viewBox="0 0 24 24">${TOAST_ICON[kind]}</svg></span>
+    <span class="toast__txt"><span class="toast__k mono">${TOAST_LABEL[kind]}</span><strong>${esc(title)}</strong>${detail ? `<span class="toast__d">${esc(detail)}</span>` : ''}</span>
+    ${opts.action ? `<${opts.action.href ? `a href="${esc(opts.action.href)}"` : 'button type="button"'} class="toast__act mono">${esc(opts.action.label)}</${opts.action.href ? 'a' : 'button'}>` : ''}
+    <button type="button" class="toast__x" aria-label="Cerrar aviso"><span aria-hidden="true"></span></button>
+    <i class="toast__t" aria-hidden="true"></i>`;
+  let left = ms, t0 = 0, timer = 0;
+  const close = () => {
+    if (t.classList.contains('is-out')) return;
+    clearTimeout(timer);
+    t.classList.add('is-out');
+    setTimeout(() => t.remove(), 320);
+  };
+  const run = () => { t0 = performance.now(); timer = setTimeout(close, left); t.classList.remove('is-held'); };
+  const hold = () => { clearTimeout(timer); left = Math.max(800, left - (performance.now() - t0)); t.classList.add('is-held'); };
+  t.restart = () => { clearTimeout(timer); left = ms; const bar = $('.toast__t', t); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; t.classList.remove('is-bump'); void t.offsetWidth; t.classList.add('is-bump'); run(); };
+  t.addEventListener('mouseenter', hold);
+  t.addEventListener('mouseleave', run);
+  t.addEventListener('focusin', hold);
+  t.addEventListener('focusout', run);
+  $('.toast__x', t).addEventListener('click', close);
+  if (opts.action?.run) $('.toast__act', t).addEventListener('click', () => { opts.action.run(); close(); });
+  box.prepend(t);
+  // Como mucho tres a la vez: el más antiguo se va
+  [...box.children].filter((n) => !n.classList.contains('is-out')).slice(3).forEach((n) => n.querySelector('.toast__x')?.click());
+  run();
+  return t;
 }
 
 /** Cuenta animada hasta un número. */
@@ -289,7 +342,7 @@ async function nudges(config, box) {
     .sort((a, b) => (Number(a.attrs?.[n.orderField || 'orden_destacado']) || 99) - (Number(b.attrs?.[n.orderField || 'orden_destacado']) || 99)).slice(0, 3);
   const msgs = [
     ...latest.map((r, k) => ({ tag: k ? 'También reciente' : 'Lo último que hemos hecho', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
-    ...starred.filter((r) => !latest.includes(r)).map((r) => ({ tag: 'Proyecto destacado', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
+    ...starred.filter((r) => !latest.includes(r)).map((r) => ({ tag: 'Referencia destacada', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
   ];
   // Se alternan uno reciente y uno destacado, empezando cada vez por donde se quedó la sesión
   const order = [];
@@ -370,7 +423,7 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
     nav.prepend(logo);
   }
   $$('[data-org]').forEach((n) => { n.textContent = config.site.organization || ''; });
-  const refLabel = config.references?.label || (config.references?.featuredOnly === false ? 'Referencias' : '');
+  const refLabel = config.references?.label || '';
   if (refLabel) $$('[data-label="references"]').forEach((n) => { n.textContent = refLabel; });
   $$('[data-year]').forEach((n) => { n.textContent = new Date().getFullYear(); });
   const page = document.body.dataset.page;
@@ -418,7 +471,7 @@ export function blocked(error) {
  * Devuelve true cuando se puede continuar.
  * Es una barrera de interfaz: lo que protege los datos es que la capa editable sea privada.
  */
-export function guard(config, session, { insights = false, editor = false } = {}) {
+export function guard(config, session, { insights = false, editor = false, reason = '' } = {}) {
   const gate = $('#gate'), app = $('#app');
   if (session.signedIn && (!insights || session.insights) && (!editor || session.editor)) {
     gate.remove();
@@ -429,9 +482,9 @@ export function guard(config, session, { insights = false, editor = false } = {}
   const actions = $('.gate__actions', gate);
   if (session.signedIn) {
     // Sesión válida, pero la página está reservada a la persona propietaria del servicio.
-    $('.lede', gate).textContent = editor
+    $('.lede', gate).textContent = reason || (editor
       ? 'Esta sección está reservada al equipo que mantiene las referencias (el grupo de edición de ArcGIS). Tu sesión sigue abierta para el resto de la web.'
-      : 'Esta sección está reservada al grupo de Insights de la organización en ArcGIS. Tu sesión sigue abierta para el resto de la web.';
+      : 'Esta sección está reservada al grupo de Insights de la organización en ArcGIS. Tu sesión sigue abierta para el resto de la web.');
     actions.innerHTML = '<a class="btn btn--accent" href="referencias.html">Ir a referencias <span>→</span></a><a class="btn btn--ghost" href="agent_map.html">Abrir el agente</a>';
     return false;
   }

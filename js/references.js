@@ -53,13 +53,17 @@ const perRow = () => (huge.matches ? 7 : wide.matches ? 5 : mid.matches ? 3 : 1)
 // Resumen de adjuntos de una referencia: «3 img · 1 vídeo»
 const mediaTag = (r) => [r.images.length && `${r.images.length} img`, r.videos.length && `${r.videos.length} vídeo${r.videos.length > 1 ? 's' : ''}`].filter(Boolean).join(' · ');
 
+// Marca de las referencias destacadas
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.6l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/></svg>';
+const starTag = (r) => (r._star ? `<span class="star" title="Referencia destacada">${STAR}<span>Destacada</span></span>` : '');
+
 const slat = (r, k, open) => `
-  <a class="slat${open ? ' is-open' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
+  <a class="slat${open ? ' is-open' : ''}${r._star ? ' is-star' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
     <img class="slat__img" src="${esc(coverFor(r))}" alt="" loading="lazy">
-    <span class="slat__spine"><span class="mono">${pad(k + 1)}</span><b>${esc(r.title)}</b><span class="mono">${esc(r.year ?? '')}</span></span>
+    <span class="slat__spine"><span class="mono">${pad(k + 1)}</span>${r._star ? `<i class="star star--mini" title="Referencia destacada">${STAR}</i>` : ''}<b>${esc(r.title)}</b><span class="mono">${esc(r.year ?? '')}</span></span>
     <span class="slat__body">
       <span class="slat__meta mono">${[pad(k + 1), r.sector, r.year, mediaTag(r)].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
-      <h2>${esc(r.title)}</h2>
+      ${starTag(r)}<h2>${esc(r.title)}</h2>
       <p>${esc([r.client, r.city].filter(Boolean).join(' · '))}</p>
       <ul class="tags">${r.technologies.slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
       <span class="slat__go mono">Ver ficha →</span>
@@ -67,8 +71,8 @@ const slat = (r, k, open) => `
   </a>`;
 
 const lrow = (r, k) => `
-  <a class="lrow" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
-    <span class="mono">${pad(k + 1)}</span><h2>${esc(r.title)}</h2><p>${esc(r.client)}</p>
+  <a class="lrow${r._star ? ' is-star' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
+    <span class="mono">${pad(k + 1)}</span><h2>${esc(r.title)}${r._star ? ` <i class="star star--mini" title="Referencia destacada">${STAR}</i>` : ''}</h2><p>${esc(r.client)}</p>
     <span class="mono">${esc(r.sector)}</span><span class="mono">${esc(r.year ?? '')}</span>
   </a>`;
 
@@ -76,7 +80,7 @@ function render() {
   const q = norm(state.q.trim());
   shown = all
     .filter((r) => (!state.sector || r.sector === state.sector) && (!state.year || String(r.year) === state.year) && (!q || r._hay.includes(q)))
-    .sort(sorters[state.sort]);
+    .sort((a, b) => (b._star - a._star) || (a._star && b._star ? a._ord - b._ord : 0) || sorters[state.sort](a, b));
 
   $('#shown').textContent = shown.length;
   $('#count').textContent = pad(shown.length);
@@ -341,7 +345,7 @@ function open(k) {
   sheet.classList.toggle('is-ai', ai);
 
   $('#info').innerHTML = `
-    <div class="sheet__top"><p class="eyebrow">${esc([r.sector, r.year].filter(Boolean).join(' · '))}${ai ? '<span class="sheet__aitag">IA</span>' : ''}</p>
+    <div class="sheet__top"><p class="eyebrow">${esc([r.sector, r.year].filter(Boolean).join(' · '))}${ai ? '<span class="sheet__aitag">IA</span>' : ''}${r._star ? starTag(r) : ''}</p>
       ${/^https?:\/\//i.test(r.url) ? `<a class="btn sheet__go" href="${esc(r.url)}" target="_blank" rel="noopener">Ver proyecto <span>↗</span></a>` : ''}</div>
     <h2 id="sheetTitle">${esc(r.title)}</h2>
     ${r.client ? `<p class="sheet__client">${esc(r.client)}</p>` : ''}
@@ -437,19 +441,13 @@ $('.viewtoggle').addEventListener('click', (e) => {
 try {
   const { items, source } = await loadReferences();
   every = items;
-  // Destacadas (config.references): solo las marcadas, en su orden. La que llega por enlace directo
-  // (#ref=…, desde Mis referencias o el Atlas) se enseña aunque no esté destacada.
+  // Se enseñan todas las referencias. Las destacadas (config.references.featuredField) van primero, en su
+  // orden (orderField), y llevan su marca; el resto sigue el orden elegido.
   const RC = config.references || {};
-  const linked = decodeURIComponent((location.hash.match(/ref=([^&]+)/) || [])[1] || '');
   const yesF = (v) => /^(s[ií]|true|1|yes)$/i.test(String(v ?? '').trim());
   const starred = (r) => yesF(r.attrs?.[RC.featuredField || 'destacado']) || yesF(r.rawAttrs?.[RC.featuredField || 'destacado']);
-  const pool = RC.featuredOnly && !EMBED ? items.filter((r) => starred(r) || String(r.id) === linked) : items;
-  if (RC.featuredOnly) {
-    const ord = (r) => Number(r.attrs?.[RC.orderField || 'orden_destacado']) || 999;
-    pool.sort((a, b) => ord(a) - ord(b));
-    $('#refsTitle').innerHTML = `Destaca<span class="hl">das</span><sup id="count">000</sup>`;
-  }
-  all = pool.map((r) => ({ ...r, _hay: haystack(r) }));
+  const ord = (r) => Number(r.attrs?.[RC.orderField || 'orden_destacado'] ?? r.rawAttrs?.[RC.orderField || 'orden_destacado']) || 999;
+  all = items.map((r) => ({ ...r, _hay: haystack(r), _star: starred(r), _ord: starred(r) ? ord(r) : 0 }));
   $('#total').textContent = all.length;
   $('#demo').hidden = source !== 'demo';
 

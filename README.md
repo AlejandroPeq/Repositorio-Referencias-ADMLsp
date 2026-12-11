@@ -10,7 +10,7 @@ en ArcGIS Online; el sitio es estático, sin build ni dependencias que instalar.
 |---|---|---|
 | `index.html` | Abierta; los datos, solo con sesión | Portada a página completa, sin scroll: una ciudad 3D de edificios de cristal sobre un relieve de curvas de nivel, con corrientes de viento y partículas que reaccionan al puntero. Los últimos proyectos aparecen como balizas sobre la ciudad. |
 | `referencias.html` | Con sesión y acceso al servicio | Galería en franjas: cada fila es un abanico de láminas que se abren al pasar por ellas. Con búsqueda, filtros, vista de lista y ficha de detalle con las imágenes adjuntas. |
-| `mis-referencias.html` | Cualquier persona con sesión | Mis referencias: las referencias en las que quien entra es responsable o forma parte del equipo, con indicadores clave, lista por estado y calendario. La persona propietaria ve todo el equipo y puede elegir a cualquiera |
+| `mis-referencias.html` | Grupo de gestión (`arcgis.editorsGroupId`) y propietario del servicio | Mis referencias: las referencias que quien entra ha creado o editado (campos Creator y Editor), con indicadores clave, lista por estado y calendario. La persona propietaria ve todo el equipo y puede elegir a cualquiera |
 | `insights.html` | Grupo de Insights o propietario | Insights en pestañas (Seguimiento, Tecnología, Visión IA y Calidad de los Datos), siempre sobre las referencias dadas de alta |
 | `editor.html` | Propietario o grupo de edición | Alta y modificación de referencias por pasos: los campos de la capa repartidos en secciones, autocompletado con plantillas, ubicación sobre un mapa de ArcGIS, imágenes y vídeos, y el enlace de valoración para el cliente. |
 | `feedback.html` | Cliente, sin sesión, con su enlace | Valoración del proyecto: nota de 0 a 10, comentario y permiso para citarlo. Se da de alta en un servicio aparte, público y solo de altas. |
@@ -37,6 +37,7 @@ en ArcGIS Online; el sitio es estático, sin build ni dependencias que instalar.
 │   ├── charts.js          Gráficos sin dependencias
 │   ├── peek.js            Fichas que se abren encima de la página (Insights, Mis referencias y Atlas)
 │   ├── activity.js        Altas y actualizaciones: ritmo, líneas de vida y calendario
+│   ├── icons.js           Iconos animados de los indicadores (Insights y Mis referencias)
 │   └── home.js · references.js · insights.js · editor.js
 └── resources/
     ├── images/ · videos/ · fonts/
@@ -72,7 +73,7 @@ apaga solo al indicar la capa real, o poniendo `demo.enabled` a `false`.
 | `arcgis.itemId` | Identificador del elemento del servicio en el portal. La web obtiene de él la dirección de la capa (`arcgis.layerIndex`, por defecto 0). El servicio es privado: los datos solo se leen con sesión iniciada y con una cuenta que tenga acceso a él. |
 | `arcgis.editItemId` | Identificador de la capa editable y privada. Insights y Editor la usan con sesión iniciada; Referencias, portada y Atlas leen `itemId` (la vista de solo lectura, también privada). |
 | `arcgis.featureLayerUrl` | Alternativa a `itemId` (tiene prioridad): URL directa de la capa, terminada en el índice: `…/FeatureServer/0`. |
-| `home.latestCount` | Cuántos proyectos muestra el panel «Últimas destacadas» de la portada. Con `references.featuredOnly` solo entran las marcadas como destacadas (y las balizas de la ciudad salen de ellas). |
+| `home.latestCount` | Cuántas referencias muestra el panel «Últimas referencias» de la portada (todas, las más recientes; las destacadas llevan su marca). Las balizas de la ciudad salen de ellas. |
 | `insights.ai` | Campos de la capa de los que sale toda la pestaña Visión IA de Insights: `field` (Sí/No, implica IA), `actions` (lista de acciones de IA) y `worlds` (nombre, lema y campo Sí/No de cada mundo: «IA en el GIS» y «GIS en la IA»). No se interpreta ningún texto. |
 | `editor.aiBlock` | Campos que el Editor agrupa en la caja dorada «Inteligencia artificial» (los Sí/No salen como conmutadores; el primero gobierna el resto). Las opciones de `acciones_ia` salen de `insights.ai`. |
 | `home.terms` | Términos que flotan sobre la ciudad de la portada (IA, gemelo digital…). Hasta 16; lista vacía para no mostrar ninguno. |
@@ -183,13 +184,17 @@ Los adjuntos de cada referencia se clasifican por su tipo: imágenes (JPG, PNG, 
 
 Para que un vídeo se vea en cualquier navegador conviene MP4 con H.264 o WebM. El editor admite ambos tipos de adjunto.
 
+## Avisos de las operaciones
+
+`toast(texto, tipo)` en `js/app.js`, para toda la web (guardar, eliminar, consolidar feedback, exportar, errores del agente…). Tarjetas de cristal arriba a la derecha, bajo el menú, con icono y tono según el tipo (`ok` hecho, `err` error, `warn` atención, `info` aviso), título y detalle (el texto antes de «: » hace de título), botón de cerrar y una línea que marca el tiempo restante: se detiene al pasar el cursor o con el foco. Los errores duran más y se anuncian como alerta para lectores de pantalla. Se ven como mucho tres; un aviso igual a otro visible no se repite, se reinicia. Admite `{title, detail, ms, action: {label, href | run}}` como tercer argumento.
+
 ## Acceso por perfiles
 
 - **Sin sesión**: solo la portada, sin cifras ni proyectos, y la invitación a entrar. No se pide ningún dato al servicio. Abrir `referencias.html` sin sesión lleva a la portada y, al entrar, se vuelve a la referencia a la que se iba.
 - **Con sesión de ArcGIS y acceso al servicio**: Referencias, los datos de la portada y Atlas (`agent_map.html`) con su lanzador flotante.
 - **Grupo de Insights** (`arcgis.insightsGroupId`): además, Insights. Como Insights lee la capa editable, el grupo necesita tenerla compartida.
 - **Propietario del servicio** (`arcgis.editItemId` o, si no hay, `arcgis.itemId`): Insights y Editor siempre.
-- **Grupo de edición** (`arcgis.editorsGroupId`, puede ser privado): además de lo anterior con sesión, el Editor. La pertenencia se lee de los grupos de la cuenta al iniciar sesión; es una barrera de interfaz, lo que de verdad autoriza a guardar es que la capa editable esté compartida con ese grupo con permiso de edición.
+- **Grupo de edición o gestión** (`arcgis.editorsGroupId`, puede ser privado): además de lo anterior con sesión, el Editor y Mis referencias (sin el grupo, el enlace del menú no aparece y la página muestra el aviso de acceso reservado). La pertenencia se lee de los grupos de la cuenta al iniciar sesión; es una barrera de interfaz, lo que de verdad autoriza a guardar es que la capa editable esté compartida con ese grupo con permiso de edición.
 
 La web oculta los enlaces y cierra las páginas según el perfil, pero eso es solo interfaz: lo que protege de verdad los datos es que la capa editable sea privada en ArcGIS Online.
 
@@ -260,6 +265,8 @@ Editor ofrece la suma de las tres listas; una acción añadida a mano se trata c
 Cualquier `<select>` del sitio se muestra con un desplegable propio (`js/select.js`), acorde con el resto de la interfaz. El `<select>` nativo sigue debajo como fuente de verdad, así que el código lo usa igual que siempre (`value`, evento `change`).
 
 ## Editor por pasos y autocompletado
+
+- **Eliminar una referencia** (solo la persona propietaria del servicio): botón «Eliminar» en la barra inferior al tener abierta una referencia guardada. Abre un diálogo con lo que se va a borrar (título, cliente, número de adjuntos) y pide escribir ELIMINAR antes de habilitar «Eliminar definitivamente». Borra con `applyEdits` (`deletes`), por POST con el token. Las capacidades del servicio no incluyen el borrado; quien es propietario puede hacerlo igualmente, y si ArcGIS lo rechaza se muestra su mensaje en el diálogo. Las valoraciones del servicio de feedback no se tocan.
 
 El formulario se reparte en pasos (`config.json → editor.sections`); cada paso muestra cuántos campos
 tiene rellenos y, al guardar, se abre solo el paso donde falte algo obligatorio. Un campo nuevo en el
@@ -338,8 +345,10 @@ tipografías incrustadas y lo pinta en un lienzo.
 
 ## Mis referencias (`mis-referencias.html`)
 
-- **Quién es quién**: el nombre completo de la cuenta de ArcGIS se compara con el texto de los campos `responsable` y `equipo` (separados por comas, punto y coma o «y»). No distingue mayúsculas ni tildes, y basta con nombre y primer apellido: «Inés Teniente» coincide con «Inés Teniente García». Un nombre de pila suelto no coincide.
-- **Filtros por persona**: solo para la persona propietaria. Al elegir a alguien puede filtrar por papel (todas, responsable o equipo) y usar los filtros de responsable y equipo de la lista. El resto ve únicamente sus referencias, sin esos filtros.
+- **Acceso**: solo el grupo de gestión de las referencias (`arcgis.editorsGroupId`, el mismo que el Editor) y la persona propietaria del servicio. Como ese grupo lee el servicio principal, siempre se tiene la fecha de alta.
+
+- **Quién es quién**: una persona ve las referencias que ha **creado o editado**, según los campos `Creator` (alta) y `Editor` (última edición) de la capa. Esos campos guardan el usuario de ArcGIS, que se traduce a su nombre completo consultando el portal (por POST con el token). Como la capa solo guarda la última edición, una referencia deja de contar como «editada» por alguien si después la edita otra persona (salvo que la haya creado). Las personas del selector son quienes han creado o editado alguna referencia.
+- **Filtros por persona**: solo para la persona propietaria. Al elegir a alguien puede ver todas sus referencias, solo las creadas o solo las editadas, y usar los filtros de la lista.
 - **Propietario del servicio**: ve todas las referencias y elige a cualquier persona del selector (la lista sale de `editor.options.equipo` más los nombres que aparecen en las referencias). La persona elegida queda en la dirección (`#persona=…`).
 - **Perfil** (franja bajo la barra de filtros, sobre los indicadores): avatar (la foto de ArcGIS de quien ha entrado; si no, sus iniciales en un hexágono), referencias, clientes, sectores y destacadas (las suyas marcadas en `references.featuredField`). Un hexágono con las seis tecnologías o los seis servicios más frecuentes (se cambia con los botones): cada vértice es el % de sus referencias que lo usan, y la línea discontinua, la media del equipo. Debajo, lo más frecuente de la otra dimensión con su nivel: Experto (60 % o más de sus referencias), Avanzado (30 % o más) o Iniciado.
 - **Los dos mundos de la IA**: el mismo gráfico de Insights → Visión IA (`insights.ai`), con las referencias de la persona. Hay también un indicador «Con IA».
@@ -352,16 +361,15 @@ tipografías incrustadas y lo pinta en un lienzo.
 - **Datos**: quien pertenece a Insights o Editor lee el servicio principal; el resto, la vista. Si la vista no expone `responsable` o `equipo`, la página lo explica.
 - Es un filtro de interfaz, no de seguridad: quien tiene sesión puede leer la vista entera igualmente (como en Referencias).
 
-## Referencias destacadas (`referencias.html`)
+## Referencias (`referencias.html`)
 
-- `config.json → references`: `featuredOnly: true` enseña solo las referencias con `destacado` = Sí, ordenadas por `orden_destacado`; con `false` enseña todas. `label` es el texto del menú («Referencias destacadas»).
-- Una referencia que llega por enlace directo (`#ref=…`, desde Mis referencias o el Atlas) se enseña aunque no esté destacada.
+- Se enseñan **todas** las referencias dadas de alta. Destacar sirve para priorizar: las que tienen `destacado` = Sí (`config.json → references.featuredField`) van primero, en el orden de `orden_destacado` (`orderField`), sea cual sea la ordenación elegida, y llevan la marca «★ Destacada» en la lámina, en la lista, en la ficha y en «Últimas referencias» de la portada. `label` es el texto del menú («Referencias»).
 
 ## Mis referencias: últimos cambios
 
 - Lista agrupada **por cliente** (por defecto) o **por estado**: cada grupo se despliega con animación y resume estados, progreso, retrasos, valoración y horas.
 - Hexágono con tres pestañas: Tecnologías, Servicios e **IA** (todas las acciones de IA de `insights.ai`, aunque estén a cero, en tono cálido claro).
-- Indicadores en una sola fila: referencias, abiertas y finalizadas, con retraso, progreso medio, con IA y valoración media.
+- **Indicadores**, todos sobre referencias, con su icono animado (`js/icons.js`, los mismos de Insights) y el mismo formato: cifras arriba y, al pie, una barra repartida con su leyenda en porcentajes, a la misma altura en todas las fichas. Cada ficha se adapta a su propio ancho (container queries): las etiquetas reservan dos líneas para que cifras, etiquetas y barras queden alineadas entre fichas, y la leyenda nunca se sale (en fichas estrechas usa su texto corto, por ejemplo «T1» en vez de «T1 · ene – mar», y si aun así no cabe se recorta). Mismos indicadores para todo el equipo y para una persona: con una persona, sobre las referencias que ha creado o editado; las altas, solo las que ha creado. Referencias (o referencias creadas) con su reparto en cifras y en la barra: destacadas / sin destacar; **referencias con IA**, destacadas en el tono de la IA, con las que están en los dos mundos (con IA / sin IA); **altas** en el mes, el trimestre y el año en curso, repartidas entre los cuatro trimestres del año (el actual resaltado; solo si la capa trae la fecha de alta); y **valoración media de los clientes** con la cara del robot de los listados según la nota (contento desde 8, neutro desde 5, triste por debajo) y las referencias valoradas (valoradas / sin valorar).
 - Vista previa sin barra superior; el aviso de vista previa trae el botón para salir.
 - **Vistas en pestañas**: Referencias, Calendario y Visión IA en un solo panel (una a la vez, sin scroll largo). La pestaña queda en la dirección (`#vista=cal`, `#vista=ai`); las que no tienen datos no aparecen.
 - **Filtrar desde el perfil**: pulsar un vértice del hexágono, una de las tecnologías o servicios de la derecha, o una línea del gráfico de IA filtra las vistas a las referencias que la tienen (la de IA abre la lista). El filtro se ve junto a las pestañas y se quita con ×. Los indicadores y el perfil no cambian.

@@ -325,6 +325,25 @@ export async function saveReference(values, id = null, extra = {}) {
   return res.objectId ?? id;
 }
 
+/**
+ * Elimina una referencia (y, con ella, sus adjuntos). Solo se ofrece a la persona propietaria del servicio:
+ * las capacidades del servicio no incluyen el borrado, pero ArcGIS deja editar a quien es propietario
+ * aunque la capacidad esté desactivada. Si el servicio lo rechaza, se devuelve su mensaje.
+ */
+export async function deleteReference(id) {
+  const { layer, source, items } = await loadReferences();
+  if (source === 'demo') {
+    const store = items.filter((r) => r.id !== id).map(({ raw, attrs, rawAttrs, media, videos, ...rest }) => rest);
+    sessionStorage.setItem(DEMO_KEY, JSON.stringify(store.map((r) => ({ ...r, images: r.images.filter((im) => !im.url.startsWith('blob:')) }))));
+    cache = null;
+    return;
+  }
+  const j = await rest(`${layer.url}/applyEdits`, { deletes: String(id) }, new URLSearchParams());
+  const res = j.deleteResults?.[0];
+  if (!res?.success) throw new Error(res?.error?.description || 'El servicio rechazó la eliminación');
+  cache = null;
+}
+
 /** Adjunta una imagen o un vídeo a una referencia. */
 export async function addImage(id, file) {
   const { layer, source } = await loadReferences();

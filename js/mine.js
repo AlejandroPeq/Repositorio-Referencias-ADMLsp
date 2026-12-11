@@ -1,10 +1,12 @@
-// Mis referencias (privado: cualquier persona con sesión). Las referencias en las que quien ha iniciado
-// sesión es responsable o forma parte del equipo, con sus indicadores clave, la lista por estado y el
-// calendario. La persona se reconoce por su nombre completo de ArcGIS frente al texto de los campos
-// «responsable» y «equipo». La persona propietaria del servicio ve todo y puede elegir a cualquiera.
+// Mis referencias (privado: grupo de gestión y persona propietaria). Las referencias que quien ha iniciado
+// sesión ha creado o editado (campos Creator y Editor de la capa: alta y última edición), con sus
+// indicadores, la lista, el calendario y Visión IA. El usuario de ArcGIS de esos campos se traduce a su
+// nombre completo. La persona propietaria del servicio ve todo y puede elegir a cualquiera.
 import { boot, guard, $, esc, fmt, toast } from './app.js';
 import { loadReferences, useEditableLayer } from './data.js';
-import { tracking } from './tracking.js';
+import { auth } from './auth.js';
+import { tracking, robot, mood } from './tracking.js';
+import { ICONS } from './icons.js';
 import { gantt, worlds } from './charts.js';
 import { cap } from './cap.js';
 import { activity, stamps } from './activity.js';
@@ -38,7 +40,8 @@ function wind() {
 }
 
 const { config, session, loaded } = await boot({ gated: true, wait: 'Buscando tus referencias', hold: true });
-if (guard(config, session)) { wind(); start().catch((e) => { loaded(); toast(e.message, 'err'); }); }
+// Solo para el grupo de gestión de referencias (arcgis.editorsGroupId) y la persona propietaria del servicio
+if (guard(config, session, { editor: true, reason: 'Mis referencias está reservada al grupo de gestión de las referencias en ArcGIS. Tu sesión sigue abierta para el resto de la web.' })) { wind(); start().catch((e) => { loaded(); toast(e.message, 'err'); }); }
 else loaded();
 
 async function start() {
@@ -66,9 +69,9 @@ async function start() {
   const hoursField = fields.has(String(F.hours).toLowerCase());
   const now = Date.now();
 
-  if (!fields.has(F.lead) && !fields.has(F.crew)) {
+  if (![...fields.keys()].some((k) => /^(creator|editor)$/.test(k))) {
     $('#mineNone').hidden = false;
-    $('#mineNoneSay').textContent = 'La capa de referencias que puedes consultar no incluye los campos «responsable» ni «equipo». Pide a quien la administra que los muestre en la vista.';
+    $('#mineNoneSay').textContent = 'La capa de referencias no registra quién crea y edita cada referencia (campos Creator y Editor). Pide a quien la administra que active el seguimiento de ediciones.';
     return;
   }
 
@@ -95,9 +98,17 @@ async function start() {
       worlds: new Set(is ? WORLDS.filter((w) => yes(rawOf(x.r, w.field))).map((w) => w.key) : []) };
   });
 
-  // Personas: las del equipo configurado más las que aparecen en las referencias
+  // Quién creó (Creator) y quién editó por última vez (Editor) cada referencia: usuarios de ArcGIS que se
+  // traducen a su nombre completo. Una persona ve las referencias que ha creado o editado.
+  const creatorOf = (x) => stamps(x.r).creator || '', editorOf = (x) => stamps(x.r).editor || '';
+  const userName = await auth.fullNames(rows.flatMap((x) => [creatorOf(x), editorOf(x)])).catch(() => new Map());
+  const isUser = (u, who) => Boolean(u) && ((session.user?.username && u === session.user.username && samePerson(who, me)) || samePerson(userName.get(u) || u, who));
+  const madeBy = (x, who) => isUser(creatorOf(x), who);
+  const editedBy = (x, who) => isUser(editorOf(x), who);
+
+  // Personas: quienes han creado o editado alguna referencia
   const people = [];
-  [...(config.editor?.options?.[F.crew] || []), ...rows.flatMap((x) => [x.lead, ...x.team])].forEach((p) => {
+  [...userName.values()].forEach((p) => {
     if (p && !people.some((q) => samePerson(q, p))) people.push(p);
   });
   people.sort((a, b) => a.localeCompare(b, 'es'));
@@ -105,7 +116,8 @@ async function start() {
   const me = session.user?.fullName || session.user?.username || '';
   const meInTeam = people.find((p) => samePerson(p, me)) || me;
   const owner = Boolean(session.owner);
-  const roleOf = (x, who) => (samePerson(x.lead, who) ? 'lead' : x.team.some((t) => samePerson(t, who)) ? 'team' : null);
+  // Papel de una persona en una referencia: la ha creado o (sin haberla creado) la ha editado por última vez
+  const roleOf = (x, who) => (madeBy(x, who) ? 'made' : editedBy(x, who) ? 'edit' : null);
 
   // La persona propietaria elige a quién ver (por defecto, todo el equipo); el resto se ve a sí misma
   const whoSel = $('#mineWho');
@@ -122,7 +134,7 @@ async function start() {
     const asked = decodeURIComponent((location.hash.match(/persona=([^&]+)/) || [])[1] || '');
     whoSel.value = people.includes(asked) ? asked : '';
   }
-  const ROLES = [{ key: 'all', label: 'Todas' }, { key: 'lead', label: 'Responsable' }, { key: 'team', label: 'Equipo' }];
+  const ROLES = [{ key: 'all', label: 'Todas' }, { key: 'made', label: 'Creadas' }, { key: 'edit', label: 'Editadas' }];
   let role = 'all';
   const roleBox = $('#mineRole');
   const drawRoles = () => { roleBox.innerHTML = ROLES.map((x) => `<button type="button" class="chip" data-role="${x.key}" aria-pressed="${x.key === role}">${x.label}</button>`).join(''); };
@@ -135,12 +147,20 @@ async function start() {
 
   const pct = (v) => `${fmt(Math.round(v))}<small>%</small>`;
   const day = (t) => new Date(t).toLocaleDateString(config.site.locale || 'es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
-  const kpi = (items, { meter, gold } = {}) => {
+  // Indicador: icono arriba a la derecha (ico: de js/icons.js, o bot: nota 0–10 | null para la cara del robot)
+  // split: tramos de una barra repartida, [{v (peso), key (texto de la leyenda, con <b>), t: 'a' | 'b' | 'c' (intensidad)}]
+  const kpi = (items, { meter, split, gold, ai, ico, bot } = {}) => {
     const its = items.filter(Boolean);
     if (!its.length) return '';
-    return `<div class="kpi${its.length > 1 ? ' kpi--duo' : ''}${gold ? ' is-gold' : ''}">
-      <div class="kpi__row">${its.map((k) => `<div><span class="kpi__n">${k.n}</span><span class="kpi__l mono">${k.label}</span>${k.note ? `<span class="kpi__d">${k.note}</span>` : ''}</div>`).join('')}</div>
+    const icon = bot !== undefined
+      ? `<span class="kpi__ico kpi__bot" data-mood="${mood(bot)}">${robot(mood(bot))}</span>`
+      : ico ? `<span class="kpi__ico" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[ico] || ''}</svg></span>` : '';
+    return `<div class="kpi${its.length > 2 ? ' kpi--trio' : its.length > 1 ? ' kpi--duo' : ''}${gold ? ' is-gold' : ''}${ai ? ' is-ai' : ''}${split?.length > 3 ? ' kpi--k4' : ''}">
+      ${icon}
+      <div class="kpi__row">${its.map((k) => `<div><span class="kpi__n">${k.n}</span><span class="kpi__l mono">${k.label}</span>${k.note ? `<span class="kpi__note">${k.note}</span>` : ''}</div>`).join('')}</div>
       ${Number.isFinite(meter) ? `<span class="kpi__m" style="--v:${Math.max(0, Math.min(1, meter))}"><i></i></span>` : ''}
+      ${split?.some((s) => s.v > 0) ? `<span class="kpi__foot"><span class="kpi__split" role="img" aria-label="${esc(split.map((s) => s.key.replace(/<[^>]+>/g, '')).join(' · '))}">${split.map((s) => (s.v > 0 ? `<i class="t-${s.t || 'b'}" style="--v:${s.v}"></i>` : '')).join('')}</span>
+        <span class="kpi__keys">${split.map((s) => `<span class="t-${s.t || 'b'}">${s.key}</span>`).join('')}</span></span>` : ''}
     </div>`;
   };
 
@@ -197,7 +217,7 @@ async function start() {
     const self = !everyone && samePerson(name, me);
     const thumb = self ? session.user?.thumbnail : '';
     const total = list.length;
-    const leads = list.filter((x) => x.role === 'lead').length;
+    const leads = list.filter((x) => x.role === 'made').length;
     // Destacadas: las que se enseñan en «Referencias destacadas» (config.references.featuredField)
     const fField = config.references?.featuredField || 'destacado';
     const featured = list.filter((x) => /^(s[ií]|true|1|yes)$/i.test(String(rawOf(x.r, fField) ?? '').trim())).length;
@@ -213,7 +233,7 @@ async function start() {
     const strong = tally(list, other.pick).slice(0, 4);
     const sub = everyone
       ? `${fmt(people.length)} personas · ${fmt(total)} referencias`
-      : `${fmt(leads)} como responsable · ${fmt(total - leads)} en equipo`;
+      : `${fmt(leads)} ${leads === 1 ? 'creada' : 'creadas'} · ${fmt(total - leads)} ${total - leads === 1 ? 'editada' : 'editadas'}`;
     card.innerHTML = `
       <div class="who__me">
       <div class="who__top">
@@ -313,14 +333,14 @@ async function start() {
   function drawAiRefs(ai, pair, list) {
     const ord = [...ai].sort((a, b) => (isDone(a.state) - isDone(b.state)) || (b.r.year || 0) - (a.r.year || 0) || a.title.localeCompare(b.title));
     const lines = new Set(ai.flatMap((x) => [...x.ai.lines])), clients = new Set(ai.map((x) => x.r.client).filter(Boolean));
-    const open = ai.filter((x) => !isDone(x.state)).length, leads = ai.filter((x) => x.role === 'lead').length;
+    const open = ai.filter((x) => !isDone(x.state)).length, leads = ai.filter((x) => x.role === 'made').length;
     const stat = (n, label, sub = '') => `<span><b>${n}</b>${label}${sub ? `<small class="mono">${sub}</small>` : ''}</span>`;
     $('#mineAiSum').innerHTML = [
       stat(fmt(ai.length), ai.length === 1 ? 'referencia con IA' : 'referencias con IA', `${fmt(Math.round((ai.length / Math.max(1, list.length)) * 100))} % de las referencias`),
       ...pair.map((w, k) => stat(fmt(ai.filter((x) => x.ai.worlds.has(w.key)).length), esc(w.name), k ? '' : '')),
       stat(fmt(lines.size), lines.size === 1 ? 'acción de IA distinta' : 'acciones de IA distintas'),
       stat(fmt(open), open === 1 ? 'abierta' : 'abiertas', `${fmt(ai.length - open)} finalizadas`),
-      leads ? stat(fmt(leads), 'como responsable') : '',
+      leads ? stat(fmt(leads), leads === 1 ? 'creada' : 'creadas') : '',
       stat(fmt(clients.size), clients.size === 1 ? 'cliente' : 'clientes'),
     ].join('');
     $('#chMineAiRefs').innerHTML = ord.map((x, k) => {
@@ -328,7 +348,7 @@ async function start() {
       const p = x.progress === null ? null : Math.min(100, Math.max(0, x.progress));
       const due = !isDone(x.state) && x.end !== null ? (x.end < now ? `Con retraso desde el ${new Date(x.end).toLocaleDateString('es-ES')}` : `Fin previsto: ${new Date(x.end).toLocaleDateString('es-ES')}`) : '';
       return `<article class="mai" style="--k:${Math.min(k, 12)}">
-        <header><small class="mono">${esc([x.r.sector, x.r.year].filter(Boolean).join(' · '))}</small>${x.role ? `<span class="mai__role mono">${x.role === 'lead' ? 'Responsable' : 'Equipo'}</span>` : ''}</header>
+        <header><small class="mono">${esc([x.r.sector, x.r.year].filter(Boolean).join(' · '))}</small>${x.role ? `<span class="mai__role mono">${x.role === 'made' ? 'Creada' : 'Editada'}</span>` : ''}</header>
         <h3>${esc(x.r.title)}</h3>
         <p class="mai__who">${esc([x.r.client, x.r.city].filter(Boolean).join(' · '))}</p>
         ${x.ai.worlds.size ? `<ul class="mai__worlds">${pair.filter((w) => x.ai.worlds.has(w.key)).map((w) => `<li class="${w === pair[1] ? 'is-b' : ''}">${esc(w.name)}</li>`).join('')}</ul>` : ''}
@@ -358,10 +378,10 @@ async function start() {
     $('#mineTitle').innerHTML = everyone ? 'Referencias del <span class="hl">equipo</span>' : boss && !samePerson(who, me) ? `Referencias de <span class="hl">${esc(who)}</span>` : 'Mis <span class="hl">referencias</span>';
     $('#mineLede').textContent = everyone
       ? 'Como propietario del servicio ves todas las referencias. Elige una persona para ver solo las suyas.'
-      : boss && !samePerson(who, me) ? `Las referencias en las que ${who} es responsable o forma parte del equipo.`
-        : `Hola, ${first}. Estas son las referencias en las que eres responsable o formas parte del equipo.`;
+      : boss && !samePerson(who, me) ? `Las referencias que ${who} ha creado o editado.`
+        : `Hola, ${first}. Estas son las referencias que has creado o editado.`;
 
-    const mine = rows.map((x) => ({ ...x, role: everyone ? (x.lead ? 'lead' : 'team') : roleOf(x, who) })).filter((x) => everyone || x.role);
+    const mine = rows.map((x) => ({ ...x, role: everyone ? 'made' : roleOf(x, who) })).filter((x) => everyone || x.role);
     const list = mine.filter((x) => everyone || role === 'all' || x.role === role);
     // Filtrar por persona o papel es cosa de la persona propietaria: el resto solo ve sus referencias
     roleBox.closest('.mine__role').hidden = !boss || everyone;
@@ -372,7 +392,7 @@ async function start() {
     if (none) {
       $('#mineNoneSay').innerHTML = mine.length
         ? 'Ninguna referencia con ese papel. Prueba con «Todas».'
-        : `Buscamos el nombre <b>${esc(who || me)}</b> en los campos «responsable» y «equipo» de las referencias y no aparece. Basta con que figure con nombre y primer apellido (por ejemplo, «${esc(String(who || me).split(/\s+/).slice(0, 2).join(' '))}»).`;
+        : `<b>${esc(who || me)}</b> no ha creado ni editado ninguna referencia todavía. Aquí aparecerán las que dé de alta o modifique en el Editor.`;
     }
     $('#kpisMine').hidden = none;
     $('#pMineViews').hidden = none;
@@ -380,24 +400,39 @@ async function start() {
     if (mine.length) profile(mine, who, everyone);
     if (none) return;
 
-    // Indicadores clave
-    const open = list.filter((x) => !isDone(x.state)), done = list.filter((x) => isDone(x.state));
-    const late = open.filter((x) => x.end !== null && x.end < now), soon = open.filter((x) => x.end !== null && x.end >= now && x.end - now <= soonDays * DAY);
-    const withP = open.filter((x) => x.progress !== null);
-    const meanP = withP.length ? withP.reduce((s, x) => s + Math.min(100, Math.max(0, x.progress)), 0) / withP.length : null;
-    const rated = list.filter((x) => x.rating !== null);
+    // Indicadores, iguales para todo el equipo y para una persona: con una persona, sobre las referencias que
+    // ha creado o editado (las de la página); las altas, solo las que ha creado ella.
+    const base = list;
+    const rated = base.filter((x) => x.rating !== null);
     const meanR = rated.length ? rated.reduce((s, x) => s + x.rating, 0) / rated.length : null;
-    const noFb = done.filter((x) => fbField && !x.fbDone);
-    const withAi = list.filter((x) => x.ai.is).length;
-    const leads = list.filter((x) => x.role === 'lead').length;
+    const withAi = base.filter((x) => x.ai.is).length;
+    // Indicadores, todos sobre referencias: cuántas y de qué clientes; cuántas con IA (destacado); altas en el
+    // mes, el trimestre y el año en curso, repartidas por trimestres; y la valoración de los clientes.
+    const p = (n, of) => Math.round((n / Math.max(1, of)) * 100);
+    const aiBoth = base.filter((x) => x.ai.is && WORLDS.length > 1 && WORLDS.slice(0, 2).every((w) => x.ai.worlds.has(w.key))).length;
+    // Altas (fecha de alta de la capa; la vista pública no la tiene y entonces la ficha no aparece)
+    const born = base.filter((x) => everyone || x.role === 'made').map((x) => stamps(x.r).created).filter(Boolean).map((t) => new Date(t));
+    const today = new Date(now), yr = today.getFullYear(), mo = today.getMonth(), q0 = Math.floor(mo / 3) * 3; // trimestre en curso
+    const MON = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+    const perMonth = MON.map((_, k) => born.filter((d) => d.getFullYear() === yr && d.getMonth() === k).length);
+    const inYear = perMonth.reduce((s, v) => s + v, 0), inQ = perMonth.slice(q0, q0 + 3).reduce((s, v) => s + v, 0), inMonth = perMonth[mo];
+    // Leyenda de un tramo: porcentaje y texto; con short, un texto corto que la tarjeta usa cuando es estrecha
+    const pk = (n, of, text, short) => `<b>${fmt(p(n, of))} %</b> ${short ? `<span class="kk-l">${text}</span><span class="kk-s">${short}</span>` : text}`;
+    const fField = config.references?.featuredField || 'destacado';
+    const feat = base.filter((x) => /^(s[ií]|true|1|yes)$/i.test(String(rawOf(x.r, fField) ?? '').trim())).length;
+    const Q = [0, 3, 6, 9].map((s, k) => ({ s, short: `T${k + 1}`, label: `T${k + 1} · ${MON[s]} – ${MON[s + 2]}`, n: perMonth.slice(s, s + 3).reduce((t, v) => t + v, 0) }));
     $('#kpisMine').innerHTML = [
-      kpi([{ n: fmt(list.length), label: list.length === 1 ? 'Referencia' : 'Referencias', note: everyone ? '' : `<em>${fmt(leads)} como responsable · ${fmt(list.length - leads)} en equipo</em>` }]),
-      kpi([{ n: fmt(open.length), label: 'Abiertas' }, { n: fmt(done.length), label: 'Finalizadas' }], { meter: list.length ? done.length / list.length : NaN }),
-      kpi([{ n: fmt(late.length), label: 'Con retraso' }]),
-      kpi([meanP === null ? null : { n: pct(meanP), label: 'Progreso medio de las abiertas' }], { meter: meanP === null ? NaN : meanP / 100 }),
-      AIC.field ? kpi([{ n: fmt(withAi), label: 'Con IA', note: `<em>${fmt(Math.round((withAi / list.length) * 100))} % de las referencias</em>` }], { meter: withAi / list.length }) : '',
-      kpi([satField ? { n: meanR === null ? '—' : `${fmt(meanR, { maximumFractionDigits: 1 })}<small>/ 10</small>`, label: 'Valoración media de los clientes' } : null,
-        fbField && done.length ? { n: fmt(noFb.length), label: 'Finalizadas sin feedback' } : null], { gold: true }),
+      // Referencias y su reparto entre destacadas y sin destacar (con una persona, las que ha creado)
+      kpi([{ n: fmt(base.length), label: base.length === 1 ? 'Referencia' : 'Referencias' },
+        { n: fmt(feat), label: feat === 1 ? 'Destacada' : 'Destacadas' }, { n: fmt(base.length - feat), label: 'Sin destacar' }],
+        { ico: 'layers', split: [{ v: feat, t: 'a', key: pk(feat, base.length, feat === 1 ? 'destacada' : 'destacadas') }, { v: base.length - feat, key: pk(base.length - feat, base.length, 'sin destacar', 'resto') }] }),
+      AIC.field ? kpi([{ n: fmt(withAi), label: withAi === 1 ? 'Referencia con IA' : 'Referencias con IA', note: aiBoth ? `<b>${fmt(aiBoth)}</b> en los dos mundos` : '' }],
+        { ai: true, ico: 'spark', split: [{ v: withAi, t: 'a', key: pk(withAi, base.length, 'con IA') }, { v: base.length - withAi, key: pk(base.length - withAi, base.length, 'sin IA') }] }) : '',
+      born.length ? kpi([{ n: fmt(inMonth), label: `Altas en ${MON[mo]}` }, { n: fmt(inQ), label: `Altas en T${q0 / 3 + 1}` }, { n: fmt(inYear), label: `Altas en ${yr}` }],
+        { ico: 'cal', split: inYear ? Q.map((q) => ({ v: q.n, t: q.s === q0 ? 'a' : q.s < q0 ? 'b' : 'c', key: pk(q.n, inYear, q.label, q.short) })) : null }) : '',
+      satField ? kpi([{ n: meanR === null ? '—' : `${fmt(meanR, { maximumFractionDigits: 1 })}<small>/ 10</small>`, label: 'Valoración media de los clientes' },
+        { n: fmt(rated.length), label: rated.length === 1 ? 'Referencia valorada' : 'Referencias valoradas' }],
+        { gold: true, bot: meanR, split: [{ v: rated.length, t: 'a', key: pk(rated.length, base.length, rated.length === 1 ? 'valorada' : 'valoradas') }, { v: base.length - rated.length, key: pk(base.length - rated.length, base.length, 'sin valorar', 'sin nota') }] }) : '',
     ].join('');
 
     // Vistas: lista, calendario e IA, sobre lo que deja el filtro del perfil

@@ -125,8 +125,26 @@ function enterDemo() {
   location.reload();
 }
 
+// Nombre completo de las cuentas de ArcGIS (por ejemplo, las del campo Creator), por POST con el token.
+// Las que no se pueden consultar se quedan con su nombre de usuario.
+const names = new Map();
+async function fullNames(usernames = []) {
+  const want = [...new Set(usernames.filter(Boolean))].filter((u) => !names.has(u));
+  if (credential && sharingUrl) {
+    await Promise.all(want.map(async (u) => {
+      try {
+        const r = await fetch(`${sharingUrl}/rest/community/users/${encodeURIComponent(u)}`, { method: 'POST', body: new URLSearchParams({ f: 'json', token: credential.token }) });
+        const j = await r.json();
+        names.set(u, j.fullName || u);
+      } catch { names.set(u, u); }
+    }));
+  }
+  return new Map(usernames.filter(Boolean).map((u) => [u, names.get(u) || u]));
+}
+
 export const auth = {
   state,
+  fullNames,
   init,
   signIn,
   signOut,

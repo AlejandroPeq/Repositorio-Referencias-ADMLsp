@@ -784,11 +784,10 @@
     }
   },
   "references": {
-    "_note": "Página referencias.html. featuredOnly: true muestra solo las marcadas en featuredField (Sí); false, todas. label: texto del menú y del título.",
-    "featuredOnly": true,
+    "_note": "Página referencias.html: se muestran todas. Las marcadas en featuredField (Sí) van primero, en el orden de orderField, y llevan la marca «Destacada». label: texto del menú.",
     "featuredField": "destacado",
     "orderField": "orden_destacado",
-    "label": "Referencias destacadas",
+    "label": "Referencias",
     "techFamilies": {
       "_note": "Capas en las que la ficha agrupa las tecnologías, de arriba abajo. match: expresión regular (sin distinguir mayúsculas). Lo que no encaje va a «Otras».",
       "families": [

@@ -34,8 +34,8 @@
   <header class="nav">
     <a class="nav__brand" href="index.html"><span class="nav__mark"></span><span data-team>Equipo</span><em>Referencias</em></a>
     <nav class="nav__links" aria-label="Principal">
-      <a href="referencias.html" data-page="referencias" class="is-signed" data-label="references">Referencias destacadas</a>
-      <a href="mis-referencias.html" data-page="mios" class="is-member">Mis referencias</a>
+      <a href="referencias.html" data-page="referencias" class="is-signed" data-label="references">Referencias</a>
+      <a href="mis-referencias.html" data-page="mios" class="is-member is-team">Mis referencias</a>
       <a href="insights.html" data-page="insights" class="is-locked">Insights</a>
       <a href="editor.html" data-page="editor" class="is-locked is-team">Editor</a>
       <a href="agent_map.html" data-page="agente" class="is-member">Atlas</a>
@@ -47,7 +47,7 @@
     <section class="gate" id="gate" hidden>
       <p class="eyebrow">Zona privada · Mis referencias</p>
       <h1 class="display">Tus <span class="hl">referencias</span></h1>
-      <p class="lede">Inicia sesión con tu cuenta de ArcGIS para ver las referencias en las que eres responsable o formas parte del equipo.</p>
+      <p class="lede">Inicia sesión con tu cuenta de ArcGIS para ver las referencias que has creado o editado.</p>
       <p class="banner gate__note" hidden><b>OAuth sin configurar</b><span>Registra la aplicación en tu organización y copia su identificador en <code>config.json → arcgis.oauthAppId</code>.</span></p>
       <div class="gate__actions"></div>
     </section>
@@ -63,7 +63,7 @@
       <div class="ibar glass mine__bar" id="mineBar" hidden>
         <div class="ibar__f mono">
           <label id="mineWhoBox">Persona <select class="select" id="mineWho"></select></label>
-          <div class="mine__role"><small>Papel</small><span class="panel__dims" id="mineRole" role="group" aria-label="Papel en la referencia"></span></div>
+          <div class="mine__role"><small>Ver</small><span class="panel__dims" id="mineRole" role="group" aria-label="Creadas o editadas"></span></div>
           <button type="button" class="chip mine__as" id="mineAs" aria-pressed="false" title="Muestra la página tal como la ve la persona elegida: sin selector ni filtros por persona">Ver como la ve</button>
         </div>
       </div>
