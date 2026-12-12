@@ -58,6 +58,12 @@ export function useEditableLayer() {
   cache = null;
 }
 
+// Tiempo máximo de espera de cada petición al servicio y reintentos de las lecturas: si el servicio tarda o
+// responde 502/503/504 (pasa de vez en cuando en ArcGIS Online), se reintenta en lugar de dejar la página colgada.
+// Las escrituras (applyEdits, adjuntos) no se reintentan: podrían aplicarse dos veces.
+const TIMEOUT = 20000, RETRIES = 2;
+const isWrite = (url) => /\/(applyEdits|addAttachment|updateAttachment|deleteAttachments|addFeatures|updateFeatures|deleteFeatures)$/.test(url);
+
 async function rest(url, params = {}, body = null) {
   const p = body instanceof FormData ? body : new URLSearchParams();
   p.set('f', 'json');
@@ -66,8 +72,19 @@ async function rest(url, params = {}, body = null) {
   if (token) p.set('token', token);
   // Con token siempre por POST: así no viaja en la URL.
   const post = token || body || p.toString().length > 1500;
-  const r = post ? await fetch(url, { method: 'POST', body: p }) : await fetch(`${url}?${p}`);
-  if (!r.ok) throw new Error(`El servicio respondió ${r.status}`);
+  const tries = isWrite(url) ? 1 : 1 + RETRIES;
+  let r;
+  for (let k = 0; k < tries; k += 1) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), isWrite(url) ? TIMEOUT * 3 : TIMEOUT);
+    try {
+      r = post ? await fetch(url, { method: 'POST', body: p, signal: ctl.signal }) : await fetch(`${url}?${p}`, { signal: ctl.signal });
+      if (![502, 503, 504].includes(r.status) || k === tries - 1) break;
+    } catch (e) {
+      if (k === tries - 1) throw new Error(e.name === 'AbortError' ? 'El servicio no responde. Inténtalo de nuevo en unos minutos.' : e.message);
+    } finally { clearTimeout(timer); }
+    await new Promise((ok) => setTimeout(ok, 600 * (k + 1)));
+  }
+  if (!r.ok) throw new Error(r.status === 504 || r.status === 503 ? 'El servicio de ArcGIS está tardando en responder. Inténtalo de nuevo en unos minutos.' : `El servicio respondió ${r.status}`);
   const j = await r.json();
   if (j.error) throw new Error([j.error.message, ...(j.error.details || [])].filter(Boolean).join(' · '));
   return j;
@@ -85,15 +102,15 @@ async function layerUrl(cfg) {
   const { featureLayerUrl, itemId, editItemId, portalUrl, layerIndex } = cfg.arcgis;
   const id = editable && editItemId && auth.token() ? editItemId : itemId;
   if (featureLayerUrl && id === itemId) return featureLayerUrl.replace(/\/+$/, '');
-  const item = await rest(`${portalUrl.replace(/\/+$/, '')}/sharing/rest/content/items/${encodeURIComponent(id)}`);
+  // Si la sesión ya lo pidió (comprobación de propietario), se reutiliza; si no, o si falló, se pide aquí
+  let item = await auth.item(id)?.catch(() => null);
+  if (!item?.url) item = await rest(`${portalUrl.replace(/\/+$/, '')}/sharing/rest/content/items/${encodeURIComponent(id)}`);
   if (!item.url) throw new Error('El elemento configurado no es un servicio de entidades');
   const url = item.url.replace(/\/+$/, '');
   return /\/\d+$/.test(url) ? url : `${url}/${layerIndex ?? 0}`;
 }
 
-async function layerInfo(cfg) {
-  const url = await layerUrl(cfg);
-  const info = await rest(url);
+function layerInfo(cfg, url, info) {
   const byName = new Map(info.fields.map((f) => [f.name.toLowerCase(), f]));
   const fields = {};
   for (const def of FIELD_DEFS) {
@@ -158,38 +175,48 @@ function normalize(feature, layer, sep) {
 }
 
 async function fromService(cfg) {
-  const layer = await layerInfo(cfg);
+  // En cuanto se conoce la dirección de la capa, su descripción, la primera página de registros y los adjuntos
+  // se piden a la vez (antes iban uno detrás de otro). Los adjuntos se piden con la misma condición que los
+  // registros; si el servicio no la admite o corta la respuesta, se piden por identificadores como antes.
+  const url = await layerUrl(cfg);
   const { where, orderByFields, maxRecords } = cfg.arcgis;
-  const features = [];
-  for (;;) {
-    const j = await rest(`${layer.url}/query`, {
-      where: where || '1=1', outFields: '*', returnGeometry: true, outSR: 4326,
-      resultOffset: features.length, ...(orderByFields ? { orderByFields } : {}),
-    });
+  const page = (offset) => rest(`${url}/query`, {
+    where: where || '1=1', outFields: '*', returnGeometry: true, outSR: 4326,
+    resultOffset: offset, ...(orderByFields ? { orderByFields } : {}),
+  });
+  const attsAll = rest(`${url}/queryAttachments`, { definitionExpression: where || '1=1', returnUrl: true }, new URLSearchParams()).catch(() => null);
+  const [info, first] = await Promise.all([rest(url), page(0)]);
+  const layer = layerInfo(cfg, url, info);
+  const features = [...(first.features || [])];
+  for (let j = first; j.exceededTransferLimit && j.features?.length && features.length < (maxRecords || 2000);) {
+    j = await page(features.length);
     features.push(...(j.features || []));
-    if (!j.exceededTransferLimit || !j.features?.length || features.length >= (maxRecords || 2000)) break;
   }
   const items = features.map((f) => normalize(f, layer, cfg.multiValueSeparator || ','));
 
   if (layer.hasAttachments && items.length) {
     const byId = new Map(items.map((i) => [i.id, i]));
-    const ids = [...byId.keys()];
+    const put = (j) => {
+      for (const g of j.attachmentGroups || []) {
+        const item = byId.get(g.parentObjectId);
+        if (!item) continue;
+        setMedia(item, g.attachmentInfos
+          .map((at) => ({ id: at.id, name: at.name, type: at.contentType || '', size: at.size, kind: mediaKind(at.contentType, at.name),
+            url: withToken(at.url || `${layer.url}/${g.parentObjectId}/attachments/${at.id}`) }))
+          .filter((m) => m.kind));
+      }
+    };
     try {
-      for (let k = 0; k < ids.length; k += 100) {
-        const j = await rest(`${layer.url}/queryAttachments`, { objectIds: ids.slice(k, k + 100).join(','), returnUrl: true }, new URLSearchParams());
-        for (const g of j.attachmentGroups || []) {
-          const item = byId.get(g.parentObjectId);
-          if (!item) continue;
-          setMedia(item, g.attachmentInfos
-            .map((at) => ({ id: at.id, name: at.name, type: at.contentType || '', size: at.size, kind: mediaKind(at.contentType, at.name),
-              url: withToken(at.url || `${layer.url}/${g.parentObjectId}/attachments/${at.id}`) }))
-            .filter((m) => m.kind));
-        }
+      const all = await attsAll;
+      if (all && !all.exceededTransferLimit) put(all);
+      else {
+        const ids = [...byId.keys()];
+        for (let k = 0; k < ids.length; k += 100) put(await rest(`${layer.url}/queryAttachments`, { objectIds: ids.slice(k, k + 100).join(','), returnUrl: true }, new URLSearchParams()));
       }
     } catch (e) {
       console.warn('No se pudieron leer los adjuntos:', e.message);
     }
-  }
+  } else attsAll.catch(() => {});
   return { items, layer, source: 'service' };
 }
 
@@ -241,6 +268,25 @@ export async function feedbackFor(code) {
   }
   const list = j.features || [];
   return { record: list[0]?.attributes || null, count: list.length, fields: info.fields || [], oid };
+}
+
+/**
+ * Líneas de IA de una referencia (config.json → insights.ai): las del campo de acciones de IA y, además, los
+ * servicios prestados que son también una línea de IA (p. ej. «IA Boot Sprint» como servicio cuenta en esa
+ * línea aunque no se haya anotado en las acciones). Se compara sin mayúsculas ni tildes y se usa el nombre de
+ * la configuración. Solo para referencias que implican IA (quien llama lo decide).
+ */
+const plain = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+export function aiLinesOf(r, aic = {}) {
+  const raw = r.rawAttrs || r.attrs || {}, key = Object.keys(raw).find((k) => k.toLowerCase() === String(aic.actions || '').toLowerCase());
+  const lines = String((key ? raw[key] : '') ?? '').split(/[,;]/).map((t) => t.trim()).filter(Boolean);
+  const known = new Map([...(aic.worlds || []).flatMap((w) => w.actions || []), ...(aic.global?.actions || [])].map((n) => [plain(n), n]));
+  const have = new Set(lines.map(plain));
+  for (const sv of r.services || []) {
+    const name = known.get(plain(sv));
+    if (name && !have.has(plain(name))) { lines.push(name); have.add(plain(name)); }
+  }
+  return lines;
 }
 
 /** Devuelve { items, layer, source } con todas las referencias. source: "service" | "demo". */
@@ -342,6 +388,60 @@ export async function deleteReference(id) {
   const res = j.deleteResults?.[0];
   if (!res?.success) throw new Error(res?.error?.description || 'El servicio rechazó la eliminación');
   cache = null;
+}
+
+// --- Autor de una referencia (Creator). Es un campo del control de editores de ArcGIS: el servidor lo rellena
+// y no deja cambiarlo. Solo la persona propietaria del servicio puede reasignarlo, por la definición del
+// servicio (procedimiento de Esri): 1) desactivar el control de editores, 2) hacer editable el campo,
+// 3) guardar el nuevo autor y 4) dejarlo todo como estaba. Los pasos 1, 2 y 4 van a la API de administración
+// (…/rest/admin/services/…/updateDefinition), que solo acepta a la propietaria o a un administrador.
+async function trackingParts() {
+  const { layer, source } = await loadReferences();
+  if (source === 'demo') throw new Error('En modo demo no hay servicio que modificar');
+  const svc = layer.url.replace(/\/\d+$/, ''), idx = layer.url.match(/\/(\d+)$/)?.[1] ?? '0';
+  if (!/\/rest\/services\//.test(svc)) throw new Error('No se reconoce la dirección del servicio');
+  const admin = svc.replace('/rest/services/', '/rest/admin/services/');
+  const [info, lyr] = await Promise.all([rest(svc), rest(layer.url)]);
+  const creator = lyr.editFieldsInfo?.creatorField;
+  if (!creator) throw new Error('El servicio no registra quién da de alta cada referencia');
+  return { layer, admin, lyrAdmin: `${admin}/${idx}`, tracking: info.editorTrackingInfo || {}, creator };
+}
+const updateDefinition = (url, def) => rest(`${url}/updateDefinition`, { updateDefinition: JSON.stringify(def), async: 'false' });
+
+/** ¿Está desactivado el control de editores del servicio? (por ejemplo, si una reasignación se cortó a medias) */
+export async function trackingOff() {
+  const { tracking } = await trackingParts();
+  return tracking.enableEditorTracking === false;
+}
+
+/** Deja el control de editores activo y el campo del autor de solo lectura, como debe estar. */
+export async function restoreTracking() {
+  const { admin, lyrAdmin, tracking, creator } = await trackingParts();
+  await updateDefinition(lyrAdmin, { fields: [{ name: creator, editable: false }] });
+  await updateDefinition(admin, { editorTrackingInfo: { ...tracking, enableEditorTracking: true } });
+}
+
+/** Cambia el autor (Creator) de una referencia por otro usuario de ArcGIS. Solo para la propietaria del servicio. */
+export async function reassignCreator(id, username) {
+  const user = String(username || '').trim();
+  if (!user) throw new Error('Elige a quién pasa la referencia');
+  const { layer, admin, lyrAdmin, tracking, creator } = await trackingParts();
+  if (tracking.enableEditorTracking === false) throw new Error('El control de editores ya está desactivado: reactívalo antes de reasignar');
+  await updateDefinition(admin, { editorTrackingInfo: { ...tracking, enableEditorTracking: false } });
+  let fail = null;
+  try {
+    await updateDefinition(lyrAdmin, { fields: [{ name: creator, editable: true }] });
+    const j = await rest(`${layer.url}/applyEdits`, { updates: JSON.stringify([{ attributes: { [layer.oid]: id, [creator]: user } }]) }, new URLSearchParams());
+    const res = j.updateResults?.[0];
+    if (!res?.success) throw new Error(res?.error?.description || 'El servicio rechazó el cambio de autor');
+  } catch (e) { fail = e; }
+  // Pase lo que pase, el servicio vuelve a quedar como estaba
+  const left = [];
+  try { await updateDefinition(lyrAdmin, { fields: [{ name: creator, editable: false }] }); } catch (e) { left.push(`campo ${creator}: ${e.message}`); }
+  try { await updateDefinition(admin, { editorTrackingInfo: { ...tracking, enableEditorTracking: true } }); } catch (e) { left.push(`control de editores: ${e.message}`); }
+  cache = null;
+  if (left.length) throw new Error(`${fail ? `${fail.message}. ` : ''}No se pudo dejar el servicio como estaba (${left.join(' · ')}). Vuelve a abrir el Editor para reactivarlo.`);
+  if (fail) throw fail;
 }
 
 /** Adjunta una imagen o un vídeo a una referencia. */

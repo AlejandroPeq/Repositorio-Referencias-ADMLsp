@@ -25,7 +25,8 @@ function enhance(sel) {
 
   sel.before(wrap);
   wrap.append(btn, sel);
-  document.body.append(list);
+  // Dentro de una ventana modal la lista va en la propia ventana: lo que queda fuera no se puede pulsar
+  (sel.closest('dialog') || document.body).append(list);
   sel.classList.add('sel__native');
   sel.tabIndex = -1;
   sel.setAttribute('aria-hidden', 'true');

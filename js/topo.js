@@ -1,7 +1,7 @@
 // Curvas de nivel generadas: portadas de proyectos sin imagen y fondo de las páginas con scroll.
 // Mismo texto de semilla → mismo relieve.
 
-export function seeded(str) {
+function seeded(str) {
   let h = 2166136261;
   for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return () => {

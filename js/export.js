@@ -56,7 +56,7 @@ function paint(src, dst) {
 }
 
 /** Devuelve un PNG (Blob) del nodo, con fondo transparente. */
-export async function snap(node, { scale = 3 } = {}) {
+async function snap(node, { scale = 3 } = {}) {
   const w = Math.ceil(node.getBoundingClientRect().width);
   const clone = node.cloneNode(true);
   paint(node, clone);

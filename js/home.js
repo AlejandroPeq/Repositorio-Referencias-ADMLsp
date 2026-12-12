@@ -7,7 +7,7 @@ import { ParticleField } from './particles.js';
 import { loadReferences, coverFor } from './data.js';
 
 // La sesión se comprueba siempre: sin ella la portada se ve, pero no se piden datos
-const { config, session } = await boot({ gated: true });
+const { config, session } = await boot({ gated: true, prefetch: () => loadReferences().catch(() => {}) });
 // Si se llegó aquí rebotado desde Referencias por no tener sesión, al entrar se vuelve a donde se iba
 const after = sessionStorage.getItem('refs.after');
 if (after && session.signedIn) {

@@ -15,11 +15,8 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 export const pad = (n, len = 3) => String(n).padStart(len, '0');
 
 let locale = 'es-ES';
-let currency = 'EUR';
 // Formato numérico único: punto para los miles (también en cifras de cuatro dígitos) y coma para los decimales
 export const fmt = (n, opts) => new Intl.NumberFormat(locale, { useGrouping: 'always', ...opts }).format(n);
-// Importes con la cifra completa, sin abreviar en «mil» o «M»
-export const money = (n) => fmt(n, { style: 'currency', currency, maximumFractionDigits: 0 });
 
 // --- Cambio de página suavizado. La página que se va se funde antes de navegar y la que llega entra
 // con un fundido (css: page-in). Vale para cualquier enlace interno y para go(url).
@@ -200,7 +197,7 @@ export function countUp(node, to, ms = 1400) {
 }
 
 /** Hace aparecer los elementos .reveal al entrar en pantalla. */
-export function reveal(root = document) {
+function reveal(root = document) {
   const io = new IntersectionObserver((entries) => {
     entries.forEach((e) => {
       if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
@@ -247,6 +244,51 @@ function topo() {
   document.body.prepend(t);
 }
 
+// --- Modo presentación: para enseñar la web a un cliente. Oculta lo interno (Editar en la ficha y los
+// enlaces a Mis referencias, Insights y Editor). Se activa en el menú de la persona y se recuerda en el navegador.
+const PRESENT = 'refs.present';
+export const presenting = () => localStorage.getItem(PRESENT) === '1';
+function setPresent(on) {
+  if (on) localStorage.setItem(PRESENT, '1'); else localStorage.removeItem(PRESENT);
+  document.body.classList.toggle('is-present', on);
+}
+document.body.classList.toggle('is-present', presenting());
+
+// Menú de la persona (al pulsar su nombre): modo presentación, si tiene algo interno que ocultar, y salir
+function userMenu(btn, state, name) {
+  let menu = $('#umenu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'umenu';
+    menu.className = 'umenu';
+    menu.popover = 'auto';
+    document.body.append(menu);
+  }
+  const internal = state.editor || state.insights || state.owner;
+  menu.innerHTML = `
+    <p class="umenu__who"><b>${esc(name)}</b><small class="mono">${esc(state.user.username || '')}</small></p>
+    ${internal ? `<label class="umenu__row"><span><b>Modo presentación</b><small>Oculta Editar y las páginas internas para enseñar la web a un cliente</small></span>
+      <input type="checkbox" class="umenu__sw" data-present ${presenting() ? 'checked' : ''}></label>` : ''}
+    ${state.demo ? '' : `<button type="button" class="umenu__tour" data-tour><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.9 5.6 3.9 8.6 10.5 10.5-6.6 1.9-9.6 4.9-10.5 10.5C11.1 16.9 8.1 13.9 1.5 12 8.1 10.1 11.1 7.1 12 1.5z"/></svg><span><b>Visita guiada</b><small data-tour-n>Atlas te enseña la web paso a paso</small></span></button>`}
+    <button type="button" class="umenu__out" data-out>Cerrar sesión</button>`;
+  menu.querySelector('[data-tour]')?.addEventListener('click', () => { menu.hidePopover(); import('./tour.js').then((m) => m.tourIndex()); });
+  menu.querySelector('[data-present]')?.addEventListener('change', (e) => {
+    setPresent(e.target.checked);
+    toast(e.target.checked ? 'Modo presentación activado' : 'Modo presentación desactivado', 'ok');
+  });
+  menu.querySelector('[data-out]').addEventListener('click', () => auth.signOut());
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.popoverTargetElement = menu;
+  menu.addEventListener('toggle', (e) => {
+    btn.setAttribute('aria-expanded', String(e.newState === 'open'));
+    if (e.newState !== 'open') return;
+    import('./tour.js').then((m) => { const p = m.tourProgress(), n = menu.querySelector('[data-tour-n]'); if (n && p.done) n.textContent = `${p.done} de ${p.total} secciones vistas`; });
+    const r = btn.getBoundingClientRect();
+    menu.style.top = `${Math.round(r.bottom + 8)}px`;
+    menu.style.right = `${Math.round(innerWidth - r.right)}px`;
+  });
+}
+
 function navAuth(state) {
   // Enlaces del menú: los de sesión (Agente) se ven al entrar; Insights, solo si quien entra es la
   // persona propietaria del servicio; Editor, también si pertenece al grupo de edición.
@@ -263,13 +305,28 @@ function navAuth(state) {
     const initials = name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
     btn.classList.add('is-on');
     btn.title = `${name} · Salir`;
-    btn.innerHTML = `${state.user.thumbnail ? `<img class="nav__avatar" src="${esc(state.user.thumbnail)}" alt="">` : `<b class="nav__avatar">${esc(initials)}</b>`}<span>${esc(name)} ·</span> Salir`;
-    btn.title = `Cerrar la sesión de ${name}`;
-    btn.onclick = () => auth.signOut();
+    btn.innerHTML = `${state.user.thumbnail ? `<img class="nav__avatar" src="${esc(state.user.thumbnail)}" alt="">` : `<b class="nav__avatar">${esc(initials)}</b>`}<span>${esc(name)}</span><em class="nav__caret" aria-hidden="true"></em>`;
+    btn.title = `${name} · Menú`;
+    // La foto de perfil llega en segundo plano: al tenerla, sustituye a las iniciales
+    if (!state.user.thumbnail) state.user.photo?.then((src) => { const b = src && $('b.nav__avatar', btn); if (b) b.outerHTML = `<img class="nav__avatar" src="${esc(src)}" alt="">`; });
+    btn.onclick = null;
+    userMenu(btn, state, name);
   } else {
     btn.innerHTML = '<i></i>Acceder';
     btn.onclick = () => (state.configured ? auth.signIn().catch((e) => toast(e.message, 'err')) : go('insights.html'));
   }
+}
+
+// --- Nivel de contribución de quien ha entrado (js/levels.js), guardado en el navegador por Mis referencias para
+// saber en la siguiente visita si ha subido de nivel o de fase (y celebrarlo).
+const levelKey = () => (auth.state.user?.username ? `refs.level.${auth.state.user.username}` : '');
+/** Nivel guardado de quien ha entrado: {key, name, i, phase, points} o null. */
+export function savedLevel() {
+  try { return JSON.parse(localStorage.getItem(levelKey()) || 'null'); } catch { return null; }
+}
+/** Guarda el nivel de quien ha entrado. */
+export function saveLevel(level) {
+  if (level && levelKey()) localStorage.setItem(levelKey(), JSON.stringify(level));
 }
 
 /** Dibujo del indicador de carga (curvas de nivel alrededor de una baliza), para reutilizarlo suelto. */
@@ -308,7 +365,29 @@ function agentLauncher(config) {
     <input class="ask__in" type="text" name="q" placeholder="Pregunta a ${esc(name)} por una referencia…" aria-label="Pregunta para ${esc(name)}" autocomplete="off" tabindex="-1">
     <button class="ask__btn" type="submit" aria-label="Abrir ${esc(name)}"><svg class="ask__star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.9 5.6 3.9 8.6 10.5 10.5-6.6 1.9-9.6 4.9-10.5 10.5C11.1 16.9 8.1 13.9 1.5 12 8.1 10.1 11.1 7.1 12 1.5z"/></svg><i></i><i></i><span class="mono">${esc(name)}</span></button>`;
   const input = box.elements.q;
-  const openBox = (on) => { box.classList.toggle('is-open', on); input.tabIndex = on ? 0 : -1; if (on) input.focus(); };
+  // Al abrirse, Atlas propone preguntas hechas con los datos reales (js/ideas.js) y la visita guiada
+  const ideas = document.createElement('div');
+  ideas.className = 'ask__ideas';
+  box.prepend(ideas);
+  let items = null;
+  const drawIdeas = async () => {
+    if (!items) {
+      ideas.innerHTML = '<p class="ask__wait mono">Preparando ideas…</p>';
+      try { items = (await (await import('./data.js')).loadReferences()).items; } catch { items = []; }
+    }
+    const { askIdeas } = await import('./ideas.js');
+    const list = askIdeas(items, config);
+    ideas.innerHTML = `
+      <header class="ask__ih"><b>Prueba a preguntar</b>${list.length ? '<button type="button" class="mono" data-more aria-label="Otras ideas" data-tip="Otras ideas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></svg></button>' : ''}</header>
+      <ul class="ask__qs">${list.map((x, k) => `<li style="--k:${k}"><button type="button" class="${x.ai ? 'is-ai' : ''}" data-q="${esc(x.q)}"><small class="mono">${esc(x.kind)}</small><span>${esc(x.q)}</span></button></li>`).join('')}</ul>`;
+  };
+  ideas.addEventListener('pointerdown', (e) => e.preventDefault()); // no quita el foco del campo
+  ideas.addEventListener('click', (e) => {
+    if (e.target.closest('[data-more]')) { drawIdeas(); return; }
+    const b = e.target.closest('[data-q]');
+    if (b) { input.value = b.dataset.q; box.requestSubmit(); }
+  });
+  const openBox = (on) => { box.classList.toggle('is-open', on); input.tabIndex = on ? 0 : -1; if (on) { input.focus(); drawIdeas(); } };
   box.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!box.classList.contains('is-open')) { openBox(true); return; }
@@ -340,14 +419,17 @@ async function nudges(config, box) {
   const latest = [...items].sort((a, b) => when(b) - when(a)).slice(0, 2);
   const starred = items.filter((r) => yes(r.attrs?.[n.featuredField || 'destacado']))
     .sort((a, b) => (Number(a.attrs?.[n.orderField || 'orden_destacado']) || 99) - (Number(b.attrs?.[n.orderField || 'orden_destacado']) || 99)).slice(0, 3);
-  const msgs = [
+  const refs = [
     ...latest.map((r, k) => ({ tag: k ? 'También reciente' : 'Lo último que hemos hecho', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
     ...starred.filter((r) => !latest.includes(r)).map((r) => ({ tag: 'Referencia destacada', title: r.title, text: sub(r), href: href(r), img: coverFor(r), sector: r.sector })),
   ];
-  // Se alternan uno reciente y uno destacado, empezando cada vez por donde se quedó la sesión
-  const order = [];
-  for (let k = 0; k < msgs.length; k++) order.push(msgs[k % 2 ? Math.floor(k / 2) + Math.ceil(msgs.length / 2) : k / 2] || msgs[k]);
-  const list = [...new Set(order)].filter(Boolean);
+  // Entre las referencias, Atlas anima a preguntarle (ideas con datos reales, js/ideas.js)
+  const { askIdeas } = await import('./ideas.js');
+  const asks = askIdeas(items, config, 3).map((x) => ({ ask: x.q, kind: x.kind }));
+  const msgs = refs.flatMap((m, k) => (asks[k] ? [m, asks[k]] : [m]));
+  msgs.push(...asks.slice(refs.length));
+  // Se alternan una referencia (reciente o destacada) y una idea de consulta, empezando por donde se quedó la sesión
+  const list = msgs.filter(Boolean);
   if (!list.length) return;
   const tip = document.createElement('div');
   tip.className = 'ask__tip';
@@ -360,6 +442,21 @@ async function nudges(config, box) {
     if (document.hidden || box.classList.contains('is-open') || document.body.classList.contains('has-drawer')) { timer = setTimeout(show, 8000); return; }
     const m = list[seen() % list.length];
     tip.style.setProperty('--stay', `${n.stay ?? 11}s`);
+    tip.classList.toggle('is-ask', Boolean(m.ask));
+    if (m.ask) {
+      tip.innerHTML = `
+      <div class="ask__card ask__card--q">
+        <small class="mono">${esc(config.agent?.name || 'Agente')} · Prueba a preguntar · ${esc(m.kind)}</small>
+        <strong>«${esc(m.ask)}»</strong>
+        <button type="button" class="ask__go" data-q="${esc(m.ask)}">Preguntar <i>→</i></button>
+      </div>
+      <i class="ask__clock"></i>
+      <button type="button" class="ask__close" aria-label="No mostrar más avisos" data-tip="No mostrar más avisos">×</button>`;
+      sessionStorage.setItem('refs.nudge.n', String(seen() + 1));
+      requestAnimationFrame(() => { void tip.offsetWidth; tip.classList.add('is-in'); });
+      timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);
+      return;
+    }
     tip.innerHTML = `
       <a class="ask__card" href="${esc(m.href)}">
         <span class="ask__pic">${m.img ? `<img src="${esc(m.img)}" alt="">` : ''}<small>${esc(config.agent?.name || 'Agente')} · ${esc(m.tag)}</small></span>
@@ -374,6 +471,8 @@ async function nudges(config, box) {
     timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);
   };
   tip.addEventListener('click', (e) => {
+    const q = e.target.closest('[data-q]');
+    if (q) { sessionStorage.setItem('refs.agent.q', q.dataset.q); go('agent_map.html'); return; }
     if (!e.target.closest('button')) return;
     clearTimeout(timer);
     hide();
@@ -394,7 +493,8 @@ function fatal(title, text) {
  *   al comprobar la sesión; lo retira la página con loaded() cuando su contenido está listo, de modo
  *   que solo se ve un indicador de principio a fin.
  */
-export async function boot({ gated = false, wait = 'Comprobando la sesión', hold = false } = {}) {
+// prefetch: función que empieza a pedir los datos de la página en cuanto hay token (en paralelo con el perfil y los grupos)
+export async function boot({ gated = false, wait = 'Comprobando la sesión', hold = false, prefetch = null } = {}) {
   let config;
   try {
     config = await getConfig();
@@ -405,7 +505,6 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
     throw e;
   }
   locale = config.site.locale || locale;
-  currency = config.site.currency || currency;
 
   $$('[data-team]').forEach((n) => { n.textContent = config.site.team; });
   // Logotipo de la empresa en la cabecera (config.json → site.logo)
@@ -437,10 +536,12 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
 
   // En las páginas privadas, comprobar la sesión descarga el SDK: mientras tanto, indicador de carga.
   const ready = gated ? loading(document.body, typeof wait === 'function' ? wait(config) : wait, { page: true }) : null;
+  if (prefetch) auth.onToken(prefetch);
   const session = await auth.init(gated).catch(() => auth.state);
   if (!hold) ready?.();
   navAuth(session);
   if (session.signedIn && !session.demo && page !== 'agente' && page !== 'feedback' && !EMBED) agentLauncher(config);
+  if (session.signedIn && !session.demo && page !== 'feedback' && !EMBED) import('./tour.js').then((m) => m.tourBoot(session)).catch(() => {});
   return { config, session, loaded: () => ready?.() };
 }
 

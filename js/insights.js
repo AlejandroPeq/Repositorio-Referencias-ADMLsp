@@ -1,17 +1,15 @@
 // Insights (privado: grupo de Insights de la organización o persona propietaria del servicio): indicadores y gráficos
 // calculados en el navegador sobre todos los campos útiles de la capa de referencias.
-// La página se organiza en pestañas: Seguimiento (con sus vistas en subpestañas), Tecnología, Visión IA y Calidad de los Datos.
-import { boot, guard, $, $$, esc, fmt, money, toast } from './app.js';
-import { loadReferences, useEditableLayer } from './data.js';
+// La página se organiza en pestañas: Tecnología, Visión IA y Calidad de los Datos.
+import { boot, guard, $, $$, esc, fmt, toast } from './app.js';
+import { loadReferences, useEditableLayer, aiLinesOf } from './data.js';
 import { flexPanels } from './layout.js';
-import { tracking, workload } from './tracking.js';
 import { cap } from './cap.js';
-import { columns, hbars, heat, dataTable, gantt, bubbles, radar, diverging, treemap, terms as termCloud, stacked, pack, radial, network, spider, worlds, hours as hoursChart, people as peopleChart } from './charts.js';
+import { terms as termCloud, stacked, pack, radial, network, worlds, aiHero } from './charts.js';
 import { ParticleField } from './particles.js';
 import { exportable } from './export.js';
 import { peek } from './peek.js';
-import { activity, stamps } from './activity.js';
-import { ICONS } from './icons.js';
+import { kpi, share as pk } from './kpi.js';
 
 // Fondo: corrientes de viento, como en el resto del sitio
 function wind() {
@@ -24,7 +22,7 @@ function wind() {
 
 useEditableLayer();
 
-const { config, session, loaded } = await boot({ gated: true, wait: 'Calculando los insights', hold: true });
+const { config, session, loaded } = await boot({ gated: true, wait: 'Calculando los insights', hold: true, prefetch: () => loadReferences().catch(() => {}) });
 peek(); // las fichas se abren encima, sin salir de la página (js/peek.js)
 if (guard(config, session, { insights: true })) { wind(); start().catch((e) => toast(e.message, 'err')); }
 else loaded();
@@ -32,17 +30,11 @@ else loaded();
 // Campos de la capa que no forman parte del modelo lógico (config.json → fields) y que aquí se explotan.
 // Si la capa no tiene datos en alguno, el gráfico que lo usa se oculta solo.
 const F = {
-  start: 'fecha_inicio', end: 'fecha_fin', type: 'tipo_proyecto', subsector: 'subsector', deploy: 'despliegue',
-  scope: 'ambito', contract: 'tipo_contrato', route: 'via_contratacion', visibility: 'visibilidad', quote: 'cita_autorizada',
-  complexity: 'complejidad', innovation: 'innovacion', satisfaction: 'satisfaccion', reusable: 'reutilizable',
-  hoursPlan: 'horas_estimadas', hoursReal: 'horas_reales', bids: 'usos_ofertas', wins: 'ofertas_ganadas',
-  skills: 'capacidades', keywords: 'palabras_clave', short: 'titulo_corto', crew: 'equipo', lead: 'responsable',
-  progress: config.insights?.tracking?.progress || 'progreso',
+  start: 'fecha_inicio', end: 'fecha_fin',
+  skills: 'capacidades', keywords: 'palabras_clave', short: 'titulo_corto',
 };
 const SYSTEM = /^(objectid|globalid|shape|creationdate|creator|editdate|editor)/i;
-const CREATED = /^(creationdate|created_date|fecha_alta)$/i;
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const DAY = 864e5;
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const at = (r, key) => r.attrs?.[F[key]] ?? null;
@@ -56,48 +48,10 @@ const countBy = (items, pick) => {
 };
 const sum = (items, pick) => items.reduce((s, it) => s + (pick(it) || 0), 0);
 const avg = (list) => { const v = list.filter((x) => x !== null && x !== undefined && Number.isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-const mean = (items, key) => avg(items.map((r) => num(r, key)));
-const share = (items, test) => (items.length ? items.filter(test).length / items.length : null);
 const day = (t) => new Date(t).toLocaleDateString(config.site.locale, { day: 'numeric', month: 'short', year: 'numeric' });
-// "282,1 mil €" → cifra grande y unidad pequeña
-// Importe de un indicador: completo hasta 999.999 € (107.400 €, sin decimales que se confundan con miles);
-// desde el millón, abreviado (1,25 M €) para que quepa en la tarjeta. La cifra exacta queda al pasar el cursor.
-const kpiMoney = (n) => {
-  const sym = money(0).replace(/[\d\s.,]/g, ''), v = Math.abs(n);
-  const short = v >= 1e6 ? [fmt(n / 1e6, { maximumFractionDigits: 2 }), `M ${sym}`]  : [fmt(n, { maximumFractionDigits: 0 }), sym];
-  return `<span title="${esc(money(n))}">${short[0]}<small>${esc(short[1])}</small></span>`;
-};
-// Ninguna cifra de indicador se sale de su hueco: si no cabe, se reduce lo justo
-const fitKpis = (root = document) => root.querySelectorAll('.kpi__n').forEach((n) => {
-  n.style.fontSize = '';
-  const room = n.clientWidth;
-  if (room && n.scrollWidth > room) n.style.fontSize = `${Math.max(16, parseFloat(getComputedStyle(n).fontSize) * (room / n.scrollWidth) * 0.98)}px`;
-});
-const kpiWatch = new ResizeObserver((list) => list.forEach((e) => fitKpis(e.target)));
 const one = (n) => fmt(n, { maximumFractionDigits: 1 });
 const show = (id, on) => { $(`#${id}`).hidden = !on; return on; };
 
-
-/**
- * Indicadores: fichas de ancho variable que se reparten cada fila sin dejar huecos.
- * list: [{ico, gold?, hero?, items: [{n, label, delta?} | null], meter? (0–1), spark?: [{label, value}], sparkTip?: (valor) => texto}]
- */
-function tiles(el, list) {
-  el.innerHTML = list.map((t) => {
-    const its = t.items.filter(Boolean);
-    if (!its.length) return '';
-    const top = Math.max(1, ...(t.spark || []).map((d) => d.value));
-    return `<div class="kpi${its.length > 1 ? ' kpi--duo' : ''}${t.hero ? ' kpi--hero' : ''}${t.gold ? ' is-gold' : ''}">
-      <span class="kpi__ico" aria-hidden="true"><svg viewBox="0 0 24 24">${ICONS[t.ico] || ''}</svg></span>
-      <div class="kpi__row">${its.map((k) => `<div><span class="kpi__n">${k.n}</span><span class="kpi__l mono">${k.label}</span>${k.delta || ''}</div>`).join('')}</div>
-      ${t.spark?.length > 1 ? `<span class="kpi__sp">${t.spark.map((d, i) => `<i tabindex="0" style="--v:${d.value / top};--k:${i}" data-tip="${esc(d.label)}|${esc(t.sparkTip ? t.sparkTip(d.value) : `${fmt(d.value)} ${d.value === 1 ? 'proyecto' : 'proyectos'}`)}"></i>`).join('')}</span>` : ''}
-      ${Number.isFinite(t.meter) ? `<span class="kpi__m" style="--v:${Math.max(0, Math.min(1, t.meter))}"><i></i></span>` : ''}
-    </div>`;
-  }).join('');
-  [...el.children].forEach((n, i) => n.style.setProperty('--i', Math.min(i, 12)));
-  kpiWatch.observe(el);
-  fitKpis(el);
-}
 
 // Selector de opción con chips: devuelve la opción elegida y avisa al cambiar.
 function chips(box, options, onPick) {
@@ -167,7 +121,6 @@ async function start() {
   all.forEach((r) => { const s = num(r, 'start'); if (s !== null) r.year = new Date(s).getFullYear(); });
   const years = all.map((r) => r.year).filter(Boolean);
   const minY = Math.min(...years), maxY = Math.max(...years);
-  const range = years.length ? Array.from({ length: maxY - minY + 1 }, (_, k) => minY + k) : [];
   const fSector = $('#fSector'), fFrom = $('#fFrom'), fTo = $('#fTo');
   fSector.insertAdjacentHTML('beforeend', countBy(all, (r) => r.sector).map((s) => `<option>${esc(s.label)}</option>`).join(''));
   // Estado del proyecto: en el orden del dominio de la capa si lo tiene
@@ -241,17 +194,9 @@ async function start() {
   });
   refSync();
 
-  // --- Qué es «reciente»: altas en los últimos días (fecha de creación del registro en la capa);
-  // si la capa no la guarda, las referencias del último año.
-  const cKey = layer.all?.map((f) => f.name).find((n) => CREATED.test(n));
-  const dated = cKey && all.some((r) => Number(r.attrs?.[cKey]));
-  const days = config.insights?.recentDays ?? 30;
-  const isRecent = dated ? (r) => Number(r.attrs?.[cKey]) >= Date.now() - days * DAY : (r) => r.year === maxY;
-  const recentLabel = dated ? `${days} días` : `en ${maxY}`;
-
   // --- IA: se lee tal cual de los campos de la capa (config.json → insights.ai), sin interpretar textos.
   //   field   → Sí/No: el proyecto implica IA
-  //   actions → lista de lo que se ha hecho con IA
+  //   actions → lista de lo que se ha hecho con IA (más los servicios prestados que son una línea de IA: data.js → aiLinesOf)
   //   worlds  → un campo Sí/No por mundo (IA en el GIS, GIS en la IA)
   const AIC = config.insights?.ai || {};
   const WORLDS = AIC.worlds || [];
@@ -261,7 +206,7 @@ async function start() {
     const is = yes(raw(r, AIC.field));
     r._ai = {
       is,
-      lines: new Set(is ? String(raw(r, AIC.actions) ?? '').split(/[,;]/).map((x) => x.trim()).filter(Boolean) : []),
+      lines: new Set(is ? aiLinesOf(r, AIC) : []),
       worlds: new Set(is ? WORLDS.filter((w) => yes(raw(r, w.field))).map((w) => w.key) : []),
     };
   });
@@ -284,27 +229,6 @@ async function start() {
   };
 
   let items = all;
-  const ranking = (el, source = () => items) => (d) => hbars(el, countBy(source(), d.pick), { name: 'Referencias', limit: 12 });
-  const dimPicker = (panel, el, dims, source) => { const draw = ranking(el, source); const c = chips($('.panel__dims', panel), dims, draw); return () => draw(c.value); };
-
-  // Subsector del cliente: solo se ofrece como opción cuando alguna referencia lo tiene
-  const SUB = all.some((r) => at(r, 'subsector')) ? [{ key: 'subsector', label: 'Subsector', pick: (r) => at(r, 'subsector') }] : [];
-  const mix = dimPicker($('#pMix'), $('#chMix'), [
-    { key: 'type', label: 'Tipo de proyecto', pick: (r) => at(r, 'type') },
-    ...SUB,
-    { key: 'deploy', label: 'Despliegue', pick: (r) => at(r, 'deploy') },
-    { key: 'scope', label: 'Ámbito', pick: (r) => at(r, 'scope') },
-    { key: 'status', label: 'Estado', pick: (r) => r.status },
-    { key: 'contract', label: 'Contrato', pick: (r) => at(r, 'contract') },
-    { key: 'route', label: 'Vía de contratación', pick: (r) => at(r, 'route') },
-    { key: 'visibility', label: 'Visibilidad', pick: (r) => at(r, 'visibility') },
-  ]);
-  const geo = dimPicker($('#pGeo'), $('#chGeo'), [
-    { key: 'region', label: 'Región', pick: (r) => r.region },
-    { key: 'city', label: 'Municipio', pick: (r) => r.city },
-    { key: 'client', label: 'Cliente', pick: (r) => r.client },
-  ]);
-
   // IA en el tiempo: mismas opciones de fecha y detalle, y las variables propias de la IA
   let drawAiTime = null;
   const aiBasis = chips($('#aiBasis'), [{ key: 'start', label: 'Fecha de inicio' }, { key: 'end', label: 'Fin previsto' }], () => drawAiTime?.());
@@ -314,103 +238,71 @@ async function start() {
     { key: 'world', label: 'Mundo' },
     { key: 'line', label: 'Línea de IA', unit: 'líneas anotadas', pick: (r) => [...r._ai.lines] },
   ], () => drawAiTime?.());
-  // --- Mapa de calor y radar: el campo se elige en un desplegable
-  const DIMS = [
-    { key: 'sector', label: 'Sector', pick: (r) => r.sector },
-    { key: 'tech', label: 'Tecnología', pick: (r) => r.technologies },
-    { key: 'serv', label: 'Servicio', pick: (r) => r.services },
-    { key: 'region', label: 'Región', pick: (r) => r.region },
-    { key: 'client', label: 'Cliente', pick: (r) => r.client },
-    { key: 'type', label: 'Tipo de proyecto', pick: (r) => at(r, 'type') },
-    { key: 'subsector', label: 'Subsector', pick: (r) => at(r, 'subsector') },
-    { key: 'skills', label: 'Capacidades', pick: (r) => words(r, 'skills') },
-    { key: 'status', label: 'Estado', pick: (r) => r.status },
-  ].filter((d) => all.some((r) => [d.pick(r)].flat().some(Boolean)));
-  const fill = (sel, opts, value) => { sel.innerHTML = opts.map((d) => `<option value="${d.key}">${esc(d.label)}</option>`).join(''); sel.value = opts.some((d) => d.key === value) ? value : opts[0]?.key; };
-  const has = (r, d, v) => [d.pick(r)].flat().includes(v);
   // Nube de términos (Tecnología): palabras clave por defecto; cada término cuenta una vez por referencia,
   // sin distinguir mayúsculas ni tildes
   let drawCloud = () => {};
   const CLOUD = [{ key: 'keywords', label: 'Palabras clave', pick: (r) => words(r, 'keywords') }, { key: 'skills', label: 'Capacidades', pick: (r) => words(r, 'skills') }]
     .filter((d) => all.some((r) => d.pick(r).length));
   const cloudDim = chips($('#cloudDim'), CLOUD.length ? CLOUD : [{ key: 'keywords', label: 'Palabras clave', pick: () => [] }], () => drawCloud());
-  const hRows = $('#heatRows'), hCols = $('#heatCols'), spField = $('#spField'), spMeasure = $('#spMeasure');
-  fill(hRows, DIMS, 'serv');
-  fill(hCols, [{ key: 'year', label: 'Año' }, ...DIMS], 'tech');
-  // El radar solo ofrece campos de pocos valores (con clientes o tecnologías acabaría siendo ilegible)
-  const SPIDER = [...DIMS.filter((d) => ['sector', 'subsector', 'type', 'region', 'status', 'serv'].includes(d.key)),
-    { key: 'deploy', label: 'Despliegue', pick: (r) => at(r, 'deploy') }, { key: 'scope', label: 'Ámbito', pick: (r) => at(r, 'scope') }]
-    .filter((d) => all.some((r) => [d.pick(r)].flat().some(Boolean)));
-  fill(spField, SPIDER, 'sector');
-  const MEASURES = [{ key: 'count', label: 'Proyectos' }, ...(all.some((r) => r.budget) ? [{ key: 'budget', label: 'Importe' }] : [])];
-  fill(spMeasure, MEASURES, 'count');
-  $('#spMeasureBox').hidden = MEASURES.length < 2;
-  let span = range;
-  function heatmap() {
-    const rd = DIMS.find((d) => d.key === hRows.value), cd = DIMS.find((d) => d.key === hCols.value);
-    if (!show('pHeat', Boolean(rd))) return;
-    const rows = countBy(items, rd.pick).slice(0, 12).map((d) => d.label);
-    const cols = cd ? countBy(items, cd.pick).slice(0, 10).map((d) => d.label) : span;
-    const match = cd ? (r, c) => has(r, cd, c) : (r, c) => r.year === c;
-    $('#heatNote').textContent = `${rd.label} × ${cd ? cd.label.toLowerCase() : 'año'}`;
-    heat($('#chHeat'), rows, cols, (a, c) => items.filter((r) => has(r, rd, a) && match(r, c)).length, { unit: 'referencias', years: !cd });
-  }
-  function spiderChart() {
-    const d = SPIDER.find((x) => x.key === spField.value), byMoney = spMeasure.value === 'budget';
-    if (!show('pSpider', Boolean(d))) return;
-    let data = countBy(items, d.pick);
-    if (byMoney) data = data.map((x) => ({ label: x.label, value: sum(items.filter((r) => has(r, d, x.label)), (r) => r.budget) })).filter((x) => x.value > 0).sort((a, b) => b.value - a.value);
-    spider($('#chSpider'), data.slice(0, 10), { format: byMoney ? money : fmt, unit: byMoney ? '' : 'referencias', name: d.label, more: Math.max(0, data.length - 10) });
-  }
-  [hRows, hCols].forEach((s) => s.addEventListener('change', heatmap));
-  [spField, spMeasure].forEach((s) => s.addEventListener('change', spiderChart));
-
-  // --- IA: columnas del mapa de calor por línea y filtro de la lista al pulsar una línea
-  let aiLine = null, drawAiWhere = () => {}, drawAiList = () => {};
-  fill($('#aiCols'), [...DIMS.filter((d) => ['sector', 'subsector', 'region', 'client', 'type'].includes(d.key)), { key: 'year', label: 'Año' }], 'sector');
-  $('#aiCols').addEventListener('change', () => drawAiWhere());
+  // --- IA: filtro de la lista al pulsar una línea
+  let aiLine = null, drawAiList = () => {};
   const pickLine = (e) => {
     const n = e.target.closest('[data-line]');
     if (!n || (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
     aiLine = aiLine === n.dataset.line ? null : n.dataset.line;
     drawAiList();
-    if (aiLine) $('#pAiList').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (aiLine) { pickAi('list'); $('#pAiList').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
   };
   ['click', 'keydown'].forEach((t) => $('[data-pane="ia"]').addEventListener(t, pickLine));
   $('#aiFilterOff').addEventListener('click', () => { aiLine = null; drawAiList(); });
 
   const nav = tabs();
 
-  // Seguimiento: una vista cada vez, en subpestañas. Las que no tienen datos con el filtro actual se ocultan.
-  const subBar = $('#trackTabs');
-  const selectSub = (k, remember = true) => {
-    const btns = $$('[data-sub]', subBar).filter((b) => !b.hidden);
-    const btn = btns.find((b) => b.dataset.sub === k) || btns[0];
-    if (!btn) return;
-    $$('[data-sub]', subBar).forEach((b) => { b.setAttribute('aria-selected', String(b === btn)); b.tabIndex = b === btn ? 0 : -1; });
-    $$('[data-subpane]').forEach((p) => {
-      const on = p.dataset.subpane === btn.dataset.sub;
-      p.hidden = !on;
-      p.classList.remove('is-in');
-      if (on) { void p.offsetWidth; p.classList.add('is-in'); }
+  // Vistas en pestañas dentro del panel, como en Mis referencias: la barra se coloca en la cabecera del panel
+  // visible (su título queda solo para lectores de pantalla) con la marca deslizante bajo la pestaña elegida.
+  const placeTabInk = (bar) => {
+    const b = $('[aria-selected="true"]', bar), ink = $('.tabs__ink', bar);
+    if (!b || !ink || !b.offsetWidth) return;
+    ink.style.width = `${b.offsetWidth}px`;
+    ink.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+  };
+  const dock = (bar, pane) => {
+    const head = $$('.panel', pane).find((p) => !p.hidden && !p.classList.contains('is-off'))?.querySelector('.panel__head');
+    if (!head) return;
+    if (bar.parentElement !== head) {
+      bar.parentElement?.classList.remove('has-tabs');
+      head.prepend(bar);
+      head.classList.add('has-tabs');
+    }
+    placeTabInk(bar);
+  };
+  const inkWatch = new ResizeObserver((list) => list.forEach((e) => placeTabInk(e.target)));
+
+  // Pestañas de vistas (botones data-sub, paneles data-subpane dentro de scope): una vista cada vez, con
+  // flechas del teclado; onPick se llama al elegir. Devuelve la función para elegir desde el código.
+  const subTabs = (bar, scope, first, onPick = () => {}) => {
+    inkWatch.observe(bar);
+    const pick = (k) => {
+      $$('[data-sub]', bar).forEach((b) => { const on = b.dataset.sub === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+      $$('[data-subpane]', scope).forEach((p) => { const on = p.dataset.subpane === k; p.hidden = !on; p.classList.remove('is-in'); if (on) { void p.offsetWidth; p.classList.add('is-in'); } });
+      dock(bar, $(`[data-subpane="${k}"]`, scope));
+      onPick(k);
+    };
+    pick(first);
+    bar.addEventListener('click', (e) => { const b = e.target.closest('[data-sub]'); if (b) pick(b.dataset.sub); });
+    bar.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const btns = $$('[data-sub]', bar), k = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+      const next = btns[(k + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length];
+      pick(next.dataset.sub); next.focus();
     });
-    if (remember) history.replaceState(null, '', `#tab=seguimiento&vista=${btn.dataset.sub}`);
+    return pick;
   };
-  const syncSubs = () => {
-    $$('[data-sub]', subBar).forEach((b) => { b.hidden = !$$('.panel', $(`[data-subpane="${b.dataset.sub}"]`)).some((p) => !p.hidden); });
-    const cur = $('[data-sub][aria-selected="true"]', subBar);
-    if (!cur || cur.hidden) selectSub((location.hash.match(/vista=([\w-]+)/) || [])[1], false);
-  };
-  subBar.addEventListener('click', (e) => { const b = e.target.closest('[data-sub]'); if (b) selectSub(b.dataset.sub); });
-  subBar.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    const btns = $$('[data-sub]', subBar).filter((b) => !b.hidden), k = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true');
-    const next = btns[(k + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length];
-    selectSub(next.dataset.sub); next.focus();
-  });
-  const wanted = (location.hash.match(/vista=([\w-]+)/) || [])[1];
-  if (wanted) selectSub(wanted, false);
+  // Calidad de los datos: «Por bloque» y «Cada referencia» (las dos crecen con las referencias)
+  subTabs($('#dataTabs'), $('[data-pane="dato"]'), 'blocks', (k) => { if (k === 'records') capRecs(); });
+  // Visión IA: «Referencias con IA» (por defecto) y «La IA en el tiempo»
+  const pickAi = subTabs($('#aiTabs'), $('#aiViews'), 'list', (k) => { if (k === 'time') drawAiTime?.(); });
 
   // Cada gráfico se puede guardar como imagen PNG transparente (js/export.js)
   exportable($('#app'));
@@ -425,133 +317,42 @@ async function start() {
       if (gap > 1) scrollBy({ top: gap, behavior: 'instant' });
     },
   });
-  let trackPeople = [];
-  // Dato: el buscador deja a la vista las referencias cuyo título, cliente, año o estado de feedback contiene lo escrito
-  const findRecs = () => {
-    const q = norm($('#recFind').value).trim(), rows = $$('#chRecords .recs__row');
-    rows.forEach((n) => { n.hidden = Boolean(q) && !n.dataset.find.includes(q); });
-    const shown = rows.filter((n) => !n.hidden).length;
-    $('#recFound').textContent = q ? `${fmt(shown)} de ${fmt(rows.length)} referencias` : `${fmt(rows.length)} ${rows.length === 1 ? 'referencia' : 'referencias'}`;
-    $('#recNone').hidden = shown > 0 || !rows.length;
-    cap($('#chRecords'), '.recs__row');
-  };
-  // Listas que crecen con cada referencia: por defecto, las diez primeras, con botones para ver más o todas
-  const capLists = () => {
-    cap($('#chHoursRef'), '.hrs__row');
-    cap($('#chGanttTrack'), '.gantt__r:not(.gantt__r--axis)');
-  };
-  $('#recFind').addEventListener('input', findRecs);
+  // Dato: la tabla de cada referencia se filtra con la barra global de Insights; aquí solo se acota a diez filas
+  const capRecs = () => cap($('#chRecords'), '.recs__row');
 
   function render() {
-    queueMicrotask(syncSubs); // al terminar de pintar: qué subpestañas tienen algo que enseñar
     const from = Number(fFrom.value) || -Infinity, to = Number(fTo.value) || Infinity;
     items = all.filter((r) => (!picked.size || picked.has(String(r.id))) && (!fSector.value || r.sector === fSector.value) && (!fState.value || r.status === fState.value)
       && (!r.year || r.year >= from) && (!endYear(r) || endYear(r) <= to));
     $('#scope').textContent = `${items.length} de ${all.length} referencias`;
-    span = range.filter((y) => y >= from && y <= to);
-    const old = items.filter((r) => !isRecent(r));
-
-    // --- Indicadores, cada uno con lo que ha variado en el periodo reciente
-    const budgets = items.filter((r) => r.budget);
-    const sat = mean(items, 'satisfaction');
-    const bidsN = sum(items, (r) => num(r, 'bids')), winsN = sum(items, (r) => num(r, 'wins'));
-    const publishableOf = (list) => share(list.filter((r) => at(r, 'visibility')), (r) => at(r, 'visibility') === 'Pública' && at(r, 'quote') === 'Sí');
-    const publishable = publishableOf(items);
-    const distinct = (pick) => (list) => countBy(list, pick).length;
-    const pct = (v) => (v === null ? null : v * 100);
-    const pctText = (v) => `${Math.round(v)}<small>%</small>`, pp = (v) => `${Math.round(v)} pp`;
-    const thisYear = new Date().getFullYear();
-    const delta = (k, now) => {
-      const before = k.calc(old);
-      // Las medias solo se comparan si antes del periodo ya había datos
-      if (k.kind === 'mean' && (before === null || !old.length)) return '';
-      const d = now - (before ?? 0), plain = k.plain || fmt;
-      if (Math.abs(d) < 1e-9) return `<span class="kpi__d">= sin cambios <em>· ${recentLabel}</em></span>`;
-      return `<span class="kpi__d ${d > 0 ? 'is-up' : 'is-down'}">${d > 0 ? '▲ +' : '▼ −'}${plain(Math.abs(d))} <em>· ${recentLabel}</em></span>`;
-    };
-    // Un indicador: etiqueta, cálculo sobre una lista y formato; null si no hay dato
-    const kp = (label, calc, { text = fmt, plain, kind = 'count' } = {}) => {
-      const k = { calc, plain, kind }, now = calc(items);
-      return now === null ? null : { n: text(now), label, delta: delta(k, now), value: now };
-    };
-    const kAi = kp('Con IA', (l) => l.filter((r) => r._ai.is).length);
-    // Tecnología: la misma lectura rápida antes de los gráficos
-    const perRef = (pick) => (l) => (l.length ? sum(l, (r) => [pick(r)].flat().filter(Boolean).length) / l.length : null);
-    tiles($('#kpisTech'), [
-      { ico: 'chip', hero: true, items: [kp('Tecnologías distintas', distinct((r) => r.technologies)), kp('Por proyecto, de media', perRef((r) => r.technologies), { text: one, plain: one, kind: 'mean' })] },
-      { ico: 'case', items: [kp('Servicios distintos', distinct((r) => r.services)), kp('Por proyecto, de media', perRef((r) => r.services), { text: one, plain: one, kind: 'mean' })] },
-      { ico: 'target', items: [kp('Capacidades y palabras clave', distinct((r) => [...words(r, 'skills'), ...words(r, 'keywords')]))] },
-      { ico: 'spark', gold: true, items: [kAi], meter: items.length ? kAi.value / items.length : 0 },
-    ]);
-
-    // Cronograma: cuándo empieza y acaba cada proyecto
-    const timed = items.map((r) => {
-      let s = num(r, 'start'), e = num(r, 'end');
-      if (s === null && r.year) s = Date.UTC(r.year, 0, 1);
-      if (e === null && s !== null) e = s + (r.duration || 1) * 30.44 * DAY;
-      return s !== null && e > s ? { label: short(r), start: s, end: e, tip: `${r.title}|${day(s)} → ${day(e)}|${r.client}` } : null;
-    }).filter(Boolean).sort((a, b) => b.start - a.start).slice(0, 30);
-    if (show('pGanttTrack', timed.length > 0)) gantt($('#chGanttTrack'), timed);
-    // Altas y últimas actualizaciones (fechas de alta y de edición que guarda la capa)
-    const actRows = items.map((r) => ({ id: r.id, title: short(r), sub: r.client || '', href: `referencias.html#ref=${encodeURIComponent(r.id)}`, ...stamps(r) }));
-    if (show('pActivity', actRows.some((x) => x.created || x.edited))) activity($('#chActivity'), actRows);
-
-    // ===== Seguimiento: vistas de las subpestañas =====
-    mix();
-    geo();
-    const sectors = countBy(items, (r) => r.sector).map((s) => s.label);
-    heatmap();
-    spiderChart();
-
-    // Perfil medio
-    const cx = mean(items, 'complexity'), inn = mean(items, 'innovation');
-    const reuse = share(items.filter((r) => at(r, 'reusable')), (r) => at(r, 'reusable') === 'Sí');
-    const pc = (v) => (v === null ? '' : `${Math.round(v * 100)} %`);
-    const profile = [
-      { label: 'Complejidad', value: cx === null ? null : cx / 5, text: cx === null ? '' : `${one(cx)} de 5` },
-      { label: 'Innovación', value: inn === null ? null : inn / 5, text: inn === null ? '' : `${one(inn)} de 5` },
-      { label: 'Satisfacción', value: sat === null ? null : sat / 10, text: sat === null ? '' : `${one(sat)} de 10` },
-      { label: 'Reutilizable', value: reuse, text: pc(reuse) },
-      { label: 'Publicable', value: publishable, text: pc(publishable) },
-      { label: 'Éxito en ofertas', value: bidsN > 0 ? winsN / bidsN : null, text: bidsN > 0 ? pc(winsN / bidsN) : '' },
-    ];
-    if (show('pRadar', profile.filter((p) => p.value !== null).length >= 3)) radar($('#chRadar'), profile);
-
-    const satField = (layer.all || []).some((f) => f.name.toLowerCase() === String(F.satisfaction).toLowerCase());
-    const refUrl = (r) => `referencias.html#ref=${encodeURIComponent(r.id)}`;
-    // Horas estimadas frente a reales, referencia a referencia
-    const hasField = (name) => (layer.all || []).some((f) => f.name.toLowerCase() === String(name).toLowerCase());
-    const editUrl = (r) => (document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(r.id)}` : refUrl(r));
-    if (show('pHoursRef', items.length > 0 && (hasField(F.hoursPlan) || hasField(F.hoursReal)))) {
-      hoursChart($('#chHoursRef'), items.map((r) => ({ label: short(r), sub: [r.client, r.year].filter(Boolean).join(' · '), plan: num(r, 'hoursPlan'), real: num(r, 'hoursReal'), href: editUrl(r) })));
-    }
-    // Personas y proyectos: quién dirige y quién está en cada equipo
-    if (show('pPeople', items.length > 0 && (hasField(F.crew) || hasField(F.lead)))) {
-      const names = (v) => String(v ?? '').split(/[,;\n]|\s+y\s+/).map((t) => t.trim()).filter(Boolean);
-      peopleChart($('#chPeople'), items.map((r) => ({ label: short(r), title: r.title, href: refUrl(r), lead: String(at(r, 'lead') ?? '').trim(), team: names(at(r, 'crew')), size: r.team || 0 })));
-    }
-
-    // Importe frente a duración (el tamaño es el equipo)
-    const pts = items.filter((r) => r.budget && r.duration).map((r) => ({
-      x: r.duration, y: r.budget, r: r.team, label: short(r),
-      tip: `${r.title}|${money(r.budget)} · ${r.duration} meses${r.team ? ` · ${r.team} personas` : ''}`,
-    }));
-    if (show('pBubble', pts.length > 0)) bubbles($('#chBubble'), pts, { xName: 'Duración (meses)', yName: `Importe (${config.site.currency})`, fy: money });
-
-    // Peso por sector y cliente (por importe si existe; si no, por nº de proyectos)
-    const weigh = budgets.length ? (r) => r.budget || 0 : () => 1;
-    const groups = sectors.map((s) => {
-      const own = items.filter((r) => r.sector === s);
-      const kids = [...new Set(own.map((r) => r.client || 'Sin cliente'))]
-        .map((c) => ({ label: c, value: sum(own.filter((r) => (r.client || 'Sin cliente') === c), weigh) }))
-        .filter((c) => c.value > 0).sort((a, b) => b.value - a.value);
-      return { label: s, value: sum(kids, (k) => k.value), children: kids };
-    }).filter((g) => g.value > 0).sort((a, b) => b.value - a.value);
-    $('#treeUnit').textContent = budgets.length ? `Por importe (${config.site.currency})` : 'Por nº de proyectos';
-    if (show('pTree', groups.length > 0)) treemap($('#chTree'), groups, { format: budgets.length ? money : fmt, unit: budgets.length ? '' : 'proyectos' });
 
     // ===== Tecnología =====
+    // Indicadores con el formato de Mis referencias (cifras, icono y barra repartida con su leyenda):
+    //   Amplitud    → tecnologías por referencia (media y la más amplia) y referencias con hasta 3, de 4 a 6 o 7 o más
+    //   Despliegue  → en la nube (ArcGIS Online), en la organización (ArcGIS Enterprise) o híbrido (los dos)
+    //   Desarrollo  → referencias con desarrollo a medida (SDK, API, Notebooks…) frente a solo configuración
+    // Qué tecnología es cada cosa: config.json → insights.tech (sin distinguir mayúsculas, tildes ni espacios)
+    const n = items.length, TK = config.insights?.tech || {}, tkey = (t) => norm(t).replace(/\s+/g, '');
+    const uses = (r, name) => Boolean(name) && r.technologies.some((t) => tkey(t) === tkey(name));
     const techAll = countBy(items, (r) => r.technologies);
+    const sizes = items.map((r) => r.technologies.length), widest = Math.max(0, ...sizes);
+    const small = sizes.filter((k) => k <= 3).length, medium = sizes.filter((k) => k >= 4 && k <= 6).length, large = sizes.filter((k) => k >= 7).length;
+    const perRef = n ? sum(items, (r) => r.technologies.length) / n : 0;
+    const onCloud = items.filter((r) => uses(r, TK.cloud)), onPrem = items.filter((r) => uses(r, TK.onPremise));
+    const both = onCloud.filter((r) => onPrem.includes(r)).length, onlyC = onCloud.length - both, onlyP = onPrem.length - both, none = n - onlyC - onlyP - both;
+    const devSet = new Set((TK.dev || []).map(tkey)), devRefs = items.filter((r) => r.technologies.some((t) => devSet.has(tkey(t)))).length;
+    const devTop = countBy(items, (r) => r.technologies.filter((t) => devSet.has(tkey(t))))[0];
+    const withAi = items.filter((r) => r._ai.is).length;
+    $('#kpisTech').innerHTML = [
+      kpi([{ n: one(perRef), label: 'Tecnologías por referencia, de media' }, { n: fmt(widest), label: 'En la más amplia' }],
+        { ico: 'chip', split: [{ v: small, t: 'a', key: pk(small, n, 'hasta 3', '≤3') }, { v: medium, key: pk(medium, n, 'de 4 a 6', '4–6') }, { v: large, t: 'c', key: pk(large, n, '7 o más', '7+') }] }),
+      TK.cloud || TK.onPremise ? kpi([{ n: fmt(onCloud.length), label: `Con ${esc(TK.cloud || '')}` }, { n: fmt(onPrem.length), label: `Con ${esc(TK.onPremise || '')}` }, { n: fmt(both), label: both === 1 ? 'Híbrida, con las dos' : 'Híbridas, con las dos' }],
+        { ico: 'cloud', split: [{ v: onlyC, t: 'a', key: pk(onlyC, n, 'solo Online', 'Online') }, { v: both, key: pk(both, n, 'híbrido', 'híbr.') }, { v: onlyP, t: 'c', key: pk(onlyP, n, 'solo Enterprise', 'Ent.') }, ...(none ? [{ v: none, t: 'c', key: pk(none, n, 'ninguna', 'ning.') }] : [])] }) : '',
+      devSet.size ? kpi([{ n: fmt(devRefs), label: devRefs === 1 ? 'Referencia con desarrollo a medida' : 'Referencias con desarrollo a medida', note: devTop ? `Sobre todo con ${esc(devTop.label.replace(/^ArcGIS Maps SDK for /i, 'SDK '))}` : '' }],
+        { ico: 'code', split: [{ v: devRefs, t: 'a', key: pk(devRefs, n, 'a medida', 'sí') }, { v: n - devRefs, key: pk(n - devRefs, n, 'configuración', 'no') }] }) : '',
+      kpi([{ n: fmt(withAi), label: withAi === 1 ? 'Referencia con IA' : 'Referencias con IA' }],
+        { ai: true, ico: 'spark', split: [{ v: withAi, t: 'a', key: pk(withAi, n, 'con IA') }, { v: n - withAi, key: pk(n - withAi, n, 'sin IA') }] }),
+    ].join('');
     if (show('pPack', techAll.length > 0)) pack($('#chPack'), techAll);
     const services = countBy(items, (r) => r.services);
     if (show('pServ', services.length > 0)) radial($('#chServ'), services);
@@ -579,38 +380,12 @@ async function start() {
     // ===== IA =====
     // Dos mundos (campos Sí/No de la capa): la IA dentro del GIS y el GIS dentro de la IA. Las líneas
     // son las acciones de IA anotadas en cada proyecto; un proyecto puede tener varias y estar en los dos mundos.
-    const ai = items.filter((r) => r._ai.is), rest = items.filter((r) => !r._ai.is);
+    const ai = items.filter((r) => r._ai.is);
     $('#aiCount').textContent = ai.length ? ai.length : '';
     show('pAiNone', ai.length === 0);
-    ['pAiHero', 'pAiWorlds', 'pAiLines', 'pAiTime', 'pAiWhat', 'pAiWhere', 'pAiList'].forEach((id) => show(id, ai.length > 0));
+    ['pAiHero', 'pAiWorlds', 'pAiLines', 'pAiTime', 'pAiList', 'aiViews'].forEach((id) => show(id, ai.length > 0));
     if (ai.length) {
-      const part = ai.length / items.length, C = 2 * Math.PI * 62;
-      const first = Math.min(...ai.map((r) => r.year || Infinity));
-      const acts = countBy(ai, (r) => [...r._ai.lines]);
-      const dual = ai.filter((r) => WORLDS.length > 1 && WORLDS.every((w) => r._ai.worlds.has(w.key)));
-      $('#chAiHero').innerHTML = `
-        <div class="aihero__top">
-          <svg class="ring" viewBox="0 0 160 160" role="img" aria-label="${Math.round(part * 100)} % de las referencias usan IA">
-            <circle class="ring__t" cx="80" cy="80" r="62"/>
-            <circle class="ring__v" cx="80" cy="80" r="62" transform="rotate(-90 80 80)" stroke-dasharray="${(C * part).toFixed(1)} 9999"/>
-            <text class="ring__n" x="80" y="86" text-anchor="middle">${Math.round(part * 100)} %</text>
-            <text class="ring__l" x="80" y="104" text-anchor="middle">del total</text>
-          </svg>
-          <dl>
-            <div><dt>Proyectos con IA</dt><dd>${fmt(ai.length)}<small>de ${fmt(items.length)}</small></dd></div>
-            <div><dt>Clientes</dt><dd>${fmt(countBy(ai, (r) => r.client).length)}</dd></div>
-            <div><dt>Acciones distintas</dt><dd>${fmt(acts.length)}</dd></div>
-            ${Number.isFinite(first) ? `<div><dt>Desde</dt><dd>${first}</dd></div>` : ''}
-          </dl>
-        </div>
-        <section><h3 class="mono">Por mundo</h3><div id="aiByWorld"></div></section>
-        <section><h3 class="mono">Acciones más frecuentes</h3><div id="aiTopActs"></div></section>
-        <section><h3 class="mono">Clientes</h3><ul class="tags">${countBy(ai, (r) => r.client).slice(0, 8).map((d) => `<li>${esc(d.label)}</li>`).join('')}</ul></section>`;
-      hbars($('#aiByWorld'), [...WORLDS.map((w) => ({ label: w.name, value: ai.filter((r) => r._ai.worlds.has(w.key)).length })),
-        ...(WORLDS.length > 1 ? [{ label: 'En los dos', value: dual.length }] : []),
-        { label: 'Sin mundo indicado', value: ai.filter((r) => !r._ai.worlds.size).length }].filter((d, k) => k < WORLDS.length || d.value), { name: 'Proyectos', max: ai.length });
-      if (acts.length) hbars($('#aiTopActs'), acts, { name: 'Proyectos', limit: 5, max: ai.length });
-      else $('#aiTopActs').innerHTML = '<p class="mono">Aún sin acciones anotadas.</p>';
+      aiHero($('#chAiHero'), items.map((r) => ({ ref: r, ai: r._ai })), { table: false });
 
       const pair = WORLDS.slice(0, 2);
       const inWorld = (w) => ai.filter((r) => r._ai.worlds.has(w.key));
@@ -629,7 +404,7 @@ async function start() {
           name: w.name, claim: w.claim, total: inWorld(w).length,
           lines: (w.actions || []).map(asLine),
         })), { both: both.length, bothTip: `En los dos mundos|${fmt(both.length)} proyectos${listed(both)}`,
-          base: { name: GLOBAL.name || 'Acciones globales', note: GLOBAL.note || '', items: globals.map(asLine) } });
+          base: { name: GLOBAL.name || 'Acciones globales', note: GLOBAL.note || '', items: globals.map(asLine) }, table: false });
         $('#aiLoose').textContent = loose.length ? `${loose.length} con IA sin acciones anotadas · pulsa una línea para ver sus referencias` : 'Pulsa una línea para ver sus referencias';
       }
 
@@ -685,19 +460,6 @@ async function start() {
       };
       drawAiTime();
 
-      const what = countBy(ai, (r) => r.technologies);
-      if (show('pAiWhat', what.length > 0)) hbars($('#chAiWhat'), what, { name: 'Referencias', limit: 12 });
-
-      // Dónde se aplica cada línea: líneas en filas, el campo elegido en columnas
-      drawAiWhere = () => {
-        const cd = DIMS.find((d) => d.key === $('#aiCols').value);
-        if (!show('pAiWhere', allLines.length > 0)) return;
-        const cols = cd ? countBy(ai, cd.pick).slice(0, 10).map((d) => d.label) : span;
-        const match = cd ? (r, c) => has(r, cd, c) : (r, c) => r.year === c;
-        heat($('#chAiWhere'), allLines.map((l) => l.name), cols, (name, c) => inLine(name).filter((r) => match(r, c)).length, { unit: 'proyectos', years: !cd });
-      };
-      drawAiWhere();
-
       // Las referencias, con sus líneas; se filtran al pulsar una línea
       drawAiList = () => {
         if (aiLine && !allLines.some((l) => l.name === aiLine)) aiLine = null;
@@ -746,7 +508,7 @@ async function start() {
     const pcMean = recs.length ? recs.reduce((t, x) => t + x.pc, 0) / recs.length : 0;
     const empties = recs.reduce((t, x) => t + x.need - x.done, 0);
     const grade = (v) => (v >= 0.9 ? 'Excelente' : v >= 0.75 ? 'Bueno' : v >= 0.5 ? 'Mejorable' : 'Insuficiente');
-    // Campo a campo: de las referencias a las que se pide, cuántas lo tienen
+    // Cada campo: de las referencias a las que se pide, cuántas lo tienen (para las cifras del grado general)
     const rates = dataFields.map((f) => {
       const ap = items.filter((r) => applies(r, f)), d = ap.filter((r) => filledIn(r, f)).length;
       return { key: f.name.toLowerCase(), label: f.alias || f.name, n: ap.length, d, v: ap.length ? d / ap.length : null };
@@ -774,7 +536,21 @@ async function start() {
       { name: 'A medias', range: '50 – 74 %', k: 1, test: (v) => v >= 0.5 && v < 0.75 },
       { name: 'Por completar', range: '0 – 49 %', k: 0, test: (v) => v < 0.5 },
     ].map((b) => ({ ...b, list: recs.filter((x) => b.test(x.pc)) }));
+    // Indicadores del dato (en el panel del grado general): proporciones sobre las referencias filtradas
+    const nLoc = items.filter((r) => Number.isFinite(r.lon)).length, nMedia = items.filter((r) => r.media.some((m) => !m.generated)).length;
+    const nFull = recs.filter((x) => x.pc >= 0.8).length, nFb = fbField ? items.filter((r) => fbKind(r.attrs[fbField.name]) === 'done').length : 0;
     if (show('pQScore', recs.length > 0 && dataFields.length > 0)) {
+      const of = (n) => `<b>${fmt(n)}</b><small>de ${fmt(items.length)}</small>`;
+      const IND = [
+        { label: 'Campos en el formulario', n: `<b>${fmt(dataFields.length)}</b>` },
+        { label: 'Campos vacíos', n: `<b>${fmt(empties)}</b>` },
+        { label: 'Campos completos en todas', n: `<b>${fmt(fullF)}</b><small>de ${fmt(rates.length)}</small>`, v: fullF / Math.max(1, rates.length) },
+        { label: 'Campos sin ningún dato', n: `<b>${fmt(zeroF)}</b><small>de ${fmt(rates.length)}</small>`, v: zeroF / Math.max(1, rates.length), warn: true },
+        { label: 'Referencias al 80 % o más', n: of(nFull), v: nFull / Math.max(1, items.length) },
+        { label: 'Con imágenes o vídeo', n: of(nMedia), v: nMedia / Math.max(1, items.length) },
+        { label: 'Situadas en el mapa', n: of(nLoc), v: nLoc / Math.max(1, items.length) },
+        fbField ? { label: 'Feedback recibido', n: of(nFb), v: nFb / Math.max(1, items.length), gold: true } : null,
+      ].filter(Boolean);
       const C = 2 * Math.PI * 62;
       $('#qScoreNote').textContent = `${fmt(recs.length)} ${recs.length === 1 ? 'referencia' : 'referencias'} · ${fmt(rates.length)} campos`;
       $('#chQScore').innerHTML = `
@@ -789,8 +565,8 @@ async function start() {
             <div class="qbands" role="img" aria-label="Referencias por grado de cumplimentación">${BANDS.filter((b) => b.list.length).map((b) => `<i data-k="${b.k}" style="flex:${b.list.length}" tabindex="0" data-tip="${esc(`${b.name} (${b.range})|${fmt(b.list.length)} ${b.list.length === 1 ? 'referencia' : 'referencias'}|${b.list.slice(0, 6).map((x) => short(x.r)).join(' · ')}${b.list.length > 6 ? ` · +${b.list.length - 6}` : ''}`)}"></i>`).join('')}</div>
             <ul class="qbands__l">${BANDS.map((b) => `<li data-k="${b.k}"${b.list.length ? '' : ' class="is-zero"'}><i></i><b>${fmt(b.list.length)}</b><span>${b.name}<small class="mono">${b.range}</small></span></li>`).join('')}</ul>
           </div>
-        </div>
-        <p class="qscore__foot mono"><span><b>${fmt(empties)}</b> campos vacíos</span><span><b>${fmt(fullF)}</b> campos completos en todas</span><span><b>${fmt(zeroF)}</b> sin ningún dato</span></p>`;
+        <dl class="qind">${IND.map((x, k) => `<div class="qind__i${x.gold ? ' is-gold' : ''}${x.warn ? ' is-warn' : ''}" style="--k:${k}${x.v !== undefined ? `;--v:${x.v.toFixed(3)}` : ''}"><dt class="mono">${x.label}</dt><dd>${x.n}</dd>${x.v !== undefined ? '<span class="qind__m"><i></i></span>' : ''}</div>`).join('')}</dl>
+        </div>`;
     }
     if (show('pQBlocks', recs.length > 0 && blocks.length > 0)) {
       const rows = recs.map((x) => ({ x, cells: blocks.map((b) => blockOf(x, b)) }));
@@ -811,20 +587,10 @@ async function start() {
         <p class="heat__legend mono">Porcentaje de campos rellenos en cada bloque · cuanto más intenso, más completo</p>`;
       cap($('#chQBlocks'), '.qgrid__row:not(.is-head):not(.is-foot)');
     }
-    if (show('pQFields', rates.length > 0)) {
-      const secOf = (key) => blocks.find((b) => b.names.includes(key))?.name || 'Otros datos';
-      const groupsQ = [...new Set([...blocks.map((b) => b.name), 'Otros datos'])].map((name) => ({ name, list: rates.filter((x) => secOf(x.key) === name).sort((p, q) => p.v - q.v || p.label.localeCompare(q.label)) })).filter((g) => g.list.length);
-      $('#qFieldsNote').textContent = `${fmt(fullF)} al 100 % · ${fmt(zeroF)} sin ningún dato · en cada bloque, de menos a más rellenos`;
-      $('#chQFields').innerHTML = `<div class="qfields">${groupsQ.map((g, gi) => `
-        <section class="qfields__g" style="--k:${gi}">
-          <h3 class="mono">${esc(g.name)}<span>${Math.round(avg(g.list.map((x) => x.v)) * 100)} %</span></h3>
-          <div>${g.list.map((x) => `<span class="qf${x.v === 1 ? ' is-full' : x.v === 0 ? ' is-zero' : ''}" style="--v:${x.v.toFixed(3)}" tabindex="0" data-tip="${esc(`${x.label}|${fmt(x.d)} de ${fmt(x.n)} referencias${x.n < items.length ? `|Solo se pide en ${fmt(x.n)} de ${fmt(items.length)}` : ''}`)}"><span>${esc(x.label)}</span><b>${Math.round(x.v * 100)}<small>%</small></b><i></i></span>`).join('')}</div>
-        </section>`).join('')}</div>`;
-    }
     if (show('pRecords', recs.length > 0 && dataFields.length > 0)) {
       const yn = (ok, yes, no) => `<span class="recs__tag${ok ? ' is-ok' : ' is-no'}">${ok ? yes : no}</span>`;
       $('#chRecords').innerHTML = recs.map((x, i) => `
-        <a class="recs__row" data-find="${esc(norm(`${x.r.title} ${short(x.r)} ${x.r.client || ''} ${x.r.year || ''} ${x.fb || ''}`))}" href="${document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(x.r.id)}&paso=feedback` : `referencias.html#ref=${encodeURIComponent(x.r.id)}`}" style="--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${x.done} de ${x.need} campos${x.missing.length ? `|Faltan: ${x.missing.slice(0, 8).join(', ')}${x.missing.length > 8 ? ` y ${x.missing.length - 8} más` : ''}` : '|Completa'}`)}">
+        <a class="recs__row" href="${document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(x.r.id)}&paso=feedback` : `referencias.html#ref=${encodeURIComponent(x.r.id)}`}" style="--k:${Math.min(i, 14)}" data-tip="${esc(`${x.r.title}|${x.done} de ${x.need} campos${x.missing.length ? `|Faltan: ${x.missing.slice(0, 8).join(', ')}${x.missing.length > 8 ? ` y ${x.missing.length - 8} más` : ''}` : '|Completa'}`)}">
           <span class="recs__name"><b>${esc(short(x.r))}</b><small>${esc([x.r.client, x.r.year].filter(Boolean).join(' · '))}</small></span>
           <span class="recs__bar" style="--v:${x.pc.toFixed(3)}"><i></i></span>
           <span class="recs__pc">${Math.round(x.pc * 100)}<small>%</small></span>
@@ -836,60 +602,9 @@ async function start() {
             ${fbField ? `<span class="recs__tag is-fb" data-k="${fbKind(x.fb)}">${esc(x.fb || 'Feedback sin estado')}</span>` : ''}
           </span>
         </a>`).join('');
-      findRecs();
+      capRecs();
     }
 
-    // ===== Seguimiento =====
-    // Lista por estado con responsable, equipo, fechas y progreso, y la carga de trabajo de cada persona
-    const TRK = config.insights?.tracking || {};
-    const soonDays = TRK.soonDays ?? 30;
-    const people = config.editor?.options?.[F.crew] || [];
-    const split = (v) => String(v ?? '').split(/[,;\n]|\s+y\s+/).map((t) => t.trim()).filter(Boolean);
-    const stField = (layer.all || []).find((f) => f.name.toLowerCase() === String(config.fields.status).toLowerCase());
-    const stNames = stField?.domain?.codedValues?.map((c) => c.name) || countBy(all, (r) => r.status).map((d) => d.label);
-    const trackRows = items.map((r) => ({
-      id: r.id, client: r.client || '', title: short(r), sub: [r.client, r.sector].filter(Boolean).join(' · '), code: String(raw(r, TRK.code || config.feedback?.codeField || 'codigo') ?? '').trim(),
-      find: [r.title, ...(TRK.search || []).map((f) => raw(r, f))].filter(Boolean).join(' '), rating: num(r, 'satisfaction'), lead: String(at(r, 'lead') ?? '').trim(), team: split(at(r, 'crew')),
-      start: num(r, 'start'), end: num(r, 'end'), state: r.status || '', progress: num(r, 'progress'), href: editUrl(r),
-      fb: fbField ? r.attrs[fbField.name] || '' : '', fbDone: Boolean(fbField) && fbKind(r.attrs[fbField.name]) === 'done',
-    }));
-    if (show('pTrack', items.length > 0)) {
-      const drawLoad = () => {
-        if (show('pLoad', people.length > 0)) workload($('#chLoad'), trackRows, { people, soonDays, picked: trackPeople, onPick: (name) => { trackPeople = list.toggle(name); drawLoad(); } });
-      };
-      const list = tracking($('#chTrack'), trackRows, { states: stNames, groups: ['state', 'client'], locale: config.site.locale, soonDays, feedback: Boolean(fbField), onChange: (who) => { trackPeople = who; drawLoad(); } });
-      trackPeople = list.people;
-      drawLoad();
-    } else show('pLoad', false);
-    // Proyectos: el mismo listado, con la valoración del cliente en la última columna (filas propias: cada lista anota su estado)
-    if (show('pRefs', items.length > 0)) tracking($('#chRefs'), trackRows.map((r) => ({ ...r })), { states: stNames, groups: ['state', 'client'], locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb' });
-    const openRows = trackRows.filter((r) => !r.done), lateRows = openRows.filter((r) => r.due === 'late'), soonRows = openRows.filter((r) => r.due === 'soon');
-    const openProg = avg(openRows.map((r) => r.progress));
-    const closedRows = trackRows.filter((r) => r.done), closedFb = closedRows.filter((r) => r.fbDone).length;
-    const ofAll = (n) => `${fmt(n)}<small>de ${fmt(items.length)}</small>`;
-    tiles($('#kpisTrack'), [
-      { ico: 'layers', hero: true, items: [{ n: fmt(openRows.length), label: 'Abiertas' }, { n: fmt(trackRows.length - openRows.length), label: 'Cerradas' },
-        fbField ? { n: `${fmt(closedFb)}<small>de ${fmt(closedRows.length)}</small>`, label: 'Cerradas con feedback', delta: closedRows.length > closedFb ? `<span class="kpi__d is-up">${fmt(closedRows.length - closedFb)} sin feedback recibido</span>` : '' } : null], meter: items.length ? (trackRows.length - openRows.length) / items.length : 0 },
-      { ico: 'gauge', items: [openProg === null ? null : { n: `${Math.round(openProg)}<small>%</small>`, label: 'Progreso medio de las abiertas' }], meter: openProg === null ? NaN : openProg / 100 },
-      { ico: 'clock', gold: true, items: [{ n: ofAll(lateRows.length), label: 'Con retraso' }, { n: fmt(soonRows.length), label: `Vencen en ${soonDays} días` }] },
-      { ico: 'users', items: [{ n: fmt(people.length || countBy(trackRows, (r) => [r.lead, ...r.team]).length), label: 'Personas' }, { n: fmt(trackRows.filter((r) => !r.lead).length), label: 'Sin responsable' }] },
-    ]);
-
-    // Lectura rápida del dato
-    const part = (n) => (items.length ? n / items.length : 0);
-    const nLoc = items.filter((r) => Number.isFinite(r.lon)).length, nMedia = items.filter((r) => r.media.some((m) => !m.generated)).length;
-    const nFull = recs.filter((x) => x.pc >= 0.8).length, nFb = fbField ? items.filter((r) => fbKind(r.attrs[fbField.name]) === 'done').length : 0;
-    const pctN = (v) => `${Math.round(v * 100)}<small>%</small>`;
-    tiles($('#kpisData'), [
-      { ico: 'gauge', hero: true, items: [dataFields.length ? { n: pctN(pcMean), label: `Grado general · ${grade(pcMean)}` } : null, dataFields.length ? { n: fmt(dataFields.length), label: 'Campos en el formulario' } : null], meter: pcMean },
-      { ico: 'target', items: [dataFields.length ? { n: `${fmt(nFull)}<small>de ${fmt(items.length)}</small>`, label: 'Al 80 % o más' } : null], meter: part(nFull) },
-      { ico: 'layers', items: [dataFields.length ? { n: fmt(empties), label: 'Campos vacíos' } : null, dataFields.length ? { n: fmt(zeroF), label: 'Campos sin ningún dato' } : null] },
-      { ico: 'image', items: [{ n: `${fmt(nMedia)}<small>de ${fmt(items.length)}</small>`, label: 'Con imágenes o vídeo' }], meter: part(nMedia) },
-      { ico: 'pin', items: [{ n: `${fmt(nLoc)}<small>de ${fmt(items.length)}</small>`, label: 'Situadas en el mapa' }], meter: part(nLoc) },
-      { ico: 'quote', gold: true, items: [fbField ? { n: `${fmt(nFb)}<small>de ${fmt(items.length)}</small>`, label: 'Feedback recibido' } : null], meter: part(nFb) },
-    ]);
-
-    capLists();
     nav.place();
   }
 

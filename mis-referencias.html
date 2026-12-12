@@ -59,11 +59,10 @@
         <p class="lede" id="mineLede"></p>
       </header>
 
-      <!-- Barra solo para la persona propietaria: a quién ver, su papel y la vista previa tal como la ve esa persona -->
+      <!-- Barra solo para la persona propietaria: a quién ver y la vista previa tal como la ve esa persona -->
       <div class="ibar glass mine__bar" id="mineBar" hidden>
         <div class="ibar__f mono">
           <label id="mineWhoBox">Persona <select class="select" id="mineWho"></select></label>
-          <div class="mine__role"><small>Ver</small><span class="panel__dims" id="mineRole" role="group" aria-label="Creadas o editadas"></span></div>
           <button type="button" class="chip mine__as" id="mineAs" aria-pressed="false" title="Muestra la página tal como la ve la persona elegida: sin selector ni filtros por persona">Ver como la ve</button>
         </div>
       </div>
@@ -77,9 +76,9 @@
         <p id="mineNoneSay"></p>
       </section>
 
-      <!-- Perfil: avatar y cifras · hexágono de tecnologías o servicios · puntos fuertes -->
-      <section class="who" id="mineCard" aria-label="Perfil"></section>
-      <section class="kpis" id="kpisMine" aria-label="Indicadores"></section>
+      <!-- Nivel de contribución (js/levels.js): medalla, camino de Bronce a Platino, puntos y logros; con todo el equipo, la clasificación -->
+      <section class="lvl" id="mineCard" aria-label="Nivel de contribución"></section>
+      <section class="kpis kpis--split" id="kpisMine" aria-label="Indicadores"></section>
       <div class="panels">
         <!-- Vistas: una sola a la vez, con pestañas (referencias, calendario, visión IA). El perfil filtra las tres. -->
         <article class="panel panel--w12 mine__views" id="pMineViews">
@@ -89,13 +88,15 @@
               <button type="button" role="tab" data-view="list">Referencias</button>
               <button type="button" role="tab" data-view="cal">Calendario</button>
               <button type="button" role="tab" data-view="ai">Visión IA</button>
+              <button type="button" role="tab" data-view="rank">Clasificación</button>
             </nav>
             <span class="mine__focus mono" id="mineFocus" hidden></span>
             <span class="panel__note mono" id="mineViewNote"></span>
           </div>
           <section class="mine__pane" data-pane="list" id="pMineList" role="tabpanel"><div class="trk" id="chMineList"></div></section>
-          <section class="mine__pane" data-pane="cal" id="pMineGantt" role="tabpanel" hidden><div id="chMineGantt"></div><div class="mine__act" id="mineActBox"><h2 class="mine__ptitle">Altas y actualizaciones</h2><div id="chMineAct"></div></div></section>
-          <section class="mine__pane" data-pane="ai" id="pMineAi" role="tabpanel" hidden><h2 class="mine__ptitle" id="mineAiTitle">Mi participación en los dos mundos de la IA</h2><span id="mineAiNote" hidden></span><div id="chMineAi"></div><div class="mine__aiwrap" id="mineAiRefsBox"><h2 class="mine__ptitle" id="mineAiRefsTitle">Las referencias con IA</h2><div class="mai__sum" id="mineAiSum"></div><div class="mais" id="chMineAiRefs"></div></div></section>
+          <section class="mine__pane" data-pane="cal" id="pMineGantt" role="tabpanel" hidden><div class="mine__act" id="mineActBox"><h2 class="mine__ptitle">Altas y actualizaciones</h2><div id="chMineAct"></div></div></section>
+          <section class="mine__pane" data-pane="rank" id="pMineRank" role="tabpanel" hidden><div id="chMineRank"></div></section>
+          <section class="mine__pane" data-pane="ai" id="pMineAi" role="tabpanel" hidden><span id="mineAiNote" hidden></span><div class="mine__aigrid"><div class="aihero" id="mineAiHero"></div><div id="chMineAi"></div></div></section>
         </article>
       </div>
     </div>

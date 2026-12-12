@@ -64,9 +64,12 @@
 
       <section class="editor__form">
         <p class="banner" id="demo" hidden><b>Modo demo</b><span>Los cambios se guardan solo en esta pestaña y las imágenes no se conservan.</span></p>
+        <p class="banner" id="trackOff" hidden><b>Control de editores desactivado</b><span>El servicio no está registrando quién da de alta y edita las referencias (una reasignación de autor se cortó a medias).</span><button type="button" class="chip" id="trackFix">Reactivar</button></p>
         <p class="banner" id="readonly" hidden><b>Sin permiso</b><span>La capa no admite esta operación con tu usuario. Revisa la configuración de edición del servicio.</span></p>
         <p class="eyebrow" id="kicker">Nueva referencia</p>
         <h2 id="heading">Nueva <span class="hl">referencia</span></h2>
+        <!-- Solo la persona propietaria del servicio: quién dio de alta la referencia (Creator) y cambiarlo -->
+        <p class="by" id="by" hidden><span class="mono">Dada de alta por</span><b id="byName"></b><button type="button" class="chip" id="byEdit">Cambiar</button></p>
         <!-- Autocompletado con plantillas (config.json → editor.templates). Lo rellena js/editor.js -->
         <section class="auto" id="auto" hidden></section>
         <form class="form" id="form" novalidate></form>

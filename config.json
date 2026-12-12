@@ -4,7 +4,6 @@
     "organization": "Servicios Profesionales · Esri España",
     "title": "Referencias",
     "locale": "es-ES",
-    "currency": "EUR",
     "logo": "resources/images/logo.png",
     "logoAlt": "Esri España"
   },
@@ -54,6 +53,22 @@
       "Enséñame los proyectos en Galicia",
       "¿Qué proyectos usan ArcGIS Experience Builder?"
     ],
+    "ideas": {
+      "count": 4,
+      "aiCount": 2,
+      "auto": ["sector", "technologies", "services", "region", "client", "year", "status"],
+      "list": [
+        { "kind": "IA", "q": "¿En qué referencias hemos prestado servicios de IA?" },
+        { "kind": "IA", "q": "¿Qué tipos de servicios de IA hemos hecho y en qué proyectos?" },
+        { "kind": "IA", "q": "¿Qué referencias tienen MCP como tecnología IA?", "needs": "MCP" },
+        { "kind": "IA", "q": "¿Qué referencias tienen GeoIA como tecnología IA?", "needs": "GeoIA" },
+        { "kind": "IA", "q": "¿Qué referencias tienen mapas agénticos como tecnología IA?", "needs": "Mapas agénticos" },
+        { "kind": "IA", "q": "¿Qué referencias tienen asistentes como tecnología IA?", "needs": "Asistentes" },
+        { "kind": "IA", "q": "¿En qué proyectos hemos hecho un IA Boot Sprint?", "needs": "IA Boot Sprint" },
+        { "kind": "IA", "q": "¿Qué referencias tienen soluciones agénticas?", "needs": "Soluciones Agénticas" },
+        { "kind": "IA", "q": "¿Dónde hemos hecho un Health Check de IA?", "needs": "Health Check IA" }
+      ]
+    },
     "thinking": "Leyendo el mapa",
     "situateScale": 1500000,
     "results": {
@@ -76,9 +91,15 @@
       "navigation",
       "data-exploration"
     ],
-    "log": false
+    "log": false,
+    "routingHint": "En esta aplicación la capa de datos es el repositorio de referencias (proyectos) del equipo. Cualquier pregunta sobre referencias, proyectos, clientes, sectores, servicios, tecnologías (incluidas las de inteligencia artificial: MCP, GeoIA, mapas agénticos, asistentes, soluciones agénticas…), años, estados o lugares es una pregunta sobre los datos de la capa y corresponde a este agente, aunque el término no se reconozca: hay que buscarlo en los campos de la capa."
   },
   "insights": {
+    "tech": {
+      "cloud": "ArcGIS Online",
+      "onPremise": "ArcGIS Enterprise",
+      "dev": ["ArcGIS Maps SDK for JavaScript", "ArcGIS API for Python", "ArcGIS Notebooks", "ArcGIS REST JS", "ArcGIS Maps SDK for .NET", "ArcGIS Maps SDK for Kotlin", "ArcGIS Maps SDK for Swift", "ArcGIS Maps SDK for Qt", "ArcGIS Maps SDK for Unity", "ArcGIS Maps SDK for Unreal Engine", "ArcGIS Maps SDK for Flutter", "ArcPy"]
+    },
     "quality": {
       "when": {
         "ia_en_gis": ["implica_ia", "^s[ií]$"],
@@ -92,7 +113,6 @@
         "fecha_autorizacion": ["cita_autorizada", "^s[ií]$"]
       }
     },
-    "recentDays": 30,
     "ai": {
       "field": "implica_ia",
       "actions": "acciones_ia",
@@ -100,7 +120,7 @@
         {
           "key": "ia-en-gis",
           "name": "IA en el GIS",
-          "claim": "La inteligencia artificial dentro de la plataforma geográfica.",
+          "claim": "La IA dentro de la plataforma geográfica.",
           "field": "ia_en_gis",
           "actions": [
             "Asistentes",
@@ -111,7 +131,7 @@
         {
           "key": "gis-en-ia",
           "name": "GIS en la IA",
-          "claim": "Lo geográfico como capacidad dentro de soluciones de IA, fuera del mapa.",
+          "claim": "Lo geográfico dentro de soluciones de IA.",
           "field": "gis_en_ia",
           "actions": [
             "MCP",
@@ -270,7 +290,7 @@
         ]
       },
       {
-        "name": "Enlaces y textos en inglés",
+        "name": "Enlaces e inglés",
         "hint": "",
         "fields": [
           "url_publica",
@@ -640,36 +660,41 @@
     "hidden": [],
     "options": {
       "tecnologias": [
-        "ArcGIS Online",
-        "ArcGIS Enterprise",
-        "ArcGIS Pro",
+        "GeoIA",
+        "MCP",
+        "Agéntica",
+        "ArcGIS Experience Builder IA",
+        "ArcGIS Cowork",
         "ArcGIS Experience Builder",
-        "ArcGIS Maps SDK for JavaScript",
+        "ArcGIS Hub",
         "ArcGIS Dashboards",
         "ArcGIS StoryMaps",
-        "ArcGIS Instant Apps",
-        "ArcGIS Hub",
-        "ArcGIS Survey123",
-        "ArcGIS Field Maps",
         "ArcGIS Urban",
         "ArcGIS Indoors",
+        "ArcGIS 3D Scene",
+        "ArcGIS 2D Map",
+        "ArcGIS Instant Apps",
+        "ArcGIS Maps SDK for JavaScript",
+        "SDK ArcGIS Experience Builder",
+        "ArcGIS API for Python",
+        "ArcGIS Notebooks",
+        "Python",
+        "ArcGIS Field Maps",
+        "ArcGIS Survey123",
+        "ArcGIS QuickCapture",
         "ArcGIS Utility Network",
         "ArcGIS Image Server",
-        "ArcGIS Apps",
         "ArcGIS Velocity",
         "ArcGIS Knowledge",
         "ArcGIS Workflow Manager",
         "ArcGIS Data Interoperability",
         "ArcGIS Data Pipelines",
-        "ArcGIS Notebooks",
-        "ArcGIS API for Python",
-        "IA",
-        "Python",
         "ArcGIS Network Analyst",
-        "ArcGIS 3D",
-        "ArcGIS Platform",
-        "ArcGIS Nova",
-        "ArcGIS Cowork"
+        "ArcGIS Living Atlas",
+        "ArcGIS Pro",
+        "ArcGIS Online",
+        "ArcGIS Enterprise",
+        "ArcGIS Platform"
       ],
       "servicios": [
         "SAT",
@@ -789,44 +814,16 @@
     "orderField": "orden_destacado",
     "label": "Referencias",
     "techFamilies": {
-      "_note": "Capas en las que la ficha agrupa las tecnologías, de arriba abajo. match: expresión regular (sin distinguir mayúsculas). Lo que no encaje va a «Otras».",
+      "_note": "Capas en las que la ficha agrupa las tecnologías (pestañas Huella y Herramientas), de arriba abajo. match: expresión regular (sin distinguir mayúsculas); cada tecnología va a la primera capa que encaja (por eso Constructores web excluye lo que lleva SDK o IA). Lo que no encaje va a «Otras».",
       "families": [
-        {
-          "key": "ai",
-          "name": "Inteligencia artificial",
-          "short": "IA",
-          "match": "^(ia|ai|geoai|geo ?ia)$|inteligencia artificial|asistente|assistant|agente|agent|llm|copilot"
-        },
-        {
-          "key": "apps",
-          "name": "Aplicaciones",
-          "short": "Apps",
-          "match": "experience builder|dashboard|story ?maps?|survey ?123|field maps|quickcapture|instant apps|hub|workforce|web ?app ?builder|sites|urban|indoors|^arcgis apps$|nova|cowork"
-        },
-        {
-          "key": "dev",
-          "name": "Desarrollo",
-          "short": "Desarrollo",
-          "match": "sdk|api|notebook|python|javascript|arcpy|developer|calcite|rest"
-        },
-        {
-          "key": "data",
-          "name": "Datos y análisis",
-          "short": "Datos",
-          "match": "data interop|data pipelines|network analyst|utility network|workflow manager|knowledge|velocity|image|3d|geoevent|big data"
-        },
-        {
-          "key": "desk",
-          "name": "Escritorio",
-          "short": "Escritorio",
-          "match": "arcgis pro|desktop|arcmap|drone2map|cityengine|city engine|site ?scan"
-        },
-        {
-          "key": "platform",
-          "name": "Plataforma",
-          "short": "Plataforma",
-          "match": "arcgis online|enterprise|portal|server|location platform|arcgis platform"
-        }
+        {"key": "ai", "name": "Inteligencia artificial", "short": "IA", "match": "^(ia|ai|geoai|geo ?ia)$|inteligencia artificial|asistente|assistant|agente|agent|ag[eé]ntic|llm|copilot|\\bmcp\\b|experience builder ia|cowork"},
+        {"key": "web", "name": "Constructores web", "short": "Constructores", "match": "^(?!.*\\b(sdk|ia)\\b).*(experience builder|\\bhub\\b|dashboard|story ?maps?|urban|indoors|3d|2d map|web ?app ?builder|sites)"},
+        {"key": "tpl", "name": "Plantillas", "short": "Plantillas", "match": "instant apps|plantilla|template"},
+        {"key": "dev", "name": "Desarrollo", "short": "Desarrollo", "match": "sdk|api|notebook|python|javascript|arcpy|developer|calcite|\\brest\\b"},
+        {"key": "apps", "name": "Aplicaciones", "short": "Apps", "match": "field ?maps|survey ?123|quick ?capture|workforce|collector|navigator|^(arcgis )?apps$"},
+        {"key": "data", "name": "Datos y análisis", "short": "Datos", "match": "living atlas|data interop|data pipelines|network analyst|utility network|workflow manager|knowledge|velocity|image|geoevent|big data"},
+        {"key": "desk", "name": "Escritorio", "short": "Escritorio", "match": "arcgis pro|desktop|arcmap|drone2map|cityengine|city engine|site ?scan"},
+        {"key": "platform", "name": "Plataforma", "short": "Plataforma", "match": "arcgis online|enterprise|portal|server|location platform|arcgis platform"}
       ],
       "other": "Otras"
     },
@@ -857,5 +854,16 @@
         "Entrega estándar"
       ]
     }
+  },
+  "levels": {
+    "_note": "Mis referencias: niveles por contribución. Puntúan solo las referencias que la persona ha creado, por cómo están (ficha completa según los campos que le aplican con insights.quality.when, adjuntos, IA, valoración del cliente); editar o destacar no suma por sí mismo; cada meta de reto conseguida suma points.bonus según su nivel. El reto clients (Cartera) cuenta los clientes distintos de sus altas; ningún reto depende del último editor, que cambia con cada guardado. tiers: niveles con los puntos desde los que se alcanzan, cada uno en tres fases. goals: meta de cada reto en cada nivel (Bronce, Plata, Oro, Platino); el reto activo es el del nivel de la persona.",
+    "points": { "created": 100, "complete": 120, "full": 80, "media": 10, "mediaMax": 5, "ai": 40, "feedback": 50, "happy": 30, "bonus": [30, 100, 250, 600] },
+    "tiers": [
+      { "key": "bronze", "name": "Bronce", "from": 0 },
+      { "key": "silver", "name": "Plata", "from": 700 },
+      { "key": "gold", "name": "Oro", "from": 2500 },
+      { "key": "platinum", "name": "Platino", "from": 6000 }
+    ],
+    "goals": { "builder": [2, 5, 15, 30], "full": [1, 3, 8, 15], "rigor": [60, 75, 85, 95], "gallery": [5, 20, 50, 100], "ai": [1, 2, 5, 10], "voice": [1, 3, 6, 12], "happy": [1, 2, 4, 8], "clients": [2, 4, 8, 15] }
   }
 }

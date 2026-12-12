@@ -10,11 +10,14 @@
 import { boot, guard, $, $$, esc, toast } from './app.js';
 import { datePickers } from './datepicker.js';
 import { steppers } from './stepper.js';
-import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor } from './data.js';
+import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor, reassignCreator, trackingOff, restoreTracking } from './data.js';
+import { stamps } from './activity.js';
+import { optimizeImage, imgOptions, saveImgOptions, IMG_PRESETS, bytes } from './imgopt.js';
+import { auth } from './auth.js';
 
 useEditableLayer();
 
-const { config, session, loaded } = await boot({ gated: true, wait: 'Preparando el editor', hold: true });
+const { config, session, loaded } = await boot({ gated: true, wait: 'Preparando el editor', hold: true, prefetch: () => loadReferences().catch(() => {}) });
 if (guard(config, session, { editor: true })) start().catch((e) => toast(e.message, 'err'));
 else loaded();
 
@@ -187,6 +190,12 @@ async function start() {
         <div class="shots" id="shots"></div>
         <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv" multiple>
           <span>Arrastra imágenes o vídeos aquí, o pulsa para elegirlos</span><small class="mono">Se suben al guardar · vídeo en MP4 (H.264) o WebM para que se vea en cualquier navegador</small></label>
+        <div class="imgopt" id="imgopt">
+          <label class="imgopt__on"><input type="checkbox" class="umenu__sw" id="optOn"><span><b>Optimizar imágenes al subir</b><small>Las reduce y recomprime en tu navegador para que la galería cargue rápido. Los vídeos no se tocan.</small></span></label>
+          <label class="imgopt__f"><small class="mono">Ancho máximo</small><select class="input" id="optMax">${IMG_PRESETS.max.map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}</select></label>
+          <label class="imgopt__f"><small class="mono">Calidad</small><select class="input" id="optQ">${IMG_PRESETS.quality.map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}</select></label>
+          <p class="imgopt__say mono" id="optSay" role="status"></p>
+        </div>
       </fieldset>`;
 
   // --- Feedback del cliente: enlace a la página pública con el código de la referencia y consolidación
@@ -214,8 +223,8 @@ async function start() {
             <button type="button" class="btn btn--small" id="fbMake">Generar enlace</button></div></li>
           <li><i>2</i><div><strong>Envíaselo al cliente</strong><p id="fbSay2"></p>
             <div class="fbbox__out" id="fbOut" hidden><input class="input" id="fbUrl" type="text" readonly aria-label="Enlace de valoración para el cliente"><button type="button" class="btn btn--small" id="fbCopy">Copiar</button></div></div></li>
-          <li><i>3</i><div><strong>Consolida su respuesta</strong><p id="fbSay3"></p>
-            <button type="button" class="btn btn--small btn--accent" id="fbPull">Consolidar feedback <span>↓</span></button></div></li>
+          ${session.owner ? `<li><i>3</i><div><strong>Consolida su respuesta</strong><p id="fbSay3"></p>
+            <button type="button" class="btn btn--small btn--accent" id="fbPull">Consolidar feedback <span>↓</span></button></div></li>` : ''}
         </ol>
         <p class="fbbox__res" id="fbRes" role="status" hidden></p>
       </aside>`;
@@ -649,7 +658,7 @@ async function start() {
     const it = item();
     box.innerHTML = [
       ...stored().map((m) => `<div class="shot${gone.has(m.id) ? ' is-gone' : ''}" data-kind="${m.kind}" title="${esc(m.name || '')}">${thumb(m.kind, m.url, m.name)}<button type="button" data-gone="${esc(m.id)}" title="${gone.has(m.id) ? 'Conservar' : 'Eliminar'}">${gone.has(m.id) ? '↺' : '✕'}</button></div>`),
-      ...queue.map((q, k) => `<div class="shot is-new" data-kind="${q.kind}" title="${esc(q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}<button type="button" data-unqueue="${k}" title="Quitar">✕</button></div>`),
+      ...queue.map((q, k) => `<div class="shot is-new" data-kind="${q.kind}" title="${esc(q.orig?.name || q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}${q.kind === 'image' ? `<em class="mono shot__opt${q.res?.changed ? ' is-ok' : ''}">${q.busy ? 'Optimizando…' : q.res?.changed ? `${bytes(q.res.before)} → ${bytes(q.res.after)}` : bytes(q.file.size)}</em>` : ''}<button type="button" data-unqueue="${k}" title="Quitar">✕</button></div>`),
     ].join('');
   }
 
@@ -700,6 +709,7 @@ async function start() {
     if ($('#locFound')) $('#locFound').hidden = true;
     // Eliminar: solo la persona propietaria del servicio y con una referencia ya guardada
     $('#del').hidden = !(session.owner && it);
+    showBy(it);
     const allowed = it ? layer.canUpdate : layer.canCreate;
     $('#readonly').hidden = allowed;
     $('#save').disabled = !allowed;
@@ -941,8 +951,11 @@ async function start() {
     const code = fbCodeNow(), saved = currentId !== null, issued = Boolean(code) && fbIssued();
     $('#fbMake').disabled = !code;
     $('#fbMake').hidden = issued;
-    $('#fbPull').disabled = !code || !saved;
-    $('#fbPull').hidden = !issued; // consolidar solo tiene sentido con el enlace ya generado
+    const pull = $('#fbPull');
+    if (pull) pull.disabled = !code || !saved;
+    // Consolidar: solo con el enlace ya generado y solo la persona propietaria del servicio (el servicio de
+    // feedback es de solo altas: nadie más puede leer las respuestas). Para el resto, el paso 3 no existe.
+    if (pull) pull.hidden = !issued;
     $('#fbbox').classList.toggle('is-off', !code);
     $('#fbOut').hidden = !issued;
     if (issued) $('#fbUrl').value = fbUrlOf(code);
@@ -964,7 +977,7 @@ async function start() {
     $('#fbSay2').textContent = got ? 'El cliente ya ha respondido. El enlace sigue aquí por si hay que reenviarlo.'
       : issued ? 'Copia el enlace y mándaselo. A la espera de su respuesta.'
         : 'Aquí quedará el enlace para copiarlo y mandárselo.';
-    $('#fbSay3').textContent = got ? 'Feedback recibido. Puedes volver a consolidar si llega otra respuesta.'
+    if (pull) $('#fbSay3').textContent = got ? 'Feedback recibido. Puedes volver a consolidar si llega otra respuesta.'
       : issued && !saved ? 'Guarda la referencia para poder traer su respuesta.'
         : 'Cuando el cliente responda, puedes consolidar el feedback desde este botón.';
   }
@@ -1006,7 +1019,7 @@ async function start() {
     });
     // Consolidar: busca en el servicio de feedback la respuesta más reciente con este código y pasa a la
     // referencia los campos que se llaman igual en los dos servicios; el estado queda en «recibido».
-    $('#fbPull').addEventListener('click', async () => {
+    $('#fbPull')?.addEventListener('click', async () => {
       const code = fbCodeNow(), btn = $('#fbPull');
       if (!code || currentId === null) return;
       if (dirty) { fbResult('Guarda o descarta los cambios pendientes antes de consolidar.', 'warn'); return; }
@@ -1083,14 +1096,61 @@ async function start() {
     }));
   }
 
+  // --- Optimización de imágenes (js/imgopt.js): al añadirlas se reducen al ancho máximo elegido; lo que se
+  // sube al guardar es la versión optimizada (q.file). Cambiar las opciones rehace las que están en cola.
+  let opt = imgOptions();
+  const prepare = (q) => {
+    if (q.kind !== 'image') { q.ready = Promise.resolve(q.file); return; }
+    q.file = q.orig;
+    q.res = null;
+    if (!opt.on) { q.busy = false; q.ready = Promise.resolve(q.file); return; }
+    q.busy = true;
+    const ask = { ...opt };
+    q.ready = optimizeImage(q.orig, ask).catch(() => null).then((r) => {
+      if (ask.max !== opt.max || ask.quality !== opt.quality || !opt.on) return q.ready; // ya se pidió otra versión
+      q.busy = false;
+      if (r) { q.res = r; q.file = r.file; }
+      shots(); optSay();
+      return q.file;
+    });
+  };
+  function optSay() {
+    const box = $('#optSay');
+    if (!box) return;
+    const imgs = queue.filter((q) => q.kind === 'image');
+    const done = imgs.filter((q) => q.res?.changed), busy = imgs.some((q) => q.busy);
+    const saved = done.reduce((s, q) => s + q.res.before - q.res.after, 0);
+    box.textContent = !opt.on ? 'Las imágenes se subirán tal cual.'
+      : busy ? 'Optimizando imágenes…'
+        : done.length ? `${done.length} ${done.length === 1 ? 'imagen optimizada' : 'imágenes optimizadas'} · ${bytes(saved)} menos que subir`
+          : imgs.length ? 'Las imágenes ya eran ligeras: se subirán tal cual.' : 'Se aplicará a las imágenes que añadas.';
+  }
   const enqueue = (files) => {
-    const ok = [...files].map((file) => ({ file, kind: mediaKind(file.type, file.name) })).filter((f) => f.kind);
+    const ok = [...files].map((file) => ({ file, orig: file, kind: mediaKind(file.type, file.name) })).filter((f) => f.kind);
     if (ok.length < files.length) toast('Solo se admiten imágenes y vídeos: el resto de ficheros se ha descartado.', 'err');
-    ok.forEach((f) => queue.push({ ...f, preview: URL.createObjectURL(f.file) }));
+    ok.forEach((f) => { const q = { ...f, preview: URL.createObjectURL(f.file) }; prepare(q); queue.push(q); });
     dirty = true;
     shots();
+    optSay();
     tally();
   };
+  if ($('#imgopt')) {
+    $('#optOn').checked = opt.on;
+    $('#optMax').value = String(opt.max);
+    $('#optQ').value = String(opt.quality);
+    const sync = () => { $$('.imgopt__f', $('#imgopt')).forEach((f) => f.classList.toggle('is-off', !opt.on)); };
+    const change = () => {
+      opt = { on: $('#optOn').checked, max: Number($('#optMax').value), quality: Number($('#optQ').value) };
+      saveImgOptions(opt);
+      sync();
+      queue.forEach(prepare);
+      shots();
+      optSay();
+    };
+    ['optOn', 'optMax', 'optQ'].forEach((id) => $(`#${id}`).addEventListener('change', change));
+    sync();
+    optSay();
+  }
   const drop = $('#drop');
   if (drop) {
     $('#files').addEventListener('change', (e) => { enqueue(e.target.files); e.target.value = ''; });
@@ -1101,12 +1161,106 @@ async function start() {
       const g = e.target.closest('[data-gone]'), u = e.target.closest('[data-unqueue]');
       if (g) { const id = stored().find((m) => String(m.id) === g.dataset.gone).id; gone.has(id) ? gone.delete(id) : gone.add(id); }
       if (u) { URL.revokeObjectURL(queue[u.dataset.unqueue].preview); queue.splice(Number(u.dataset.unqueue), 1); }
-      if (g || u) { dirty = true; shots(); tally(); }
+      if (g || u) { dirty = true; shots(); optSay(); tally(); }
     });
   }
 
   // --- Eliminar una referencia (persona propietaria del servicio). Confirmación integrada: un diálogo con lo
   // que se va a borrar, que pide escribir ELIMINAR antes de habilitar el botón. No se puede deshacer.
+  // --- Autor de la referencia (Creator): solo la persona propietaria del servicio lo ve y puede cambiarlo.
+  // ArcGIS no deja editarlo: data.js desactiva un momento el control de editores, lo cambia y lo reactiva.
+  const names = new Map();
+  const userOf = (it) => (it ? stamps(it).creator : '');
+  const nameOf = (u) => names.get(u) || u || 'Sin registrar';
+  async function showBy(it) {
+    const box = $('#by');
+    box.hidden = !(session.owner && it);
+    if (box.hidden) return;
+    const u = userOf(it);
+    $('#byName').textContent = nameOf(u);
+    if (u && !names.has(u)) {
+      const got = await auth.fullNames([u]).catch(() => new Map());
+      got.forEach((v, k) => names.set(k, v));
+      if (item() === it) $('#byName').textContent = nameOf(u);
+    }
+  }
+  if (session.owner) {
+    trackingOff().then((off) => { $('#trackOff').hidden = !off; }).catch(() => {});
+    $('#trackFix').addEventListener('click', async () => {
+      const b = $('#trackFix');
+      b.disabled = true;
+      try { await restoreTracking(); $('#trackOff').hidden = true; toast('Control de editores reactivado', 'ok'); }
+      catch (ex) { toast(`No se pudo reactivar: ${ex.message}`, 'err'); }
+      finally { b.disabled = false; }
+    });
+  }
+  const byDlg = document.createElement('dialog');
+  byDlg.className = 'del by__dlg';
+  byDlg.setAttribute('aria-labelledby', 'byTitle');
+  document.body.append(byDlg);
+  $('#byEdit').addEventListener('click', async () => {
+    const it = item();
+    if (!it || !session.owner) return;
+    if (dirty) { toast('Guarda o descarta los cambios pendientes antes de cambiar el autor', 'err'); return; }
+    // Miembros del grupo de gestión (el que da acceso al Editor), más quien ya aparece como autor o editor
+    // de alguna referencia y la sesión actual
+    const team = await auth.groupMembers(config.arcgis.editorsGroupId);
+    const users = [...new Set([...team, ...data.items.flatMap((r) => [stamps(r).creator, stamps(r).editor]), session.user?.username].filter(Boolean))];
+    const got = await auth.fullNames(users.filter((u) => !names.has(u))).catch(() => new Map());
+    got.forEach((v, k) => names.set(k, v));
+    const now = userOf(it);
+    const opts = users.filter((u) => u !== now).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
+    byDlg.innerHTML = `
+      <form method="dialog" class="del__box">
+        <span class="del__ico by__ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M16 8h5M18.5 5.5 21 8l-2.5 2.5"/></svg></span>
+        <p class="eyebrow">Cambiar autor · registro ${esc(it.id)}</p>
+        <h2 id="byTitle">${esc(it.title)}</h2>
+        <p class="del__sub">Ahora: <b>${esc(nameOf(now))}</b>${now && nameOf(now) !== now ? ` <span class="mono">(${esc(now)})</span>` : ''}</p>
+        <label class="del__type"><span class="mono">Pasa a</span>
+          <select class="input" name="to">${opts.map((u) => `<option value="${esc(u)}">${esc(nameOf(u))}${nameOf(u) !== u ? ` · ${esc(u)}` : ''}</option>`).join('')}<option value="">Otro usuario de ArcGIS…</option></select></label>
+        <label class="del__type" data-other hidden><span class="mono">Nombre de usuario de ArcGIS</span>
+          <input class="input" name="other" autocomplete="off" spellcheck="false" placeholder="nombre.apellido_org"></label>
+        <ul class="del__what by__what">
+          <li>Desde ahora la referencia cuenta como suya en Mis referencias, sus niveles y la clasificación.</li>
+          <li>Para cambiarlo, el control de editores del servicio se desactiva unos segundos y vuelve a activarse solo.</li>
+          <li>Mientras tanto, lo que guarde otra persona no queda registrado con su nombre.</li>
+        </ul>
+        <p class="del__err" role="alert" hidden></p>
+        <div class="del__foot">
+          <button class="btn btn--small btn--ghost" value="cancel" type="submit">Cancelar</button>
+          <button class="btn btn--small btn--accent" type="button" data-go>Cambiar autor</button>
+        </div>
+      </form>`;
+    const sel = byDlg.querySelector('[name="to"]'), other = byDlg.querySelector('[name="other"]'), otherBox = byDlg.querySelector('[data-other]');
+    const goBtn = byDlg.querySelector('[data-go]'), err = byDlg.querySelector('.del__err');
+    const pick = () => { otherBox.hidden = sel.value !== ''; if (!otherBox.hidden) other.focus(); };
+    sel.addEventListener('change', pick);
+    pick();
+    goBtn.addEventListener('click', async () => {
+      const to = (sel.value || other.value).trim();
+      if (!to) { err.textContent = 'Escribe el nombre de usuario de ArcGIS.'; err.hidden = false; return; }
+      if (to === now) { err.textContent = 'Esa persona ya es la autora.'; err.hidden = false; return; }
+      goBtn.disabled = true;
+      goBtn.textContent = 'Cambiando…';
+      err.hidden = true;
+      try {
+        await reassignCreator(it.id, to);
+        byDlg.close();
+        data = await loadReferences({ fresh: true });
+        renderList();
+        fill();
+        toast(`Autor cambiado: ${nameOf(to)}`, 'ok');
+      } catch (ex) {
+        err.textContent = `No se pudo cambiar: ${ex.message}`;
+        err.hidden = false;
+        goBtn.disabled = false;
+        goBtn.textContent = 'Cambiar autor';
+        trackingOff().then((off) => { $('#trackOff').hidden = !off; }).catch(() => {});
+      }
+    });
+    byDlg.showModal();
+  });
+
   const delDlg = document.createElement('dialog');
   delDlg.className = 'del';
   delDlg.setAttribute('aria-labelledby', 'delTitle');
@@ -1188,7 +1342,7 @@ async function start() {
       await removeImages(id, [...gone]);
       for (const [k, q] of queue.entries()) {
         mark('saving', `Subiendo ${k + 1} de ${queue.length}…`);
-        await addImage(id, q.file);
+        await addImage(id, await q.ready);
       }
       data = await loadReferences({ fresh: true });
       currentId = data.items.find((r) => String(r.id) === String(id))?.id ?? null;

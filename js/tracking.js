@@ -1,4 +1,4 @@
-// Seguimiento: la carga de trabajo de cada persona del equipo y la lista de referencias agrupada por estado,
+// Listado de Mis referencias: las referencias agrupadas por estado (o por cliente),
 // con su responsable, su equipo, las fechas previstas y el progreso. La lista se filtra por cualquier columna
 // y se ordena pulsando su cabecera; las referencias terminadas pasan a la lista de su estado.
 import { esc, fmt } from './app.js';
@@ -18,84 +18,6 @@ function due(row, soonDays, now) {
 }
 
 const avatar = (name, cls = '') => `<i class="av${cls}" data-tip="${esc(name)}">${esc(initials(name))}</i>`;
-
-/**
- * Carga de trabajo: una ficha por persona de la lista configurada (config.json → editor.options.equipo).
- * Van en una sola fila que se desliza con las flechas. rows: las mismas filas de la lista.
- * picked: nombres marcados; onPick(nombre) marca o desmarca a esa persona en el filtro de la lista.
- */
-export function workload(el, rows, { people = [], soonDays = 30, picked = [], onPick } = {}) {
-  const on = new Set(picked.map(norm));
-  const now = Date.now();
-  const cards = people.map((name) => {
-    const k = norm(name);
-    const mine = rows.filter((r) => norm(r.lead) === k || r.team.some((t) => norm(t) === k));
-    const closed = mine.filter((r) => r.done), open = mine.filter((r) => !r.done);
-    const late = open.filter((r) => due(r, soonDays, now) === 'late');
-    // Carga: proyectos abiertos, y los que van con retraso cuentan el doble
-    return { name, total: mine.length, closed: closed.length, open: open.length, late: late.length, lead: mine.filter((r) => norm(r.lead) === k).length, onTime: open.length - late.length, load: open.length + late.length };
-  });
-  const top = Math.max(1, ...cards.map((c) => c.total));
-  // Disponibilidad relativa: la carga de cada persona frente a la más cargada del equipo
-  const peak = Math.max(...cards.map((c) => c.load), 0), least = Math.min(...cards.map((c) => c.load));
-  cards.forEach((c) => { c.rel = peak ? c.load / peak : 0; c.free = peak > 0 && c.load === least && least < peak; });
-  if (el._sort) cards.sort((a, b) => a.load - b.load || a.open - b.open);
-  const pct = (v) => `${Math.round(v * 100)} %`;
-  const keep = el.querySelector('.wl')?.scrollLeft || 0;
-  el.innerHTML = `
-    <div class="wl__find mono"><input class="input" type="search" data-find placeholder="Buscar persona" aria-label="Buscar persona" value="${esc(el._q || '')}"><span data-found></span><button type="button" class="chip" data-sort aria-pressed="${Boolean(el._sort)}" title="Ordena las fichas de la persona más libre a la más cargada">Ordenar por disponibilidad</button></div>
-    <div class="wl__rail">
-    <button type="button" class="mv__arrow mv__arrow--prev" data-slide="-1" aria-label="Personas anteriores" hidden><i></i></button>
-    <div class="wl${el._wl ? ' is-still' : ''}">${cards.map((c, i) => `
-      <button type="button" class="wl__c${c.total ? '' : ' is-idle'}" data-person="${esc(c.name)}"${c.total ? '' : ' disabled'} aria-pressed="${on.has(norm(c.name))}" style="--k:${i}" title="${on.has(norm(c.name)) ? 'Quitar del filtro a' : 'Ver las referencias de'} ${esc(c.name)}">
-        <span class="wl__who"><span class="wl__ring" style="--v:${c.rel.toFixed(3)}" title="Carga ${pct(c.rel)} respecto a la persona más cargada">${avatar(c.name, ' av--l')}</span><span><b>${esc(c.name)}</b>${c.free ? '<small class="mono wl__free">Más disponible</small>' : `<small class="mono">Carga ${pct(c.rel)}${c.lead ? ` · responsable de ${fmt(c.lead)}` : ''}</small>`}</span><em>${fmt(c.total)}<small class="mono">${c.total === 1 ? 'proyecto' : 'proyectos'}</small></em></span>
-        <span class="wl__bar" style="--w:${(c.total / top).toFixed(3)}" role="img" aria-label="${c.open} abiertos, ${c.late} con retraso, ${c.closed} cerrados">
-          ${c.onTime ? `<i data-k="open" style="flex:${c.onTime}"></i>` : ''}${c.late ? `<i data-k="late" style="flex:${c.late}"></i>` : ''}${c.closed ? `<i data-k="closed" style="flex:${c.closed}"></i>` : ''}
-        </span>
-        <span class="wl__nums"><span data-k="open"><b>${fmt(c.open)}</b><small class="mono">Abiertos</small></span><span data-k="late"${c.late ? '' : ' class="is-zero"'}><b>${fmt(c.late)}</b><small class="mono">Con retraso</small></span><span data-k="closed"><b>${fmt(c.closed)}</b><small class="mono">Cerrados</small></span></span>
-      </button>`).join('')}</div>
-    <button type="button" class="mv__arrow mv__arrow--next" data-slide="1" aria-label="Más personas" hidden><i></i></button>
-    </div>
-    <p class="wl__none mono" data-none hidden>Ninguna persona coincide con la búsqueda.</p>
-    <p class="wl__key mono"><i data-k="open"></i>Abiertos en plazo<i data-k="late"></i>Abiertos con retraso<i data-k="closed"></i>Cerrados<i data-k="ring"></i>Anillo: carga frente a la persona más cargada (un retraso cuenta doble) · pulsa una o varias personas para ver solo sus referencias</p>`;
-  const rail = el.querySelector('.wl');
-  rail.scrollLeft = keep;
-  const arrows = () => {
-    el.querySelector('[data-slide="-1"]').hidden = rail.scrollLeft < 4;
-    el.querySelector('[data-slide="1"]').hidden = rail.scrollLeft + rail.clientWidth > rail.scrollWidth - 4;
-  };
-  rail.addEventListener('scroll', arrows, { passive: true });
-  // Buscador: deja a la vista solo las fichas cuyo nombre contiene lo escrito
-  const find = () => {
-    const q = norm(el._q), all = [...rail.children];
-    all.forEach((c) => { c.hidden = Boolean(q) && !norm(c.dataset.person).includes(q); });
-    const n = all.filter((c) => !c.hidden).length;
-    el.querySelector('[data-found]').textContent = q ? `${fmt(n)} de ${fmt(all.length)} personas` : `${fmt(all.length)} personas`;
-    el.querySelector('[data-none]').hidden = n > 0;
-    arrows();
-  };
-  find();
-  el._find = find;
-  if (!el._wl) {
-    el._wl = true;
-    el.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-person]'), s = e.target.closest('[data-slide]');
-      if (e.target.closest('[data-sort]')) { el._sort = !el._sort; el.querySelector('.wl').scrollLeft = 0; el._redraw?.(); return; }
-      if (b) el._onPick?.(b.dataset.person);
-      if (s) { const r = el.querySelector('.wl'); r.scrollBy({ left: Number(s.dataset.slide) * Math.max(320, r.clientWidth * 0.8), behavior: 'smooth' }); }
-    });
-    el.addEventListener('input', (e) => {
-      if (!e.target.matches('[data-find]')) return;
-      el._q = e.target.value;
-      el.querySelector('.wl').scrollLeft = 0;
-      el._find();
-    });
-    new ResizeObserver(() => el._arrows?.()).observe(el);
-  }
-  el._arrows = arrows;
-  el._onPick = onPick;
-  el._redraw = () => workload(el, rows, { people, soonDays, picked, onPick });
-}
 
 const COLS = [
   { key: 'title', label: 'Referencia' },
@@ -185,7 +107,8 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         g.setAttribute('aria-expanded', open);
         g.closest('.trk__g').classList.toggle('is-open', open);
       }
-      else if (e.target.closest('[data-by]')) { st.by = e.target.closest('[data-by]').dataset.by; el._draw(); }
+      // Pulsar la agrupación activa la quita: la lista se ve entera, sin grupos
+      else if (e.target.closest('[data-by]')) { const b = e.target.closest('[data-by]').dataset.by; st.by = st.by === b ? null : b; el._draw(); }
       else if (off) { st.who = st.who.filter((p) => norm(p) !== norm(off.dataset.off)); el._fill(); el._draw(); el._changed(); }
       else if (e.target.closest('[data-clear]')) { Object.keys(st.f).forEach((k) => { st.f[k] = ''; }); st.who = []; el._fill(); el._draw(); el._changed(); }
     });
@@ -244,7 +167,8 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
     el.querySelector('[data-clear]').hidden = !active;
     el.querySelector('[data-count]').textContent = active ? `${fmt(list.length)} de ${fmt(rows.length)} referencias` : `${fmt(rows.length)} ${rows.length === 1 ? 'referencia' : 'referencias'}`;
 
-    st.by = groups.includes(st.by) ? st.by : groups[0];
+    // null: sin agrupar (solo si se puede elegir; con una única agrupación, siempre agrupada)
+    st.by = (st.by === null && groups.length > 1) || groups.includes(st.by) ? st.by : groups[0];
     st.openC = st.openC || new Set();
     el.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.by === st.by));
     const byClient = st.by === 'client';
@@ -274,6 +198,12 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         : feedback ? `<span class="trk__fb mono" data-k="${r.fbMiss ? 'miss' : r.fbDone ? 'done' : 'todo'}">${r.fbMiss ? '<i aria-hidden="true">!</i>Falta feedback' : r.fbDone ? '<i aria-hidden="true"></i>Recibido' : esc(r.fb || 'Sin estado')}</span>` : ''}
       </a>`;
     };
+    if (st.by === null) {
+      el.querySelector('.trk__body').innerHTML = list.length ? `<div class="trk__flat">${list.map(row).join('')}</div>` : '<p class="trk__empty mono">Ninguna referencia cumple esos filtros.</p>';
+      st.caps = st.caps || {};
+      cap(el.querySelector('.trk__flat'), '.trk__row', { state: st.caps['*'] || (st.caps['*'] = { n: 10 }) });
+      return;
+    }
     el.querySelector('.trk__body').innerHTML = sets.length ? sets.map((g) => {
       const withP = g.list.filter((r) => r.progress !== null), open = byClient ? st.openC.has(g.key) : !st.shut.has(g.key);
       const states = byClient ? uniq(g.list.map((r) => r.state)).map((s) => `${fmt(g.list.filter((r) => r.state === s).length)} ${s.toLowerCase()}`).join(' · ') : '';

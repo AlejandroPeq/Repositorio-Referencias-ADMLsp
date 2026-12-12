@@ -1,6 +1,7 @@
 // Visor de medios de una referencia: imágenes y vídeos a toda la superficie de la ficha.
-//  · El medio siempre empieza rellenando el visor. «Encajar» lo muestra entero y, si el recorte es
-//    grande, el botón «Ampliar» (o «Encajar») se enfatiza para invitar a verlo completo.
+//  · Cada referencia empieza rellenando el visor. «Encajar» lo muestra entero y, si el recorte es
+//    grande, el botón «Ampliar» (o «Encajar») se enfatiza para invitar a verlo completo. Lo que elija
+//    la persona (encajar o rellenar, la lupa) se mantiene al pasar de un adjunto a otro.
 //  · Las pestañas separan imágenes y vídeos.
 //  · Imágenes: lupa con zoom hacia el cursor y desplazamiento.
 //  · Vídeos: arrancan solos y en silencio, como una portada viva. Una tira de fotogramas hace de
@@ -114,6 +115,7 @@ export class MediaViewer {
     this.items = items.length ? items : [{ kind: 'image', url: fallback, name: 'Sin imágenes ni vídeos adjuntos', placeholder: true }];
     this.filter = 'all';
     this.engaged.clear();
+    this.wantZoom = false;
     this.#fit(false);
     this.#build();
   }
@@ -127,10 +129,11 @@ export class MediaViewer {
     k = (k + this.view.length) % this.view.length;
     if (k === this.idx) return;
     this.video()?.pause();
-    this.#zoom(false);
-    this.#fit(false);
+    this.#zoom(false, false);
     this.idx = k;
     this.#sync();
+    // La lupa sigue puesta en la siguiente imagen (en un vídeo no hay lupa; vuelve en la próxima imagen)
+    if (this.wantZoom && this.#zoomable()) this.#zoom(true, false);
   }
 
   /** Teclas del visor. Devuelve true si la tecla se ha usado. */
@@ -396,7 +399,9 @@ export class MediaViewer {
   // --- Lupa -----------------------------------------------------------------
   #zoomable() { const m = this.current; return Boolean(m) && m.kind === 'image' && !m.placeholder; }
 
-  #zoom(on) {
+  // user: lo ha pedido la persona (se recuerda para los siguientes adjuntos); false, un cambio interno
+  #zoom(on, user = true) {
+    if (user) this.wantZoom = on;
     if (on === this.zoom.on || (on && !this.#zoomable())) return;
     Object.assign(this.zoom, { on, s: 1, x: 0, y: 0 });
     this.root.classList.toggle('is-zoom', on);

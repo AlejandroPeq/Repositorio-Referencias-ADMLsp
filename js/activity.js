@@ -1,4 +1,4 @@
-// Altas y actualizaciones en el tiempo (Insights → Seguimiento → Cronograma y Mis referencias → Calendario).
+// Altas y actualizaciones en el tiempo (Mis referencias → Calendario).
 // La capa guarda, por referencia, la fecha y la persona del alta (CreationDate, Creator) y de la última edición
 // (EditDate, Editor); no guarda el historial de ediciones intermedias. Con eso se dibujan:
 //   · el ritmo: altas y últimas actualizaciones por día, semana o mes (según el periodo que abarquen),
@@ -25,7 +25,7 @@ const midnight = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return 
 const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const when = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const dayName = (t) => new Date(t).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-export function ago(t, now = Date.now()) {
+function ago(t, now = Date.now()) {
   const s = Math.max(0, (now - t) / 1000);
   if (s < 3600) return `hace ${Math.max(1, Math.round(s / 60))} min`;
   if (s < DAY / 1000) return `hace ${Math.round(s / 3600)} h`;

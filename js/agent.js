@@ -17,7 +17,7 @@ import { Relief } from './relief.js';
 import { peek } from './peek.js';
 
 // Un solo indicador de carga, de la comprobación de sesión hasta que el mapa está listo.
-const { config, session, loaded } = await boot({ gated: true, hold: true, wait: (c) => `Despertando a ${c.agent?.name || 'el agente'}` });
+const { config, session, loaded } = await boot({ gated: true, hold: true, wait: (c) => `Despertando a ${c.agent?.name || 'el agente'}`, prefetch: () => loadReferences().catch(() => {}) });
 peek(); // las fichas se abren encima, sin salir de la página (js/peek.js)
 const agent = config.agent || {};
 $$('[data-agent]').forEach((n) => { n.textContent = agent.name || 'Agente'; });
@@ -134,6 +134,17 @@ async function start() {
   const entry = () => assistant.shadowRoot?.querySelector('arcgis-assistant-chat-entry');
   send.addEventListener('click', () => entry()?.submitMessage?.());
   assistantReady.then(() => { if (typeof entry()?.submitMessage !== 'function') send.remove(); });
+  // Antes de contestar, el asistente decide a qué agente pasa la pregunta solo con el nombre y la descripción de
+  // cada uno: sin saber de qué va la capa, «¿qué referencias usan MCP?» no le parece una pregunta sobre datos y la
+  // rechaza. config.json → agent.routingHint añade a la descripción del agente de datos de qué trata esta capa.
+  // (El registro de agentes no es API pública: si cambia en otra versión del SDK, simplemente no se añade.)
+  assistantReady.then(() => {
+    try {
+      const data = agent.routingHint && assistant.orchestrator?.agentRegistry?.get?.('dataExploration');
+      const a = data?.agent ?? data;
+      if (a && typeof a.description === 'string' && !a.description.includes(agent.routingHint)) a.description += `\n\n${agent.routingHint}`;
+    } catch { /* sin registro accesible: se queda la descripción del SDK */ }
+  });
 
   map.addEventListener('arcgisViewReadyChange', open, { once: true });
   setTimeout(open, 15000);
@@ -143,11 +154,24 @@ async function start() {
   const F = config.fields;
   const pub = await loadReferences().then((d) => d.items, () => []);
   const pool = new Map(); // título normalizado → referencia
-  const put = (ref) => { if (ref.title) pool.set(norm(ref.title), { ...pool.get(norm(ref.title)), ...ref }); };
-  pub.forEach((r) => put({ title: r.title, client: r.client, city: r.city, sector: r.sector, year: r.year, lon: r.lon, lat: r.lat, cover: r.images[0]?.url, href: `referencias.html#ref=${encodeURIComponent(r.id)}` }));
+  const put = (ref) => {
+    if (!ref.title) return;
+    const was = pool.get(norm(ref.title));
+    pool.set(norm(ref.title), { ...was, ...ref, tags: [...new Set([...(was?.tags || []), ...(ref.tags || [])])] });
+  };
+  // Valores de categoría de una referencia (servicios, tecnologías, acciones de IA, capacidades, tipo,
+  // sector, estado, palabras clave): con ellos se reconoce «**2 servicios de IA Boot Sprint**»
+  const TAG_FIELDS = [...new Set([F.services, F.technologies, F.sector, F.status, 'servicios', 'tecnologias', 'acciones_ia', 'capacidades', 'tipo_proyecto', 'subsector', 'palabras_clave'].filter(Boolean).map((x) => String(x).toLowerCase()))];
+  // ¿La referencia implica IA? (config.json → insights.ai.field). Sirve para no enseñar proyectos sin IA cuando
+  // se pregunta por IA y la respuesta cita valores que también tienen otros (SAT, Consultoría…)
+  const AI_FIELD = String(config.insights?.ai?.field || 'implica_ia').toLowerCase();
+  const aiOf = (attrs = {}) => { const k = Object.keys(attrs).find((x) => x.toLowerCase() === AI_FIELD); return k ? /^s[ií]/i.test(String(attrs[k] ?? '').trim()) : null; };
+  const tagsOf = (attrs = {}) => Object.entries(attrs).filter(([k, v]) => v && TAG_FIELDS.includes(k.toLowerCase()))
+    .flatMap(([, v]) => String(v).split(/[,;]/)).map((t) => t.trim()).filter(Boolean);
+  pub.forEach((r) => put({ title: r.title, client: r.client, city: r.city, sector: r.sector, year: r.year, lon: r.lon, lat: r.lat, cover: r.images[0]?.url, href: `referencias.html#ref=${encodeURIComponent(r.id)}`, tags: tagsOf(r.rawAttrs || r.attrs), ai: aiOf(r.rawAttrs || r.attrs) }));
   const fromFeature = (layer) => (f) => {
     const a = f.attributes || {}, g = f.geometry;
-    return { title: a[F.title], client: a[F.client], city: a[F.city], sector: a[F.sector], year: a[F.year], short: a.titulo_corto, gid: a[Object.keys(a).find((k) => /^globalid$/i.test(k))], code: a.codigo, lon: g?.longitude ?? g?.x, lat: g?.latitude ?? g?.y, geom: g?.type === 'point' ? g : null, oid: a[layer.objectIdField], layer };
+    return { title: a[F.title], client: a[F.client], city: a[F.city], sector: a[F.sector], year: a[F.year], short: a.titulo_corto, gid: a[Object.keys(a).find((k) => /^globalid$/i.test(k))], code: a.codigo, lon: g?.longitude ?? g?.x, lat: g?.latitude ?? g?.y, geom: g?.type === 'point' ? g : null, oid: a[layer.objectIdField], layer, tags: tagsOf(a), ai: aiOf(a) };
   };
   // Las capas del mapa web (la nuestra de resultados no cuenta)
   const featureLayers = () => (map.view?.map?.allLayers?.toArray?.() ?? []).filter((l) => l.type === 'feature' && !String(l.id).startsWith(RESULTS_ID));
@@ -186,12 +210,6 @@ async function start() {
   }
   addEventListener('resize', () => setTimeout(fit, 700));
 
-  // ¿Cae el punto (en grados) dentro del encuadre de partida?
-  const inHome = (p) => {
-    const e = home.extent, merc = e.spatialReference?.isWebMercator;
-    const lon = (x) => (merc ? x / 111319.49 : x), lat = (y) => (merc ? (Math.atan(Math.sinh(y / 6378137)) * 180) / Math.PI : y);
-    return p.longitude >= lon(e.xmin) && p.longitude <= lon(e.xmax) && p.latitude >= lat(e.ymin) && p.latitude <= lat(e.ymax);
-  };
   function frame() {
     if (!home || !go) return Promise.resolve();
     const pts = shown.map((r) => r.geom).filter(Boolean);
@@ -386,6 +404,58 @@ async function start() {
     }
   }
 
+  // Retira nuestro resaltado de las capas del mapa web (no toca el que haya puesto el agente)
+  function clearOwnEffects() {
+    for (const lv of map.view?.allLayerViews?.toArray?.() ?? []) {
+      if (lv.featureEffect && lv.featureEffect === mine.get(lv)) lv.featureEffect = null;
+      mine.delete(lv);
+    }
+  }
+
+  // Términos en negrita de la respuesta (Markdown **así** o __así__), sin repetir
+  const STOP = new Set(['a', 'al', 'de', 'del', 'el', 'la', 'las', 'los', 'en', 'y', 'e', 'o', 'da', 'do', 'das', 'dos', 'les', 'l', 'd']);
+  const words = (s) => norm(s).split(/[^a-z0-9ñ]+/).filter((w) => w && !STOP.has(w));
+  const boldTerms = (text) => [...new Set([...String(text || '').matchAll(/(\*\*|__)(.+?)\1/g)].map((m) => m[2].trim()).filter((t) => t.length > 2 && t.length < 80))];
+  const namesRef = (term, r) => {
+    const w = words(term);
+    if (!w.length || w.every((x) => x.length < 4)) return false; // siglas cortas sueltas («SAT», «IA»): no identifican una referencia
+    return [r.client, r.city, r.title, r.short].some((f) => { const have = new Set(words(f)); return have.size && w.every((x) => have.has(x)); });
+  };
+  // Valores de categoría que aparecen en un texto: todas las palabras del valor están en él («IA Boot Sprint»
+  // en «2 servicios de IA Boot Sprint»). Las siglas de dos letras («IA») solo cuentan si son el texto entero, y de
+  // los que se solapan se queda el más largo («Soluciones GeoIA» y no «GeoIA»).
+  const tagsIn = (text, tags) => {
+    const have = new Set(words(text)), whole = norm(text).replace(/[^a-z0-9ñ]+/g, ' ').trim();
+    const hit = tags.filter((t) => {
+      const w = words(t);
+      if (!w.length) return false;
+      if (w.every((x) => x.length < 4)) return whole === w.join(' ') || (w.join('').length >= 3 && w.every((x) => have.has(x)));
+      return w.every((x) => have.has(x));
+    });
+    return hit.filter((t) => !hit.some((o) => o !== t && words(o).length > words(t).length && words(t).every((x) => words(o).includes(x))));
+  };
+
+  // Identificadores de entidad que el agente da en una tabla de su respuesta: a veces solo devuelve eso, sin
+  // títulos ni códigos que reconocer. La columna puede llamarse OBJECTID, como el campo identificador de la capa,
+  // como su alias, o «ID» / «Identificador» (el agente traduce la cabecera).
+  function tableIds(text, layer) {
+    const ids = new Set(), lines = String(text || '').split('\n').map((l) => l.trim());
+    const cells = (l) => l.replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+    const oid = layer.objectIdField, alias = layer.fields?.find((f) => f.name === oid)?.alias;
+    const names = new Set(['objectid', 'oid', 'fid', 'id', 'identificador', 'identificadorobjeto', norm(oid).replace(/\W/g, ''), norm(alias).replace(/\W/g, '')].filter(Boolean));
+    const key = { test: (h) => names.has(norm(h).replace(/\W/g, '')) };
+    for (let i = 0; i < lines.length - 1; i++) {
+      if (!lines[i].startsWith('|') || !/^\|?\s*:?-{2,}/.test(lines[i + 1])) continue;
+      const col = cells(lines[i]).findIndex((h) => key.test(h.replace(/[*_`]/g, '')));
+      if (col < 0) continue;
+      for (let j = i + 2; j < lines.length && lines[j].startsWith('|'); j++) {
+        const v = String(cells(lines[j])[col] ?? '').replace(/[*_`\s]/g, '');
+        if (/^\d+$/.test(v) && Number(v) > 0) ids.add(Number(v)); // solo números enteros: un código «REF-2024-03» no es un identificador
+      }
+    }
+    return [...ids];
+  }
+
   // --- Smart mapping: los resultados se cargan en una capa en memoria y el SDK propone su
   // simbología (valores únicos por el campo configurado o mapa de calor); aquí solo se le ponen
   // los colores del sitio. La capa se retira mientras el agente trabaja para que solo vea las
@@ -515,9 +585,44 @@ async function start() {
     track();
   });
 
+  // Consultas que el agente de datos ejecutó para responder, sacadas de su registro de pasos (message.log, que el
+  // componente rellena aunque no se muestre): «LLM invoked queryFeatures tool with arguments: {targetLayer: {layerId,
+  // where, …}, useCurrentExtent}». Es su resultado, no una interpretación de lo que escribe.
+  function agentQueries(message) {
+    const log = message?.log ?? [...(assistant.messages || [])].reverse().find((m) => m.role === 'assistant')?.log;
+    const lines = log?.toArray?.() ?? (Array.isArray(log) ? log : []);
+    const out = [];
+    for (const line of lines) {
+      const m = String(line).match(/invoked queryFeatures tool with arguments:\s*(\{[\s\S]*\})\s*$/);
+      if (!m) continue;
+      try {
+        const args = JSON.parse(m[1]);
+        [].concat(args.targetLayer ?? args.targetLayers ?? []).forEach((t) => t?.layerId && out.push({ ...t, extent: Boolean(args.useCurrentExtent) }));
+      } catch { /* argumentos que no son JSON */ }
+    }
+    return out;
+  }
+
   async function collect(message) {
     const found = new Map();
     const add = (r) => { const known = pool.get(norm(r.title)); found.set(norm(r.title), { ...known, ...r, cover: known?.cover, href: known?.href }); };
+
+    // 0) Las entidades que devolvieron las consultas del propio agente: si consultó, eso es la respuesta (también
+    //    cuando no encontró nada) y no se interpreta su texto
+    const asked0 = agentQueries(message);
+    let queried = false;
+    for (const t of asked0) {
+      const layer = map.view?.map?.allLayers?.find((l) => l.id === t.layerId);
+      if (layer?.type !== 'feature') continue;
+      try {
+        const q = layer.createQuery();
+        q.where = t.where || '1=1';
+        if (Array.isArray(t.objectIds) && t.objectIds.length) q.objectIds = t.objectIds;
+        if (t.extent && map.view?.extent) q.geometry = map.view.extent;
+        (await query(layer, q)).forEach(add);
+        queried = true;
+      } catch { /* consulta que no se puede repetir: se sigue con lo demás */ }
+    }
 
     // 1) Lo que el agente ha dejado filtrado o resaltado en el mapa
     for (const lv of map.view?.allLayerViews?.toArray?.() ?? []) {
@@ -526,13 +631,41 @@ async function start() {
       if (lv.layer?.type !== 'feature' || String(lv.layer.id).startsWith(RESULTS_ID) || !filter) continue;
       try { (await query(lv.layer, filter.createQuery())).forEach(add); } catch { /* filtro no consultable */ }
     }
-    // 2) Los proyectos que nombra en su respuesta, por título, título corto, código o identificador global
-    const text = norm(message?.content);
+    // 2) Las entidades de las tablas de su respuesta que solo traen el identificador (OBJECTID)
+    for (const layer of queried ? [] : featureLayers()) {
+      const ids = tableIds(message?.content, layer);
+      if (!ids.length) continue;
+      try { const q = layer.createQuery(); q.objectIds = ids; (await query(layer, q)).forEach(add); } catch { /* sin acceso a esas entidades */ }
+    }
+    // 3–7) Solo si el agente no ha consultado (preguntas que responde sin buscar): lectura de su texto como respaldo
+    // 3) Los proyectos que nombra en su respuesta, por título, título corto, código o identificador global
+    const text = queried ? '' : norm(message?.content);
     if (text) {
       pool.forEach((r, key) => {
         const names = [key, norm(r.short), norm(r.gid).replace(/[{}]/g, ''), norm(r.code)].filter((n) => n.length > 5);
         if (names.some((n) => text.includes(n))) add(r);
       });
+    }
+    // 4) Las que destaca en negrita por su cliente o su lugar («**Fuenlabrada** — SAT»): cada palabra con
+    //    sentido del término tiene que estar, entera, en el cliente, la ciudad o el título (así «SAT» no casa con
+    //    «satélite» ni «A Coruña» se queda en la «a»)
+    const bold = queried ? [] : boldTerms(message?.content);
+    if (bold.length) pool.forEach((r) => { if (bold.some((w) => namesRef(w, r))) add(r); });
+    // 5) Si no nombra proyectos sino una categoría en negrita («**2 servicios de IA Boot Sprint**»), las
+    //    referencias que tienen ese valor (servicio, tecnología, acción de IA…)
+    const allTags = [...new Set([...pool.values()].flatMap((r) => r.tags || []))];
+    const byTag = (text) => {
+      const want = tagsIn(text, allTags).map(norm);
+      if (want.length) pool.forEach((r) => { if ((r.tags || []).some((t) => want.includes(norm(t)))) add(r); });
+    };
+    const named = found.size > 0;
+    if (!found.size) bold.forEach(byTag);
+    // 6) Y si aun así no hay nada pero la pregunta pedía verlas («muéstramelos en el mapa»), la categoría de la pregunta
+    const question = [...(assistant.messages || [])].reverse().find((m) => m.role === 'user')?.content || '';
+    if (!queried && !found.size && /mu[eé]str|ens[eé]ñ|mapa|localiza|d[oó]nde|ver(las|los)?\b|sit[uú]a/i.test(question)) byTag(question);
+    // 7) Reconocidas por categoría y la pregunta va de IA: solo las referencias que implican IA
+    if (!queried && !named && /\bIA\b|inteligencia artificial|geoia|ag[eé]ntic|\bmcp\b|asistente/i.test(question)) {
+      for (const [k, r] of found) if (r.ai === false || (r.ai == null && pool.get(k)?.ai === false)) found.delete(k);
     }
     // Si la pregunta pedía una forma de verlo (densidad, rejilla, clústeres…), Atlas la aplica
     const asked = norm([...(assistant.messages || [])].reverse().find((m) => m.role === 'user')?.content);
@@ -597,7 +730,9 @@ async function start() {
     send.disabled = on;
     if (on) {
       idle = 0;
-      if (!root.classList.contains('is-thinking') || root.classList.contains('is-queued')) { turn += 1; dropLayer(); } // el agente trabaja solo con las capas del mapa web
+      // El agente trabaja solo con las capas del mapa web y sin nuestro resaltado: así, el efecto o filtro que
+      // haya al responder es siempre suyo (si aplicara el mismo sobre el nuestro, no se distinguiría)
+      if (!root.classList.contains('is-thinking') || root.classList.contains('is-queued')) { turn += 1; dropLayer(); clearOwnEffects(); }
       root.classList.add('is-thinking');
       unqueue();
       step.textContent = `${assistant.awaitingResponseStep || thinking}…`;

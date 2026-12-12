@@ -3,7 +3,7 @@
 import { boot, guard, blocked, go, $, $$, esc, pad, toast, EMBED } from './app.js';
 import { getConfig } from './config.js';
 import { ParticleField } from './particles.js';
-import { loadReferences, coverFor } from './data.js';
+import { loadReferences, coverFor, artFor, aiLinesOf } from './data.js';
 import { MediaViewer } from './media.js';
 
 // Las referencias exigen sesión. Sin ella se vuelve a la portada, que es la que invita a entrar, y se
@@ -21,7 +21,7 @@ if (hidden) {
   document.documentElement.style.cssText = '';
 }
 // Un solo indicador desde la comprobación hasta que están cargadas
-const { config, session, loaded } = await boot({ gated: true, hold: true, wait: 'Abriendo las referencias' });
+const { config, session, loaded } = await boot({ gated: true, hold: true, wait: 'Abriendo las referencias', prefetch: () => loadReferences().catch(() => {}) });
 // La sesión constaba pero ha caducado: salida con fundido, sin retirar el indicador
 if (session.configured && !session.signedIn) await toHome(true);
 if (!guard(config, session)) { loaded(); await new Promise(() => {}); } // OAuth sin configurar: puerta con el modo demo
@@ -31,7 +31,7 @@ if (EMBED) $('#sheet [data-close]').innerHTML = '← Volver';
 
 const deck = $('#deck'), sheet = $('#sheet');
 const saved = localStorage.getItem('refs.view');
-const state = { q: '', sector: '', year: '', sort: 'recent', view: saved === 'list' ? 'list' : 'strips' };
+const state = { q: '', sectors: new Set(), year: '', sort: 'recent', view: saved === 'list' ? 'list' : 'strips' };
 let all = [];
 let shown = [];
 let current = -1;
@@ -59,7 +59,7 @@ const starTag = (r) => (r._star ? `<span class="star" title="Referencia destacad
 
 const slat = (r, k, open) => `
   <a class="slat${open ? ' is-open' : ''}${r._star ? ' is-star' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
-    <img class="slat__img" src="${esc(coverFor(r))}" alt="" loading="lazy">
+    <img class="slat__img" src="${esc(coverFor(r))}" alt="" decoding="async" ${k < perRow() ? 'fetchpriority="high"' : 'loading="lazy"'}>
     <span class="slat__spine"><span class="mono">${pad(k + 1)}</span>${r._star ? `<i class="star star--mini" title="Referencia destacada">${STAR}</i>` : ''}<b>${esc(r.title)}</b><span class="mono">${esc(r.year ?? '')}</span></span>
     <span class="slat__body">
       <span class="slat__meta mono">${[pad(k + 1), r.sector, r.year, mediaTag(r)].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
@@ -79,7 +79,7 @@ const lrow = (r, k) => `
 function render() {
   const q = norm(state.q.trim());
   shown = all
-    .filter((r) => (!state.sector || r.sector === state.sector) && (!state.year || String(r.year) === state.year) && (!q || r._hay.includes(q)))
+    .filter((r) => (!state.sectors.size || state.sectors.has(r.sector)) && (!state.year || String(r.year) === state.year) && (!q || r._hay.includes(q)))
     .sort((a, b) => (b._star - a._star) || (a._star && b._star ? a._ord - b._ord : 0) || sorters[state.sort](a, b));
 
   $('#shown').textContent = shown.length;
@@ -99,6 +99,19 @@ function render() {
     html += `<div class="strip" style="--i:${Math.min(i / n, 6)}">${shown.slice(i, i + n).map((r, j) => slat(r, i + j, n === 1 || j === lead)).join('')}</div>`;
   }
   deck.innerHTML = html;
+  smooth(deck);
+}
+
+// Carga suave de las portadas: la imagen no se enseña hasta estar descargada y decodificada entera
+// (nunca se ve rellenándose a trozos); mientras, la lámina muestra un brillo de espera. Si falla, el dibujo de respaldo.
+function smooth(root) {
+  $$('.slat__img', root).forEach((img) => {
+    const card = img.closest('.slat');
+    const show = () => img.decode().catch(() => {}).then(() => card.classList.add('is-ready'));
+    if (img.complete && img.naturalWidth) { card.classList.add('is-ready', 'is-instant'); return; } // ya en caché: sin esperas
+    img.addEventListener('load', show, { once: true });
+    img.addEventListener('error', () => { img.src = artFor(`${card.dataset.k}-${card.querySelector('h2')?.textContent || ''}`); }, { once: true });
+  });
 }
 
 // Abrir una lámina pliega a sus compañeras de fila
@@ -120,7 +133,7 @@ const setWide = (on) => {
 };
 const viewer = new MediaViewer($('#viewer'), { onWide: () => setWide(!sheet.classList.contains('is-wide')) });
 
-// --- Huella radial de la ficha: seis ejes (cinco capas de tecnología y servicios) frente al archivo
+// --- Huella radial de la ficha: un eje por capa de tecnología (references.techFamilies) frente al archivo
 const RCF = config.references || {};
 const rawOf = (r, name) => { const o = r.rawAttrs || r.attrs || {}, k = Object.keys(o).find((x) => x.toLowerCase() === String(name || '').toLowerCase()); return k ? o[k] : null; };
 const numOf = (r, name) => { const v = rawOf(r, name); return v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v); };
@@ -150,14 +163,16 @@ const isAi = (r) => {
 };
 const keyOf = (t) => fold(t).replace(/^arcgis\s*/, '').replace(/[^a-z0-9]/g, '');
 
-// Pestaña «Huella»: hexágono de capas frente a la referencia que más tiene en cada una y a la media del archivo
+// Pestaña «Huella»: polígono de capas frente a la media del archivo. Todos los ejes con la misma escala,
+// la capa con más herramientas de este proyecto (llega al borde), para que la longitud se compare entre
+// capas: la que más herramientas tiene es la que más sale. La media del resto de referencias, con la misma escala.
 function radar(r) {
   const { axes } = axesOf(r);
-  const pool = every.length ? every : [r];
+  const rest = every.filter((x) => x.id !== r.id), pool = rest.length ? rest : [r];
   const all = pool.map((x) => axesOf(x).axes);
-  const max = axes.map((_, i) => Math.max(1, ...all.map((ax) => ax[i].items.length)));
-  const avg = axes.map((_, i) => all.reduce((t, ax) => t + ax[i].items.length, 0) / all.length / max[i]);
-  const val = axes.map((x, i) => x.items.length / max[i]);
+  const top = Math.max(1, ...axes.map((x) => x.items.length));
+  const avg = axes.map((_, i) => Math.min(1, all.reduce((t, ax) => t + ax[i].items.length, 0) / all.length / top));
+  const val = axes.map((x) => x.items.length / top);
   const W = 560, H = 400, cx = W / 2, cy = H / 2, R = 148, n = axes.length;
   const pt = (i, k) => { const ang = -Math.PI / 2 + (i / n) * Math.PI * 2; return [cx + Math.cos(ang) * R * k, cy + Math.sin(ang) * R * k]; };
   const poly = (ks) => ks.map((k, i) => pt(i, Math.max(0.06, k)).map((v) => v.toFixed(1)).join(',')).join(' ');
@@ -180,32 +195,33 @@ function radar(r) {
   </svg>`;
   const used = axes.filter((x) => x.items.length).length;
   const tot = axes.reduce((t, x) => t + x.items.length, 0);
-  const wide = axes.map((x, i) => ({ x, d: val[i] - avg[i] })).sort((p, q) => q.d - p.d)[0];
+  // Capa predominante: la que más herramientas tiene; si empatan, la que más se aleja de la media
+  const wide = axes.map((x, i) => ({ x, n: x.items.length, d: val[i] - avg[i] })).sort((p, q) => q.n - p.n || q.d - p.d)[0];
   return `${svg}<div class="fp__stats">
     <p><b>${tot}</b><span>herramientas</span></p>
     <p><b>${used}<small>/${axes.length}</small></b><span>capas cubiertas</span></p>
-    ${wide && wide.d > 0 ? `<p><b class="is-word">${esc(wide.x.name)}</b><span>donde más destaca</span></p>` : ''}
-    <p class="fp__key mono"><span><i class="is-me"></i>Este proyecto</span><span><i class="is-avg"></i>Media del archivo</span></p>
+    ${wide && wide.n > 0 ? `<p><b class="is-word">${esc(wide.x.name)}</b><span>capa predominante</span></p>` : ''}
+    <p class="fp__key mono"><span><i class="is-me"></i>Este proyecto</span><span><i class="is-avg"></i>Media del resto de referencias</span></p>
   </div>`;
 }
 
 // Pestaña «Herramientas»: el catálogo completo por capas. Encendidas las del proyecto; la barra de cada
-// casilla es el calor de uso en todo el archivo.
+// casilla es el calor de uso en el resto de referencias (sin contar esta).
 function heat(r) {
   const mine = new Set(dedupe(r.technologies || []).map(keyOf));
   const cat = new Map();
   [...(config.editor?.options?.[config.fields?.technologies || 'tecnologias'] || []), ...(r.technologies || []), ...every.flatMap((x) => x.technologies || [])]
     .forEach((t) => { const k = keyOf(t); if (k && (!cat.has(k) || t.length > cat.get(k).length)) cat.set(k, t); });
   const uses = new Map();
-  every.forEach((x) => new Set((x.technologies || []).map(keyOf)).forEach((k) => uses.set(k, (uses.get(k) || 0) + 1)));
+  every.filter((x) => x.id !== r.id).forEach((x) => new Set((x.technologies || []).map(keyOf)).forEach((k) => uses.set(k, (uses.get(k) || 0) + 1)));
   const top = Math.max(1, ...uses.values());
   const rows = FAM.map((f) => ({ ...f, tools: [] })).concat({ key: 'other', name: RCF.techFamilies?.other || 'Otras', tools: [] });
   [...cat.entries()].forEach(([k, t]) => (rows.find((x) => x.re?.test(t)) || rows[rows.length - 1]).tools.push({ k, t, on: mine.has(k), n: uses.get(k) || 0 }));
   let j = 0;
   return `<div class="hm">${rows.filter((x) => x.tools.length).map((x) => `
     <div class="hm__row${x.key === 'ai' ? ' is-ai' : ''}"><span class="hm__fam">${esc(x.short || x.name)}<small class="mono">${x.tools.filter((t) => t.on).length}/${x.tools.length}</small></span>
-      <ul>${x.tools.sort((p, q) => q.on - p.on || q.n - p.n).map((t) => `<li class="${t.on ? 'is-on' : ''}" style="--h:${(t.n / top).toFixed(2)};--j:${j++}" title="${esc(`${t.t} · ${t.on ? 'usada en este proyecto' : 'no usada'} · ${t.n} ${t.n === 1 ? 'referencia' : 'referencias'} del archivo`)}">${esc(t.t.replace(/^ArcGIS\s+/, ''))}<i></i></li>`).join('')}</ul></div>`).join('')}
-    <p class="hm__key mono"><span><i class="is-on"></i>Usada en el proyecto</span><span><i class="is-heat"></i>Uso en el archivo</span></p>
+      <ul>${x.tools.sort((p, q) => q.on - p.on || q.n - p.n).map((t) => `<li class="${t.on ? 'is-on' : ''}" style="--h:${(t.n / top).toFixed(2)};--j:${j++}" title="${esc(`${t.t} · ${t.on ? 'usada en este proyecto' : 'no usada'} · ${t.n ? `en ${t.n} ${t.n === 1 ? 'referencia' : 'referencias'} más` : 'en ninguna otra referencia'}`)}">${esc(t.t.replace(/^ArcGIS\s+/, ''))}<i></i></li>`).join('')}</ul></div>`).join('')}
+    <p class="hm__key mono"><span><i class="is-on"></i>Usada en el proyecto</span><span><i class="is-heat"></i>Uso en el resto de referencias</span></p>
   </div>`;
 }
 
@@ -228,7 +244,7 @@ function servicesHtml(r) {
     <header class="rsv__head"><p class="eyebrow">Servicios prestados</p>${cat.length ? `<span class="mono">${list.length} de ${cat.length} del catálogo</span>` : ''}</header>
     <ul>${list.map((x, i) => { const n = uses.get(x) || 0; return `<li style="--i:${i}">
       <i class="mono">${String(i + 1).padStart(2, '0')}</i><strong>${esc(x)}</strong>
-      ${every.length ? `<small>${n <= 1 ? 'Solo en este proyecto del archivo' : `En ${n} de ${every.length} referencias`}</small>` : ''}</li>`; }).join('')}</ul>
+      ${every.length ? `<small>${n <= 1 ? 'Solo en este proyecto' : `En ${n} de ${every.length} referencias`}</small>` : ''}</li>`; }).join('')}</ul>
   </section>`;
 }
 
@@ -282,13 +298,13 @@ function scoresHtml(r) {
       <div class="mx__read">
         <p><span>${esc(X.name)}</span><b>${xv}<small>/5</small></b><em>${esc(lv[xv - 1] || '')}</em></p>
         <p><span>${esc(Y.name)}</span><b>${yv}<small>/5</small></b><em>${esc(lv[yv - 1] || '')}</em></p>
-        <p class="mx__key mono"><i class="is-me"></i>Este proyecto <i class="is-o"></i>Resto del archivo</p>
+        <p class="mx__key mono"><i class="is-me"></i>Este proyecto <i class="is-o"></i>Resto de referencias</p>
       </div>
     </div>`;
   }
   let venn = '';
   if (ai && AIC) {
-    const acts = listOf(rawOf(r, AIC.actions));
+    const acts = aiLinesOf(r, AIC); // acciones de IA y servicios que son una línea de IA
     const W = (AIC.worlds || []).slice(0, 2).map((w) => ({ ...w, a: acts.filter((x) => (w.actions || []).includes(x)) }))
       .map((w) => ({ ...w, on: isYes(rawOf(r, w.field)) || w.a.length > 0 }));
     const rest = acts.filter((x) => !(AIC.worlds || []).some((w) => (w.actions || []).includes(x)));
@@ -330,6 +346,8 @@ $('#info').addEventListener('click', (e) => {
   $$('.fp__pane', fp).forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.fp; });
 });
 
+// Editar: quien puede usar el Editor (grupo de gestión o propietaria) salta a él con la referencia abierta
+const canEdit = session.editor && !EMBED;
 function open(k) {
   const r = shown[k];
   if (!r) return;
@@ -363,6 +381,8 @@ function open(k) {
   }
   $('#viewer').focus({ preventScroll: true });
   history.replaceState(null, '', `#ref=${encodeURIComponent(r.id)}`);
+  $('#sheetEdit').hidden = !canEdit;
+  if (canEdit) $('#sheetEdit').href = `editor.html#ref=${encodeURIComponent(r.id)}`;
 }
 
 function fromHash() {
@@ -412,6 +432,10 @@ sheet.addEventListener('keydown', (e) => {
     return;
   }
   if (viewer.key(e)) return;
+  // E: abre esta referencia en el Editor (también en modo presentación, donde el botón no se ve)
+  if (canEdit && e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.matches?.('input, textarea')) {
+    e.preventDefault(); go($('#sheetEdit').href); return;
+  }
   if (EMBED) return; // incrustada no se pasa a otras referencias
   if (e.key === 'ArrowRight') open((current + 1) % shown.length);
   if (e.key === 'ArrowLeft') open((current - 1 + shown.length) % shown.length);
@@ -425,8 +449,13 @@ $('#sort').addEventListener('change', (e) => { state.sort = e.target.value; rend
 $('#sectors').addEventListener('click', (e) => {
   const chip = e.target.closest('.chip');
   if (!chip) return;
-  state.sector = chip.dataset.sector;
-  $$('#sectors .chip').forEach((c) => c.setAttribute('aria-pressed', String(c === chip)));
+  // Selección múltiple: cada sector se activa o desactiva; «Todos» (o desmarcar el último) los quita
+  const s = chip.dataset.sector, chips = $$('#sectors .chip').filter((c) => c.dataset.sector);
+  if (!s) state.sectors.clear();
+  else if (state.sectors.has(s)) state.sectors.delete(s);
+  else state.sectors.add(s);
+  if (state.sectors.size === chips.length) state.sectors.clear(); // todos marcados = Todos
+  $$('#sectors .chip').forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.sector ? state.sectors.has(c.dataset.sector) : !state.sectors.size)));
   render();
 });
 $('.viewtoggle').addEventListener('click', (e) => {
