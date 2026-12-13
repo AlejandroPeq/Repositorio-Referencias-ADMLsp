@@ -5,6 +5,8 @@ import { getConfig } from './config.js';
 import { ParticleField } from './particles.js';
 import { loadReferences, coverFor, artFor, aiLinesOf } from './data.js';
 import { MediaViewer } from './media.js';
+import { similar } from './similar.js';
+import { fromLink, collector, presenter } from './collection.js';
 
 // Las referencias exigen sesión. Sin ella se vuelve a la portada, que es la que invita a entrar, y se
 // recuerda adónde se iba (p. ej. una ficha) para retomarlo al iniciar sesión.
@@ -30,6 +32,10 @@ if (!EMBED) new ParticleField($('#field'), { mode: 'flow', max: 260, density: 0.
 if (EMBED) $('#sheet [data-close]').innerHTML = '← Volver';
 
 const deck = $('#deck'), sheet = $('#sheet');
+// Presentación de una colección (referencias.html#col=…, js/collection.js): portada y recorrido por sus fichas
+const SHOW = EMBED ? null : fromLink();
+const COLS = !EMBED && !SHOW && session.signedIn && config.collections?.enabled !== false;
+let cols = null, show = null;
 const saved = localStorage.getItem('refs.view');
 const state = { q: '', sectors: new Set(), year: '', sort: 'recent', view: saved === 'list' ? 'list' : 'strips' };
 let all = [];
@@ -37,7 +43,11 @@ let shown = [];
 let current = -1;
 
 const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const haystack = (r) => norm([r.title, r.client, r.sector, r.city, r.country, r.summary, ...r.technologies, ...r.services].join(' '));
+// Texto en el que busca el buscador: además de lo visible, palabras clave, capacidades y código
+// (config.json → references.searchFields, campos de la capa por su nombre)
+const SEARCH_EXTRA = config.references?.searchFields || ['palabras_clave', 'capacidades', 'codigo'];
+const extraOf = (r) => { const o = r.rawAttrs || r.attrs || {}; return SEARCH_EXTRA.map((n) => { const k = Object.keys(o).find((x) => x.toLowerCase() === n.toLowerCase()); return k ? o[k] ?? '' : ''; }); };
+const haystack = (r) => norm([r.title, r.client, r.sector, r.city, r.country, r.summary, ...r.technologies, ...r.services, ...extraOf(r)].join(' '));
 const sorters = {
   recent: (a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title),
   old: (a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title),
@@ -58,7 +68,8 @@ const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.7 5
 const starTag = (r) => (r._star ? `<span class="star" title="Referencia destacada">${STAR}<span>Destacada</span></span>` : '');
 
 const slat = (r, k, open) => `
-  <a class="slat${open ? ' is-open' : ''}${r._star ? ' is-star' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
+  <a class="slat${open ? ' is-open' : ''}${r._star ? ' is-star' : ''}${cols?.has(r.id) ? ' is-col' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
+    ${COLS ? colBtn(r) : ''}
     <img class="slat__img" src="${esc(coverFor(r))}" alt="" decoding="async" ${k < perRow() ? 'fetchpriority="high"' : 'loading="lazy"'}>
     <span class="slat__spine"><span class="mono">${pad(k + 1)}</span>${r._star ? `<i class="star star--mini" title="Referencia destacada">${STAR}</i>` : ''}<b>${esc(r.title)}</b><span class="mono">${esc(r.year ?? '')}</span></span>
     <span class="slat__body">
@@ -70,8 +81,11 @@ const slat = (r, k, open) => `
     </span>
   </a>`;
 
+// Botón + de cada lámina y fila: añade o quita la referencia de la colección en curso
+const colBtn = (r) => `<span class="colbtn" role="button" tabindex="0" data-col="${esc(r.id)}" aria-pressed="${Boolean(cols?.has(r.id))}" aria-label="${cols?.has(r.id) ? 'Quitar de' : 'Añadir a'} la colección: ${esc(r.title)}" data-tip="${cols?.has(r.id) ? 'En la colección|Pulsa para quitarla' : 'Añadir a la colección'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="colbtn__plus" d="M12 6v12M6 12h12"/><path class="colbtn__ok" d="M6.5 12.5l3.6 3.6 7.4-8"/></svg></span>`;
+
 const lrow = (r, k) => `
-  <a class="lrow${r._star ? ' is-star' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">
+  <a class="lrow${r._star ? ' is-star' : ''}${cols?.has(r.id) ? ' is-col' : ''}" href="#ref=${encodeURIComponent(r.id)}" data-k="${k}">${COLS ? colBtn(r) : ''}
     <span class="mono">${pad(k + 1)}</span><h2>${esc(r.title)}${r._star ? ` <i class="star star--mini" title="Referencia destacada">${STAR}</i>` : ''}</h2><p>${esc(r.client)}</p>
     <span class="mono">${esc(r.sector)}</span><span class="mono">${esc(r.year ?? '')}</span>
   </a>`;
@@ -372,7 +386,8 @@ function open(k) {
     ${progressHtml(r)}
     ${scoresHtml(r)}
     ${servicesHtml(r)}
-    ${footprint(r)}`;
+    ${footprint(r)}
+    ${SHOW ? '' : likeHtml(r)}`;
   $('#info').scrollTop = 0;
 
   if (!sheet.open) {
@@ -380,12 +395,51 @@ function open(k) {
     sheet.showModal();
   }
   $('#viewer').focus({ preventScroll: true });
-  history.replaceState(null, '', `#ref=${encodeURIComponent(r.id)}`);
-  $('#sheetEdit').hidden = !canEdit;
+  if (!SHOW) history.replaceState(null, '', `#ref=${encodeURIComponent(r.id)}`);
+  else $('#sheetPos').textContent = `${pad(k + 1)} / ${pad(shown.length)} · ${SHOW.title}`;
+  colSheet(r);
+  $('#sheetEdit').hidden = !canEdit || Boolean(SHOW);
   if (canEdit) $('#sheetEdit').href = `editor.html#ref=${encodeURIComponent(r.id)}`;
 }
 
+// Referencias parecidas al pie de la ficha (js/similar.js): se abren en la misma ficha
+function likeHtml(r) {
+  const list = similar(r, all, config, { n: config.references?.similar?.count ?? 4 });
+  if (!list.length) return '';
+  return `<section class="like" aria-label="Referencias parecidas">
+    <h3 class="like__h mono">Referencias parecidas</h3>
+    <ul class="like__list">${list.map((x, k) => `<li style="--k:${k}"><a href="#ref=${encodeURIComponent(x.r.id)}" data-like="${esc(x.r.id)}">
+      <img src="${esc(coverFor(x.r))}" alt="" loading="lazy">
+      <span><small class="mono">${esc([x.r.sector, x.r.year].filter(Boolean).join(' · '))}</small><b>${esc(x.r.title)}</b><em>${esc(x.why.slice(0, 2).join(' · '))}</em></span>
+    </a></li>`).join('')}</ul>
+  </section>`;
+}
+// Abre una referencia por su id; si los filtros la ocultan, se quitan para poder recorrerla
+function openId(id) {
+  let k = shown.findIndex((r) => String(r.id) === String(id));
+  if (k < 0) {
+    state.q = ''; state.sectors.clear(); state.year = '';
+    $('#q').value = ''; $('#year').value = '';
+    $$('#sectors .chip').forEach((c) => c.setAttribute('aria-pressed', String(!c.dataset.sector)));
+    render();
+    k = shown.findIndex((r) => String(r.id) === String(id));
+  }
+  if (k >= 0) open(k);
+}
+// Botón «Colección» de la ficha
+function colSheet(r) {
+  const b = $('[data-colsheet]', sheet);
+  if (!b) return;
+  b.hidden = !COLS;
+  if (!COLS) return;
+  const on = cols.has(r.id);
+  b.classList.toggle('is-on', on);
+  b.setAttribute('aria-pressed', String(on));
+  b.innerHTML = on ? 'En la colección <i aria-hidden="true">✓</i>' : 'Colección <i aria-hidden="true">+</i>';
+}
+
 function fromHash() {
+  if (SHOW) return;
   const id = decodeURIComponent((location.hash.match(/ref=([^&]+)/) || [])[1] || '');
   if (!id) return;
   const k = shown.findIndex((r) => String(r.id) === id);
@@ -397,12 +451,46 @@ deck.addEventListener('click', (e) => {
   if (!el) return;
   e.preventDefault();
   // En táctil, el primer toque abre la lámina y el segundo la ficha
+  const add = e.target.closest('[data-col]');
+  if (add) { cols?.toggle(add.dataset.col, all.find((r) => String(r.id) === add.dataset.col)?.title || ''); return; }
   if (el.classList.contains('slat') && unfold(el)) return;
   open(Number(el.dataset.k));
 });
+deck.addEventListener('keydown', (e) => {
+  const add = e.target.closest?.('[data-col]');
+  if (add && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); add.click(); }
+});
+// Pasar de ficha: en una presentación, antes de la primera y después de la última está la portada
+const step = (d) => { if (show) show.nav(d); else open((current + d + shown.length) % shown.length); };
+// Copiar el enlace a la ficha abierta (referencias.html#ref=<id>): quien lo abra necesita acceso a la web
+async function copyLink() {
+  const r = shown[current];
+  if (!r) return;
+  const url = new URL(`referencias.html#ref=${encodeURIComponent(r.id)}`, location.href).href;
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch {
+    const t = Object.assign(document.createElement('textarea'), { value: url });
+    t.style.cssText = 'position:fixed;opacity:0';
+    sheet.append(t); t.select();
+    try { ok = document.execCommand('copy'); } catch { /* sin portapapeles */ }
+    t.remove();
+  }
+  const b = $('[data-copy]', sheet);
+  if (ok) {
+    b.classList.add('is-done');
+    b.innerHTML = 'Enlace copiado <i aria-hidden="true">✓</i>';
+    clearTimeout(copyLink.t);
+    copyLink.t = setTimeout(() => { b.classList.remove('is-done'); b.innerHTML = 'Copiar enlace <i aria-hidden="true">⧉</i>'; }, 2200);
+    toast(`Enlace copiado: ${r.title}`, 'ok');
+  } else toast('No se ha podido copiar el enlace', 'err');
+}
 sheet.addEventListener('click', (e) => {
+  if (e.target.closest('[data-copy]')) { copyLink(); return; }
+  if (e.target.closest('[data-colsheet]')) { const r = shown[current]; if (r) { cols?.toggle(r.id, r.title); colSheet(r); } return; }
+  const like = e.target.closest('[data-like]');
+  if (like) { e.preventDefault(); openId(like.dataset.like); return; }
   const nav = e.target.closest('[data-nav]');
-  if (nav) open((current + Number(nav.dataset.nav) + shown.length) % shown.length);
+  if (nav) step(Number(nav.dataset.nav));
   if (e.target.closest('[data-close]')) closeSheet();
 });
 // La ficha se cierra con una salida suave antes de desaparecer.
@@ -419,6 +507,7 @@ function closeSheet() {
 sheet.addEventListener('close', () => {
   viewer.pause();
   setWide(false);
+  if (show) { show.onClose(); return; }
   history.replaceState(null, '', location.pathname + location.search);
   if (EMBED) parent.postMessage({ type: 'refs:peek-close' }, location.origin);
 });
@@ -436,9 +525,11 @@ sheet.addEventListener('keydown', (e) => {
   if (canEdit && e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.matches?.('input, textarea')) {
     e.preventDefault(); go($('#sheetEdit').href); return;
   }
+  // C: copia el enlace a la ficha
+  if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.matches?.('input, textarea')) { e.preventDefault(); copyLink(); return; }
   if (EMBED) return; // incrustada no se pasa a otras referencias
-  if (e.key === 'ArrowRight') open((current + 1) % shown.length);
-  if (e.key === 'ArrowLeft') open((current - 1 + shown.length) % shown.length);
+  if (e.key === 'ArrowRight') step(1);
+  if (e.key === 'ArrowLeft') step(-1);
 });
 addEventListener('hashchange', fromHash);
 
@@ -487,8 +578,17 @@ try {
   $('#year').insertAdjacentHTML('beforeend', years.map((y) => `<option>${y}</option>`).join(''));
 
   loaded();
-  render();
-  fromHash();
+  if (SHOW) {
+    // Presentación: solo las referencias de la colección, en su orden; la página de debajo no se enseña
+    const byId = new Map(all.map((r) => [String(r.id), r]));
+    shown = SHOW.ids.map((id) => byId.get(id)).filter(Boolean);
+    if (!shown.length) { toast('Las referencias de esta colección ya no están disponibles', 'err'); location.replace('referencias.html'); }
+    show = presenter({ config, col: SHOW, items: shown, sheet, open, close: closeSheet, current: () => current, canLeave: true });
+  } else {
+    if (COLS) cols = collector({ config, session, all, visible: () => shown, onChange: () => { if (all.length) { render(); const r = shown[current]; if (sheet.open && r) colSheet(r); } } });
+    render();
+    fromHash();
+  }
   if (EMBED) parent.postMessage({ type: 'refs:peek-ready' }, location.origin);
 } catch (e) {
   loaded();

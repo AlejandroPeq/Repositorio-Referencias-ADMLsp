@@ -5,6 +5,7 @@ import { boot, loading, $, $$, esc, pad, countUp, toast } from './app.js';
 import { createCity } from './city.js';
 import { ParticleField } from './particles.js';
 import { loadReferences, coverFor } from './data.js';
+import { peek } from './peek.js';
 
 // La sesión se comprueba siempre: sin ella la portada se ve, pero no se piden datos
 const { config, session } = await boot({ gated: true, prefetch: () => loadReferences().catch(() => {}) });
@@ -14,6 +15,10 @@ if (after && session.signedIn) {
   sessionStorage.removeItem('refs.after');
   if (/^referencias\.html(#[\w=%.-]*)?$/.test(after)) { location.replace(after); await new Promise(() => {}); }
 }
+
+// Las últimas referencias (tarjetas y balizas) abren la ficha encima de la portada, sin salir de ella, como en
+// el Atlas (js/peek.js). Solo con sesión: la ficha es la de Referencias, que la exige.
+if (session.signedIn) peek();
 
 // El botón de Atlas se coloca justo por encima del pie (cifras y capas), mida lo que mida
 const foot = $('.stage__foot');

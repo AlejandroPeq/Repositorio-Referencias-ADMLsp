@@ -48,6 +48,17 @@ const SCENES = {
   account: () => `${at(52, 6, 44, 18, 'tpill tpill--user', '<i class="tav0"></i><em>Tu nombre</em><s>⌄</s>')}${at(48, 30, 48, 64, 'tb tmenu ta-drop2', `<span><em>Visita guiada</em>${STAR}</span><span><em>Modo presentación</em><b class="tsw ta-sw"></b></span><span><em class="is-dim">Cerrar sesión</em></span>`)}${CURSOR(80, 18, 'ta-click')}`,
 };
 
+// Colecciones: elegir con el +, la bandeja, los pasos, ordenar, sugerencias, compartir y la presentación
+Object.assign(SCENES, {
+  colpick: () => `${[0, 1, 2].map((k) => at(6 + k * 31, 12, 27, 76, 'tb tcard', `${lines(2)}<b class="tcolb ${k === 1 ? 'ta-colon' : ''}"><svg viewBox="0 0 24 24"><path class="p" d="M12 6v12M6 12h12"/><path class="o" d="M6.5 12.5l3.6 3.6 7.4-8"/></svg></b>`)).join('')}${CURSOR(62, 26, 'ta-click')}`,
+  coltray: () => `${[0, 1, 2].map((k) => at(38 + k * 18, 10, 15, 40, 'tb tcard ta-fly', '', `--k:${k}`)).join('')}${at(6, 66, 40, 22, 'tpill tcoltray', '<em>Colección</em><b class="ta-count">3</b>')}`,
+  colsteps: () => `${['Elige', 'Ordena', 'Contexto', 'Presenta'].map((t, k) => `${at(4 + k * 23.5, 22, 21, 3, `tstepl ta-stepl`, '', `--k:${k}`)}${at(4 + k * 23.5, 32, 21, 14, 'tlab', `<em>${t}</em>`)}`).join('')}${at(4, 58, 92, 30, 'tb tmini', lines(2))}`,
+  colsort: () => [0, 1, 2].map((k) => at(6, 10 + k * 28, 88, 22, `tb trow ${k === 0 ? 'ta-sortA' : k === 1 ? 'ta-sortB' : ''}`, `<em class="tnum">0${k + 1}</em><u></u>`)).join(''),
+  colsug: () => `${at(4, 8, 44, 84, 'tb tmini', `<small class="tpk">Elegidas</small>${lines(3)}`)}${[0, 1, 2].map((k) => at(54, 8 + k * 29, 42, 24, 'tb trow ta-in', '<u></u><b class="tadd">+</b>', `--k:${k}`)).join('')}`,
+  colshare: () => `${at(6, 30, 30, 22, 'tbtn ta-press', '<em>Presentar</em><s>▶</s>')}${at(40, 30, 32, 22, 'tbtn tbtn--ghost', '<em>Copiar enlace</em>')}${at(18, 66, 66, 16, 'tb tinput', '<em class="ta-type">…referencias.html#col=…</em>')}`,
+  colshow: () => `${at(4, 8, 44, 84, 'tb tcover', `<small class="tpk">Portada</small><em>Gemelos digitales</em>${lines(1)}`)}${at(54, 8, 42, 84, 'tb tmini ta-slide', lines(3))}${at(54, 4, 42, 2, 'tbar3 ta-track')}${at(60, 74, 30, 14, 'tlab', '<em>← · →</em>')}`,
+});
+
 /** HTML de la ilustración de un paso (vacío si no tiene). */
 export function tourArt(name) {
   const [key, arg] = String(name || '').split(':');

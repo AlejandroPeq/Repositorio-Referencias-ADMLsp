@@ -64,7 +64,7 @@
     </header>
 
     <div class="filters glass">
-      <input class="input" id="q" type="search" placeholder="Buscar proyecto, cliente, tecnología…" aria-label="Buscar">
+      <input class="input" id="q" type="search" placeholder="Buscar proyecto, cliente, tecnología, código…" aria-label="Buscar">
       <div class="chips" id="sectors" role="group" aria-label="Sector"></div>
       <select class="select" id="year" aria-label="Año"><option value="">Todos los años</option></select>
       <select class="select" id="sort" aria-label="Orden">
@@ -90,6 +90,8 @@
       <span id="sheetPos">001 / 000</span>
       <!-- Solo el grupo de gestión (y la propietaria): abre esta referencia en el Editor -->
       <a class="sheet__edit" id="sheetEdit" href="editor.html" title="Abrir en el Editor (E)" hidden>Editar ✎</a>
+      <button type="button" class="sheet__col" data-colsheet hidden title="Añadir o quitar esta ficha de la colección">Colección <i aria-hidden="true">+</i></button>
+      <button type="button" class="sheet__copy" data-copy title="Copiar el enlace a esta ficha (C)">Copiar enlace <i aria-hidden="true">⧉</i></button>
       <button type="button" data-nav="-1">← Anterior</button>
       <button type="button" data-nav="1">Siguiente →</button>
       <button type="button" data-close>Cerrar ✕</button>

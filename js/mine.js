@@ -1,5 +1,5 @@
 // Mis referencias (privado: grupo de gestión y persona propietaria). Las referencias que quien ha iniciado
-// sesión ha creado o editado (campos Creator y Editor de la capa: alta y última edición), con sus
+// sesión ha dado de alta (campo Creator de la capa; el último editor no cuenta: cambia con cada guardado), con sus
 // indicadores, la lista, el calendario y Visión IA. El usuario de ArcGIS de esos campos se traduce a su
 // nombre completo. La persona propietaria del servicio ve todo y puede elegir a cualquiera.
 import { boot, guard, $, esc, fmt, toast, saveLevel, savedLevel } from './app.js';
@@ -12,6 +12,8 @@ import { worlds, aiHero, hexRegion } from './charts.js';
 import { cap } from './cap.js';
 import { activity, stamps } from './activity.js';
 import { peek } from './peek.js';
+import { pendingOf, storePending, fillOf, formFields } from './pending.js';
+import { matrix } from './matrix.js';
 import { ParticleField } from './particles.js';
 
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -109,7 +111,7 @@ async function start() {
   });
 
   // Quién creó (Creator) y quién editó por última vez (Editor) cada referencia: usuarios de ArcGIS que se
-  // traducen a su nombre completo. Una persona ve las referencias que ha creado o editado.
+  // traducen a su nombre completo. Una persona ve las referencias que ha dado de alta (Creator).
   const creatorOf = (x) => stamps(x.r).creator || '', editorOf = (x) => stamps(x.r).editor || '';
   const userName = await auth.fullNames(rows.flatMap((x) => [creatorOf(x), editorOf(x)])).catch(() => new Map());
   const isUser = (u, who) => Boolean(u) && ((session.user?.username && u === session.user.username && samePerson(who, me)) || samePerson(userName.get(u) || u, who));
@@ -124,9 +126,9 @@ async function start() {
   const madeBy = (x, who) => isUser(creatorOf(x), who);
   const editedBy = (x, who) => isUser(editorOf(x), who);
 
-  // Personas: quienes han creado o editado alguna referencia
+  // Personas: quienes han dado de alta alguna referencia
   const people = [];
-  [...userName.values()].forEach((p) => {
+  [...new Set(rows.map(creatorOf).filter(Boolean))].map((u) => userName.get(u) || u).forEach((p) => {
     if (p && !people.some((q) => samePerson(q, p))) people.push(p);
   });
   people.sort((a, b) => a.localeCompare(b, 'es'));
@@ -167,13 +169,13 @@ async function start() {
   // Lo completa que está cada referencia: campos rellenos frente a los editables que le aplican
   // (los que dependen de otro, insights.quality.when, solo cuentan si se cumple su condición)
   const WHEN = config.insights?.quality?.when || {};
-  const FORM = (layer?.all || []).filter((f) => f.editable !== false && !/OID|GlobalID|Geometry|Blob|Raster|XML/i.test(f.type)
-    && !/^(shape|globalid|creationdate|creator|editdate|editor)/i.test(f.name));
-  const filled = (v) => v !== null && v !== undefined && String(v).trim() !== '';
-  rows.forEach((x) => {
-    const need = FORM.filter((f) => { const w = WHEN[f.name] || WHEN[f.name.toLowerCase()]; return !w || new RegExp(w[1], 'i').test(String(rawOf(x.r, w[0]) ?? '')); });
-    x.fill = need.length ? need.filter((f) => filled(rawOf(x.r, f.name))).length / need.length : 0;
-  });
+  const FORM = formFields(layer?.all || []);
+  rows.forEach((x) => { x.fill = fillOf(x.r.rawAttrs || x.r.attrs || {}, FORM, WHEN); });
+  // Pendientes (js/pending.js): de las referencias que ha dado de alta cada persona. Los propios se guardan
+  // para el contador del menú.
+  const pendRows = (list) => list.map((x) => ({ id: x.id, title: x.title, sub: x.client, state: x.state, attrs: x.r.rawAttrs || x.r.attrs || {} }));
+  const pendFor = (list) => pendingOf(pendRows(list), { fields: layer?.all || [], config, now });
+  if (session.user?.username) storePending(session.user.username, pendFor(rows.filter((x) => creatorOf(x) === session.user.username)));
   const lvItem = (x) => ({ role: x.role, client: x.client, fill: x.fill, media: (x.r.images?.length || 0) + (x.r.videos?.length || 0), ai: x.ai.is, fb: x.fbDone, rating: x.rating });
   // Clasificación de todo el equipo (la ven todas las personas con acceso: pestaña «Clasificación»)
   const ranked = rankPeople(people.map((name) => ({ name, thumb: photoOf(name), items: rows.map((x) => ({ ...x, role: roleOf(x, name) })).filter((x) => x.role).map(lvItem) })), LV_OPTS);
@@ -246,10 +248,33 @@ async function start() {
     tabBtns.forEach((b) => { b.hidden = !avail[b.dataset.view]; b.setAttribute('aria-selected', String(b.dataset.view === view)); b.tabIndex = b.dataset.view === view ? 0 : -1; });
     document.querySelectorAll('.mine__pane').forEach((p) => { p.hidden = p.dataset.pane !== view; });
     $('#mineViewNote').textContent = view === 'ai' ? $('#mineAiNote').textContent : NOTES[view];
+    $('#mineLv').hidden = view !== 'list';
+    $('#mineViewNote').hidden = view === 'list' && lv === 'dafo';
     placeInk();
+    placeLv();
     setHash();
   }
   tabBar.addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) showView(b.dataset.view); });
+  // Listado o cuadrante dentro de la pestaña Referencias (se recuerda en el navegador). El cuadrante se pinta al verse.
+  let lv = localStorage.getItem('refs.mine.lv') === 'dafo' ? 'dafo' : 'list', dafoDraw = null;
+  const lvBox = $('#mineLv');
+  const placeLv = () => {
+    const b = lvBox.querySelector(`[data-lv="${lv}"]`), ink = lvBox.querySelector('i');
+    if (b && ink && b.offsetWidth) { ink.style.width = `${b.offsetWidth}px`; ink.style.transform = `translateX(${b.offsetLeft}px)`; }
+  };
+  const setLv = (v) => {
+    lv = v;
+    localStorage.setItem('refs.mine.lv', v);
+    lvBox.querySelectorAll('[data-lv]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lv === v)));
+    // En el cuadrante, la lista se queda solo con su barra de filtros: filtran las dos vistas
+    $('#chMineList').classList.toggle('is-bare', v !== 'list');
+    $('#chMineDafo').hidden = v !== 'dafo';
+    $('#mineViewNote').hidden = view === 'list' && v === 'dafo';
+    if (v === 'dafo') dafoDraw?.();
+    placeLv();
+  };
+  lvBox.addEventListener('click', (e) => { const b = e.target.closest('[data-lv]'); if (b) setLv(b.dataset.lv); });
+  addEventListener('resize', placeLv);
   tabBar.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     const on = tabBtns.filter((b) => !b.hidden), k = on.findIndex((b) => b.dataset.view === view);
@@ -331,17 +356,18 @@ async function start() {
     $('#mineTitle').innerHTML = everyone ? 'Referencias del <span class="hl">equipo</span>' : boss && !samePerson(who, me) ? `Referencias de <span class="hl">${esc(who)}</span>` : 'Mis <span class="hl">referencias</span>';
     $('#mineLede').textContent = everyone
       ? 'Como propietario del servicio ves todas las referencias. Elige una persona para ver solo las suyas.'
-      : boss && !samePerson(who, me) ? `Las referencias que ${who} ha creado o editado.`
-        : `Hola, ${first}. Estas son las referencias que has creado o editado.`;
+      : boss && !samePerson(who, me) ? `Las referencias que ${who} ha dado de alta.`
+        : `Hola, ${first}. Estas son las referencias que has dado de alta.`;
 
-    const mine = rows.map((x) => ({ ...x, role: everyone ? 'made' : roleOf(x, who) })).filter((x) => everyone || x.role);
+    // Solo las que ha dado de alta (Creator): el último editor cambia con cada guardado y no hace suya una referencia
+    const mine = rows.filter((x) => everyone || madeBy(x, who)).map((x) => ({ ...x, role: 'made' }));
     const list = mine;
     document.getElementById('chMineList').classList.toggle('is-solo', !boss);
 
     const none = !list.length;
     $('#mineNone').hidden = !none;
     if (none) {
-      $('#mineNoneSay').innerHTML = `<b>${esc(who || me)}</b> no ha creado ni editado ninguna referencia todavía. Empieza en Bronce: cada referencia que dé de alta en el Editor suma puntos y la acerca a Plata.`;
+      $('#mineNoneSay').innerHTML = `<b>${esc(who || me)}</b> no ha dado de alta ninguna referencia todavía. Empieza en Bronce: cada referencia que dé de alta en el Editor suma puntos y la acerca a Plata.`;
     }
     // Nivel: con una persona siempre (sin referencias, todo vacío y en Bronce); con todo el equipo, la clasificación
     card.hidden = everyone && !ranked.length;
@@ -394,7 +420,22 @@ async function start() {
     if (focus) focusBox.innerHTML = `Filtrado por <b>${esc(focus.show || focus.label)}</b> · ${fmt(shown.length)} de ${fmt(list.length)}<button type="button" class="chip" data-unfocus aria-label="Quitar el filtro">×</button>`;
     const listEl = $('#chMineList');
     // Los filtros de la lista se conservan al cambiar de persona o de papel
-    tracking(listEl, shown.map(({ r, role: _, ...x }) => ({ ...x })), { states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb', hours: hoursField, groups: ['client', 'state'] });
+    // Pendientes de cada referencia (js/pending.js), en su fila del listado y con su filtro
+    const pend = pendFor(shown);
+    // Cuadrante de estas mismas referencias (js/matrix.js): la matriz de la ficha con todas a la vez; se pinta al verse
+    const SC = config.references?.scores || {}, [MX, MY] = SC.items || [{ field: 'innovacion', name: 'Innovación' }, { field: 'complejidad', name: 'Complejidad' }];
+    const sc = (r, f) => { const v = Number(rawOf(r, f)); return v > 0 ? Math.max(1, Math.min(5, Math.round(v))) : null; };
+    const ids = new Set(shown.map((x) => x.id));
+    let mIds = null; // lo que dejan los filtros del listado (null: todo)
+    const mAll = shown.map((x) => ({ id: x.id, title: x.title, client: x.client, x: sc(x.r, MX.field), y: sc(x.r, MY.field),
+      href: `referencias.html#ref=${encodeURIComponent(x.id)}`, edit: canEdit ? `editor.html#ref=${encodeURIComponent(x.id)}` : '' }));
+    const mRest = everyone ? [] : rows.filter((x) => !ids.has(x.id)).map((x) => ({ id: x.id, title: x.title, x: sc(x.r, MX.field), y: sc(x.r, MY.field) }));
+    const dName = everyone ? 'el equipo' : who || me;
+    dafoDraw = () => matrix($('#chMineDafo'), mIds ? mAll.filter((m) => mIds.has(m.id)) : mAll, mRest, { X: MX, Y: MY, quadrants: SC.quadrants,
+      title: everyone ? 'Las referencias del equipo' : samePerson(dName, me) ? 'Tus referencias' : `Las referencias de ${dName}`,
+      file: `cuadrante-${String(dName).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` });
+    if (lv === 'dafo') dafoDraw();
+    tracking(listEl, shown.map(({ r, role: _, ...x }) => ({ ...x, pend: pend.filter((p) => p.id === x.id) })), { pending: true, onFilter: (l) => { mIds = l.length === shown.length ? null : new Set(l.map((x) => x.id)); if (lv === 'dafo') dafoDraw(); }, states: stNames, locale: config.site.locale, soonDays, feedback: Boolean(fbField), last: satField ? 'rating' : 'fb', hours: hoursField, groups: ['client', 'state'] });
     // Altas y actualizaciones de estas referencias (fechas de alta y de edición que guarda la capa)
     const actRows = shown.map((x) => ({ id: x.id, title: x.title, sub: x.client, href: x.href, ...stamps(x.r) }));
     const hasAct = actRows.some((a) => a.created || a.edited);
@@ -405,6 +446,7 @@ async function start() {
     showView(view);
   }
   render();
+  setLv(lv);
   requestAnimationFrame(reveal);
   auth.userPhotos([...userName.keys()]).then((m) => {
     userPhoto = m;

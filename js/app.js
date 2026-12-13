@@ -188,8 +188,10 @@ export function toast(message, kind = 'info', opts = {}) {
 export function countUp(node, to, ms = 1400) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { node.textContent = fmt(to); return; }
   const t0 = performance.now();
+  // El instante del fotograma puede ser anterior a t0 o faltar (pestaña en segundo plano): se acota a 0–1
   const tick = (now) => {
-    const k = Math.min(1, (now - t0) / ms);
+    const t = Number.isFinite(now) ? now : performance.now();
+    const k = Math.max(0, Math.min(1, (t - t0) / ms));
     node.textContent = fmt(Math.round(to * (1 - Math.pow(1 - k, 4))));
     if (k < 1) requestAnimationFrame(tick);
   };
@@ -265,8 +267,14 @@ function userMenu(btn, state, name) {
     document.body.append(menu);
   }
   const internal = state.editor || state.insights || state.owner;
+  const bell = internal && !state.demo && !EMBED;
+  menu.classList.toggle('has-nt', bell);
   menu.innerHTML = `
     <p class="umenu__who"><b>${esc(name)}</b><small class="mono">${esc(state.user.username || '')}</small></p>
+    ${bell ? `<section class="umenu__nt" data-nt aria-label="Notificaciones">
+      <header class="umenu__nth"><button type="button" class="umenu__ntt" data-nt-fold aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><b>Notificaciones</b><span class="mono" data-nt-n></span><em aria-hidden="true"></em></button><button type="button" class="mono umenu__ntr" data-nt-read hidden>Marcar leídas</button></header>
+      <div class="umenu__ntl" data-nt-list><p class="umenu__nte mono">Buscando novedades…</p></div>
+    </section>` : ''}
     ${internal ? `<label class="umenu__row"><span><b>Modo presentación</b><small>Oculta Editar y las páginas internas para enseñar la web a un cliente</small></span>
       <input type="checkbox" class="umenu__sw" data-present ${presenting() ? 'checked' : ''}></label>` : ''}
     ${state.demo ? '' : `<button type="button" class="umenu__tour" data-tour><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5c.9 5.6 3.9 8.6 10.5 10.5-6.6 1.9-9.6 4.9-10.5 10.5C11.1 16.9 8.1 13.9 1.5 12 8.1 10.1 11.1 7.1 12 1.5z"/></svg><span><b>Visita guiada</b><small data-tour-n>Atlas te enseña la web paso a paso</small></span></button>`}
@@ -277,6 +285,7 @@ function userMenu(btn, state, name) {
     toast(e.target.checked ? 'Modo presentación activado' : 'Modo presentación desactivado', 'ok');
   });
   menu.querySelector('[data-out]').addEventListener('click', () => auth.signOut());
+  if (bell) bellBoot(menu, btn, state);
   btn.setAttribute('aria-haspopup', 'menu');
   btn.popoverTargetElement = menu;
   menu.addEventListener('toggle', (e) => {
@@ -287,6 +296,105 @@ function userMenu(btn, state, name) {
     menu.style.top = `${Math.round(r.bottom + 8)}px`;
     menu.style.right = `${Math.round(innerWidth - r.right)}px`;
   });
+}
+
+// --- Campana de notificaciones (js/notify.js): contador en el botón del usuario y lista en su menú.
+// Al abrir el menú, lo que se ve pasa a leído (sigue en la lista mientras siga pendiente).
+const NT_ICO = {
+  'new-fill': '✦', fill: '◔', fbsend: '✉', fb: '⋯', end: '⏱', soon: '◷', new: '＋', edit: '✎', rated: '★', level: '▲',
+};
+let ntList = [];
+async function bellBoot(menu, btn, state) {
+  const user = state.user.username;
+  const { notices, seenIds, markSeen } = await import('./notify.js');
+  const config = await getConfig();
+  // Plegado: la sección entera y cada grupo; se recuerda en el navegador
+  const FOLD = `refs.notif.fold.${user}`;
+  let fold = {};
+  try { fold = JSON.parse(localStorage.getItem(FOLD) || '{}'); } catch { /* sin dato */ }
+  const saveFold = () => { try { localStorage.setItem(FOLD, JSON.stringify(fold)); } catch { /* sin almacenamiento */ } };
+  const unreadOf = () => { const seen = seenIds(user); return ntList.filter((x) => !seen.has(x.id)); };
+  // Campana en el botón: con número si hay algo sin leer; sin número (tenue) si solo quedan tareas ya vistas
+  const badge = () => {
+    const n = unreadOf().length, tasks = ntList.filter((x) => x.tone === 'task').length;
+    const b = $('[data-bell]', btn);
+    if (b) {
+      b.hidden = !n && !tasks;
+      b.classList.toggle('is-quiet', !n);
+      $('b', b).textContent = n ? (n > 9 ? '9+' : String(n)) : '';
+      b.title = n ? `${n} ${n === 1 ? 'notificación nueva' : 'notificaciones nuevas'}` : `${tasks} ${tasks === 1 ? 'tarea pendiente' : 'tareas pendientes'}`;
+    }
+    btn.setAttribute('aria-label', `${state.user.fullName || user} · Menú${n ? ` · ${n} ${n === 1 ? 'notificación nueva' : 'notificaciones nuevas'}` : tasks ? ` · ${tasks} pendientes` : ''}`);
+    return n;
+  };
+  let open = false;
+  const draw = () => {
+    const box = $('[data-nt-list]', menu);
+    if (!box) return;
+    const seen = seenIds(user), unread = ntList.filter((x) => !seen.has(x.id)).length;
+    $('[data-nt-n]', menu).textContent = ntList.length ? (unread ? `${unread} ${unread === 1 ? 'nueva' : 'nuevas'}` : `${ntList.length}`) : '';
+    $('[data-nt-read]', menu).hidden = !unread || fold.all;
+    $('[data-nt-fold]', menu).setAttribute('aria-expanded', String(!fold.all));
+    box.hidden = Boolean(fold.all);
+    if (!ntList.length) { box.innerHTML = '<p class="umenu__nte mono">Todo al día: no hay nada pendiente ni novedades esta semana</p>'; return; }
+    const groups = [...new Set(ntList.map((x) => x.group))];
+    box.innerHTML = groups.map((g) => {
+      const items = ntList.filter((x) => x.group === g), news = items.filter((x) => !seen.has(x.id)).length, shut = Boolean(fold[g]);
+      return `<div class="ntg${shut ? ' is-shut' : ''}">
+        <button type="button" class="ntg__h mono" data-nt-g="${esc(g)}" aria-expanded="${!shut}"><span>${esc(g)}</span><small>${items.length}${news ? ` · <i>${news} ${news === 1 ? 'nueva' : 'nuevas'}</i>` : ''}</small><em aria-hidden="true"></em></button>
+        <div class="ntg__b"><div>${items.map((x, k) => `<a class="nt nt--${x.tone}${seen.has(x.id) ? '' : ' is-new'}" href="${esc(x.href)}" data-k="${esc(x.kind)}" style="--k:${k}"${shut ? ' tabindex="-1"' : ''}>
+          <i class="nt__ico" aria-hidden="true">${NT_ICO[x.kind] || '•'}</i>
+          <span class="nt__txt"><b>${esc(x.title)}</b><small>${esc(x.text)}</small></span>
+        </a>`).join('')}</div></div>
+      </div>`;
+    }).join('');
+  };
+  // Aviso discreto sin abrir el menú: una burbuja bajo el botón con lo más importante sin leer, una vez por sesión
+  // y novedad; se va sola (se para con el cursor encima) y, al pulsarla, abre el menú.
+  const hint = () => {
+    const fresh = unreadOf(), key = `refs.notif.hint.${user}`;
+    if (!fresh.length || open || document.hidden) return;
+    const sig = fresh.map((x) => x.id).sort().join('|');
+    if (sessionStorage.getItem(key) === sig) return;
+    sessionStorage.setItem(key, sig);
+    $('.nt-hint')?.remove();
+    const top = fresh[0], r = btn.getBoundingClientRect();
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'nt-hint';
+    el.style.top = `${Math.round(r.bottom + 10)}px`;
+    el.style.right = `${Math.round(innerWidth - r.right)}px`;
+    el.innerHTML = `<i class="nt__ico" aria-hidden="true">${NT_ICO[top.kind] || '•'}</i><span><b>${esc(top.title)}</b><small>${fresh.length > 1 ? `y ${fresh.length - 1} ${fresh.length === 2 ? 'aviso más' : 'avisos más'} · ` : ''}Ver notificaciones</small></span><span class="nt-hint__bar" aria-hidden="true"></span>`;
+    document.body.append(el);
+    let t = setTimeout(bye, 7000), left = 7000, since = Date.now();
+    function bye() { el.classList.add('is-out'); setTimeout(() => el.remove(), 300); }
+    el.addEventListener('pointerenter', () => { clearTimeout(t); left -= Date.now() - since; el.classList.add('is-paused'); });
+    el.addEventListener('pointerleave', () => { since = Date.now(); t = setTimeout(bye, Math.max(1200, left)); el.classList.remove('is-paused'); });
+    el.addEventListener('click', () => { clearTimeout(t); el.remove(); menu.showPopover?.(); });
+  };
+  const load = async (fresh = false) => {
+    try { ntList = await notices(config, state, { fresh }); } catch { ntList = []; }
+    badge();
+    if (open) draw(); else setTimeout(hint, 1600);
+  };
+  menu.addEventListener('toggle', (e) => {
+    open = e.newState === 'open';
+    if (!open) return;
+    $('.nt-hint')?.remove();
+    draw();
+    // Lo que se ha visto queda leído: el número se apaga (las marcas de «nuevo» siguen hasta cerrar)
+    if (!fold.all) { markSeen(user, ntList.filter((x) => !fold[x.group]).map((x) => x.id)); badge(); }
+  });
+  menu.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-nt-g]');
+    if (g) { const k = g.dataset.ntG; fold[k] = !fold[k]; saveFold(); draw(); if (!fold[k]) { markSeen(user, ntList.filter((x) => x.group === k).map((x) => x.id)); badge(); } return; }
+    if (e.target.closest('[data-nt-fold]')) { fold.all = !fold.all; saveFold(); draw(); if (!fold.all) { markSeen(user, ntList.map((x) => x.id)); badge(); } return; }
+    if (e.target.closest('[data-nt-read]')) { markSeen(user, ntList.map((x) => x.id)); badge(); draw(); return; }
+    if (e.target.closest('.nt')) setTimeout(() => menu.hidePopover?.(), 0);
+  });
+  load();
+  // Al volver a la pestaña tras un rato, se recalcula (la caché dura cinco minutos)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 }
 
 function navAuth(state) {
@@ -305,7 +413,7 @@ function navAuth(state) {
     const initials = name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
     btn.classList.add('is-on');
     btn.title = `${name} · Salir`;
-    btn.innerHTML = `${state.user.thumbnail ? `<img class="nav__avatar" src="${esc(state.user.thumbnail)}" alt="">` : `<b class="nav__avatar">${esc(initials)}</b>`}<span>${esc(name)}</span><em class="nav__caret" aria-hidden="true"></em>`;
+    btn.innerHTML = `${state.user.thumbnail ? `<img class="nav__avatar" src="${esc(state.user.thumbnail)}" alt="">` : `<b class="nav__avatar">${esc(initials)}</b>`}<span>${esc(name)}</span><i class="nav__bell" data-bell hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><b></b></i><em class="nav__caret" aria-hidden="true"></em>`;
     btn.title = `${name} · Menú`;
     // La foto de perfil llega en segundo plano: al tenerla, sustituye a las iniciales
     if (!state.user.thumbnail) state.user.photo?.then((src) => { const b = src && $('b.nav__avatar', btn); if (b) b.outerHTML = `<img class="nav__avatar" src="${esc(src)}" alt="">`; });
@@ -434,27 +542,54 @@ async function nudges(config, box) {
   const tip = document.createElement('div');
   tip.className = 'ask__tip';
   tip.setAttribute('role', 'status');
+  tip.inert = true;
   box.append(tip);
-  let timer = 0;
-  const hide = () => tip.classList.remove('is-in');
+  // Cuenta atrás de cada aviso: arranca cuando ya se ve (con la imagen cargada), se detiene mientras el aviso
+  // tiene el cursor encima o el foco, o la pestaña está oculta, y sigue desde donde iba al salir.
+  let timer = 0, ends = 0, left = 0;
+  const STAY = (n.stay ?? 11) * 1000, EVERY = (n.every ?? 45) * 1000;
+  const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+  // Oculto, el aviso tampoco se alcanza con el tabulador (inert): antes se podía enfocar un enlace invisible
+  const hide = () => { tip.classList.remove('is-in', 'is-paused'); tip.inert = true; ends = 0; };
+  const away = () => { hide(); later(show, EVERY); };
+  const held = () => tip.matches(':hover') || tip.contains(document.activeElement) || document.hidden;
+  const run = () => { tip.inert = false; tip.classList.remove('is-paused'); ends = Date.now() + STAY; later(away, STAY); if (held()) pause(); };
+  const pause = () => {
+    if (!ends || tip.classList.contains('is-paused')) return;
+    clearTimeout(timer);
+    left = Math.max(1500, ends - Date.now());
+    tip.classList.add('is-paused');
+  };
+  const resume = () => {
+    if (!ends || !tip.classList.contains('is-paused') || held()) return;
+    tip.classList.remove('is-paused');
+    ends = Date.now() + left;
+    later(away, left);
+  };
+  tip.addEventListener('pointerenter', pause);
+  tip.addEventListener('pointerleave', () => setTimeout(resume));
+  tip.addEventListener('focusin', pause);
+  tip.addEventListener('focusout', () => setTimeout(resume));
+  document.addEventListener('visibilitychange', () => (document.hidden ? pause() : resume()));
+  // Esc retira el aviso que se ve (sin callar los siguientes)
+  tip.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ends) { document.activeElement?.blur?.(); away(); } });
   const show = () => {
     if (seen() >= (n.perSession ?? 6) || sessionStorage.getItem('refs.nudge.off')) return;
-    if (document.hidden || box.classList.contains('is-open') || document.body.classList.contains('has-drawer')) { timer = setTimeout(show, 8000); return; }
+    if (document.hidden || box.classList.contains('is-open') || document.body.classList.contains('has-drawer')) { later(show, 8000); return; }
     const m = list[seen() % list.length];
-    tip.style.setProperty('--stay', `${n.stay ?? 11}s`);
+    tip.style.setProperty('--stay', `${STAY / 1000}s`);
     tip.classList.toggle('is-ask', Boolean(m.ask));
     if (m.ask) {
       tip.innerHTML = `
-      <div class="ask__card ask__card--q">
-        <small class="mono">${esc(config.agent?.name || 'Agente')} · Prueba a preguntar · ${esc(m.kind)}</small>
+      <button type="button" class="ask__card ask__card--q" data-q="${esc(m.ask)}">
+        <small class="mono">Prueba a preguntar · ${esc(m.kind)}</small>
         <strong>«${esc(m.ask)}»</strong>
-        <button type="button" class="ask__go" data-q="${esc(m.ask)}">Preguntar <i>→</i></button>
-      </div>
+        <b class="ask__more">Ver la respuesta <i>→</i></b>
+      </button>
       <i class="ask__clock"></i>
       <button type="button" class="ask__close" aria-label="No mostrar más avisos" data-tip="No mostrar más avisos">×</button>`;
       sessionStorage.setItem('refs.nudge.n', String(seen() + 1));
-      requestAnimationFrame(() => { void tip.offsetWidth; tip.classList.add('is-in'); });
-      timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);
+      requestAnimationFrame(() => { void tip.offsetWidth; tip.classList.add('is-in'); run(); });
       return;
     }
     tip.innerHTML = `
@@ -466,9 +601,8 @@ async function nudges(config, box) {
       <button type="button" aria-label="No mostrar más avisos" data-tip="No mostrar más avisos">×</button>`;
     sessionStorage.setItem('refs.nudge.n', String(seen() + 1));
     const pic = $('img', tip);
-    const enter = () => { void tip.offsetWidth; tip.classList.add('is-in'); };
+    const enter = () => { void tip.offsetWidth; tip.classList.add('is-in'); run(); };
     if (pic && !pic.complete) { pic.addEventListener('load', enter, { once: true }); pic.addEventListener('error', enter, { once: true }); } else enter();
-    timer = setTimeout(() => { hide(); timer = setTimeout(show, (n.every ?? 45) * 1000); }, (n.stay ?? 11) * 1000);
   };
   tip.addEventListener('click', (e) => {
     const q = e.target.closest('[data-q]');
@@ -478,7 +612,7 @@ async function nudges(config, box) {
     hide();
     sessionStorage.setItem('refs.nudge.off', '1');
   });
-  timer = setTimeout(show, (n.delay ?? 6) * 1000);
+  later(show, (n.delay ?? 6) * 1000);
 }
 
 function fatal(title, text) {
@@ -541,6 +675,9 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
   if (!hold) ready?.();
   navAuth(session);
   if (session.signedIn && !session.demo && page !== 'agente' && page !== 'feedback' && !EMBED) agentLauncher(config);
+  // Contador de pendientes junto a «Mis referencias» (js/pending.js): con el dato guardado; si no lo hay, lo calcula
+  // la campana de notificaciones (js/notify.js), que ya consulta las referencias
+  if (session.editor && !session.demo && !EMBED) import('./pending.js').then((m) => m.paintCached?.(session)).catch(() => {});
   if (session.signedIn && !session.demo && page !== 'feedback' && !EMBED) import('./tour.js').then((m) => m.tourBoot(session)).catch(() => {});
   return { config, session, loaded: () => ready?.() };
 }

@@ -1,7 +1,7 @@
 // Listado de Mis referencias: las referencias agrupadas por estado (o por cliente),
 // con su responsable, su equipo, las fechas previstas y el progreso. La lista se filtra por cualquier columna
 // y se ordena pulsando su cabecera; las referencias terminadas pasan a la lista de su estado.
-import { esc, fmt } from './app.js';
+import { esc, fmt, go } from './app.js';
 import { cap } from './cap.js';
 
 const DAY = 864e5;
@@ -45,7 +45,9 @@ export const robot = (m) => `<svg class="trk__bot" viewBox="0 0 24 24" role="img
  *         fb (estado del feedback del cliente, texto), fbDone (¿recibido?)}]. Con feedback: false no hay columna de feedback.
  * states: orden de los estados (dominio de la capa); el resto van al final como «Sin estado».
  */
-export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', hours = false, groups = ['state'], onChange } = {}) {
+// pending: cada fila trae r.pend ([{ key, label, text, href }], js/pending.js): se marcan en la fila, cada uno con
+// su «Completar», y la barra suma el filtro «Pendientes».
+export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, feedback = true, last = 'fb', hours = false, groups = ['state'], pending = false, onChange, onFilter } = {}) {
   const now = Date.now();
   // last: qué enseña la última columna. 'fb', el estado del feedback; 'rating', la nota del cliente (0-10) con su barra
   const rating = last === 'rating';
@@ -56,11 +58,12 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   el.classList.toggle('is-rating', rating);
   // hours: columna «Horas estimadas» tras la fecha de fin (cada fila trae r.hours, en horas, o null)
   el.classList.toggle('has-hours', hours);
+  el.classList.toggle('has-pend', pending);
   // groups: cómo se agrupa la lista ('state' por estado, 'client' por cliente); con dos, se elige con botones.
   // Cada grupo se despliega y se pliega con animación, sin volver a dibujar la lista.
   const BY = { state: 'Estado', client: 'Cliente' };
   const hrs = (v) => (v === null || v === undefined ? '—' : `${fmt(v, { maximumFractionDigits: 0 })}<small> h</small>`);
-  const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set([...states, ...rows.map((r) => r.state)].filter((x) => x && isDone(x))) }); // los estados cerrados empiezan plegados
+  const st = el._trk || (el._trk = { f: { q: '', lead: '', start: '', end: '', progress: '', fb: '', state: '', pend: '' }, who: [], sort: { key: 'end', dir: 1 }, shut: new Set([...states, ...rows.map((r) => r.state)].filter((x) => x && isDone(x))) }); // los estados cerrados empiezan plegados
   const date = (t) => (t === null ? '—' : new Date(t).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' }));
   const uniq = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), locale));
   const yearsOf = (key) => uniq(rows.map((r) => (r[key] === null ? null : String(new Date(r[key]).getFullYear()))));
@@ -85,11 +88,16 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
         <label class="trk__f"><small>Fecha de fin</small><select class="select" data-f="end"></select></label>
         <label class="trk__f"><small>Progreso</small><select class="select" data-f="progress"></select></label>
         <label class="trk__f trk__f--fb"><small>${rating ? 'Valoración' : 'Feedback'}</small><select class="select" data-f="fb"></select></label>
+        ${pending ? '<label class="trk__f trk__f--pend"><small>Pendientes</small><select class="select" data-f="pend"></select></label>' : ''}
       </div>
       <div class="trk__scroll">
-        <div class="trk__head mono" role="row">${COLS.flatMap((c) => (c.key === 'end' && hours ? [c, { key: 'hours', label: 'Horas estimadas' }] : [c])).map((c) => ({ ...c, label: rating && c.key === 'fb' ? 'Valoración' : c.label })).map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
+        <div class="trk__head mono" role="row">${COLS.flatMap((c) => (c.key === 'end' && hours ? [c, { key: 'hours', label: 'Horas estimadas' }] : c.key === 'title' && pending ? [c, { key: 'pend', label: 'Pendientes' }] : [c])).map((c) => ({ ...c, label: rating && c.key === 'fb' ? 'Valoración' : c.label })).map((c) => `<button type="button" data-sort="${c.key}" title="Ordenar por ${c.label.toLowerCase()}">${c.label}<i aria-hidden="true"></i></button>`).join('')}</div>
         <div class="trk__body"></div>
       </div>`;
+    el.addEventListener('keydown', (e) => {
+      const done = e.target.closest?.('[data-go]');
+      if (done && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); go(done.dataset.go); }
+    });
     el.addEventListener('input', (e) => {
       const c = e.target.closest('[data-f]'), add = e.target.closest('[data-add]');
       if (c) { st.f[c.dataset.f] = c.value; el._draw(); }
@@ -97,6 +105,9 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       if (add && add.value) { if (!st.who.some((p) => norm(p) === norm(add.value))) st.who.push(add.value); el._fill(); el._draw(); el._changed(); }
     });
     el.addEventListener('click', (e) => {
+      // «Completar» de un pendiente: va a su sitio del Editor (el de feedback, a su paso), no al de la fila
+      const done = e.target.closest('[data-go]');
+      if (done) { e.preventDefault(); e.stopPropagation(); go(done.dataset.go); return; }
       const s = e.target.closest('[data-sort]'), g = e.target.closest('[data-group]'), off = e.target.closest('[data-off]');
       if (s) { st.sort = { key: s.dataset.sort, dir: st.sort.key === s.dataset.sort ? -st.sort.dir : 1 }; el._draw(); }
       else if (g) {
@@ -114,6 +125,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
     });
   }
   el._changed = () => onChange?.([...st.who]);
+  el._onFilter = onFilter;
 
   // Opciones de los filtros, según lo que hay en las referencias
   const options = (sel, list, any) => {
@@ -137,6 +149,11 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
     options('progress', PROG.slice(1), PROG[0][1]);
     options('fb', rating ? [['rated', 'Con valoración'], ['none', 'Sin valorar'], ['high', '8 o más'], ['low', 'Menos de 8']]
       : [['done', 'Recibido'], ['todo', 'Sin recibir'], ['miss', 'Finalizadas sin feedback']], 'Cualquiera');
+    if (pending) {
+      const KINDS = [['fill', 'Ficha incompleta'], ['fbsend', 'Feedback por pedir'], ['fb', 'Feedback sin respuesta'], ['end', 'Fecha de fin pasada']];
+      const n = (k) => rows.filter((r) => (r.pend || []).some((p) => !k || p.key === k)).length;
+      options('pend', [['any', `Con pendientes (${n()})`], ...KINDS.filter(([k]) => n(k)).map(([k, t]) => [k, `${t} (${n(k)})`]), ['none', 'Al día']], 'Cualquiera');
+    }
     el.querySelector('[data-f="q"]').value = st.f.q;
   };
   el._fill();
@@ -145,7 +162,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
   const rated = (r, f) => (f === 'rated' ? has(r) : f === 'none' ? !has(r) : f === 'high' ? has(r) && r.rating >= 8 : has(r) && r.rating < 8);
   const sorters = {
     title: (r) => norm(r.title), lead: (r) => norm(r.lead) || '￿', team: (r) => -r.team.length,
-    start: (r) => r.start ?? Infinity, end: (r) => r.end ?? Infinity, hours: (r) => (r.hours ?? -1) * -1, progress: (r) => (r.progress === null ? -1 : r.progress),
+    pend: (r) => -(r.pend?.length || 0), start: (r) => r.start ?? Infinity, end: (r) => r.end ?? Infinity, hours: (r) => (r.hours ?? -1) * -1, progress: (r) => (r.progress === null ? -1 : r.progress),
     fb: rating ? (r) => (has(r) ? -r.rating : Infinity) : (r) => (r.fbMiss ? 0 : r.fbDone ? 2 : 1),
   };
 
@@ -158,7 +175,8 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       && (!f.start || (r.start !== null && String(new Date(r.start).getFullYear()) === f.start))
       && (!f.end || (f.end === 'late' || f.end === 'soon' ? r.due === f.end : f.end === 'none' ? r.end === null : r.end !== null && String(new Date(r.end).getFullYear()) === f.end))
       && (!f.progress || inProg(r.progress, f.progress))
-      && (!f.fb || (rating ? rated(r, f.fb) : f.fb === 'done' ? r.fbDone : f.fb === 'miss' ? r.fbMiss : !r.fbDone)));
+      && (!f.fb || (rating ? rated(r, f.fb) : f.fb === 'done' ? r.fbDone : f.fb === 'miss' ? r.fbMiss : !r.fbDone))
+      && (!f.pend || (f.pend === 'any' ? r.pend?.length > 0 : f.pend === 'none' ? !r.pend?.length : (r.pend || []).some((p) => p.key === f.pend))));
     const pick = sorters[st.sort.key];
     list.sort((a, b) => { const x = pick(a), y = pick(b); return (x < y ? -1 : x > y ? 1 : 0) * st.sort.dir || norm(a.title).localeCompare(norm(b.title)); });
 
@@ -176,6 +194,16 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       .sort((a, b) => b.list.length - a.list.length || a.name.localeCompare(b.name, locale)) : null;
     const sets = clients || [...order.map((name) => ({ name, key: name, list: list.filter((r) => r.state === name) })),
       { name: 'Sin estado', key: '—', list: list.filter((r) => !r.state) }].filter((g) => g.list.length || (!active && g.key !== '—'));
+    // Pendientes de la fila (columna propia): una píldora corta por pendiente; pulsarla («Completar») va a su sitio
+    // del Editor sin abrir la fila. El detalle, en el aviso al pasar por encima.
+    const ICO = { fill: '◔', fbsend: '✉', fb: '⋯', end: '⏱' };
+    const SHORT = { fill: (p) => p.label.replace(/^Ficha al /, 'Ficha '), fbsend: () => 'Feedback', fb: () => 'Sin respuesta', end: () => 'Cerrar' };
+    const shown = (p) => !f.pend || f.pend === 'any' || f.pend === p.key;
+    const pendOf = (r) => {
+      const list = (r.pend || []).filter(shown);
+      if (!list.length) return `<span class="trk__pends"><small class="trk__ok mono">${r.pend?.length ? '' : '✓ Al día'}</small></span>`;
+      return `<span class="trk__pends">${list.map((p) => `<span class="trk__pd mono" data-k="${p.key}" data-go="${esc(p.href)}" role="link" tabindex="0" aria-label="${esc(`${p.label}: completar`)}" data-tip="${esc(`${p.label}|${p.text}|Pulsa para completarlo`)}"><i aria-hidden="true">${ICO[p.key] || '!'}</i>${esc((SHORT[p.key] || ((x) => x.label))(p))}<b aria-hidden="true">→</b></span>`).join('')}</span>`;
+    };
     const row = (r, i) => {
       const p = r.progress === null ? null : clamp(r.progress);
       // Marca de referencia: la parte del plazo que ya ha transcurrido (si ya venció lo dice la fecha, en rojo)
@@ -187,6 +215,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       const others = r.team.filter((t) => norm(t) !== norm(r.lead));
       return `<a class="trk__row${r.done ? ' is-done' : ''}" role="row" href="${r.href}" style="--k:${Math.min(i, 14)}" data-tip="${esc(tip)}">
         <span class="trk__name"><b>${esc(r.title)}</b><small>${r.code ? `<span class="trk__code mono">${esc(r.code)}</span>` : ''}${esc(r.sub)}</small></span>
+        ${pending ? pendOf(r) : ''}
         <span class="trk__lead">${r.lead ? `${avatar(r.lead, ' av--lead')}<span>${esc(r.lead)}</span>` : '<small class="mono">Sin responsable</small>'}</span>
         <span class="trk__team">${others.length ? `${others.slice(0, 5).map((t) => avatar(t)).join('')}${others.length > 5 ? `<i class="av av--more" data-tip="${esc(others.slice(5).join(', '))}">+${others.length - 5}</i>` : ''}` : '<small class="mono">—</small>'}</span>
         <span class="trk__date">${date(r.start)}</span>
@@ -216,6 +245,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
           <i aria-hidden="true"></i><b>${esc(g.name)}</b><span class="mono">${fmt(g.list.length)}</span>
           <small class="mono">${[states, mean === null ? '' : `Progreso medio ${mean} %`, late ? `${fmt(late)} con retraso` : '', votes.length ? `Valoración media ${note(votes.reduce((s, r) => s + r.rating, 0) / votes.length)}` : '', sumH ? `${fmt(sumH, { maximumFractionDigits: 0 })} h estimadas` : ''].filter(Boolean).join(' · ')}</small>
           ${miss ? `<em class="trk__warn mono"><i aria-hidden="true">!</i>${fmt(miss)} sin feedback recibido</em>` : ''}
+          ${pending && g.list.some((r) => r.pend?.length) ? `<em class="trk__warn trk__warn--pend mono"><i aria-hidden="true">!</i>${fmt(g.list.filter((r) => r.pend?.length).length)} con pendientes</em>` : ''}
         </button>
         <div class="trk__gb"><div class="trk__gin">${g.list.length ? g.list.map(row).join('') : '<p class="trk__empty mono">Ninguna referencia en este estado</p>'}</div></div>
       </section>`;
@@ -226,6 +256,7 @@ export function tracking(el, rows, { states = [], locale = 'es', soonDays = 30, 
       const key = g.querySelector('.trk__gh')?.dataset.group || '';
       cap(g, '.trk__row', { state: st.caps[key] || (st.caps[key] = { n: 10 }) });
     });
+    el._onFilter?.(list); // lo que dejan los filtros, para otras vistas de las mismas referencias (el cuadrante)
   };
   el._draw();
 

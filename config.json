@@ -828,6 +828,11 @@
       "other": "Otras"
     },
     "inProgress": "curso|ejecuci|marcha|activ",
+    "similar": {
+      "_note": "Referencias parecidas al pie de la ficha (js/similar.js): cuántas y cuánto pesa cada cosa compartida.",
+      "count": 4,
+      "weights": { "sector": 3, "tech": 2, "service": 1.5, "ai": 2, "client": 1.5, "keyword": 1, "matrix": 1 }
+    },
     "scores": {
       "_note": "Matriz de la ficha: el primer indicador en horizontal y el segundo en vertical, de 1 a 5. quadrants: nombres de los cuadrantes (arriba-derecha, abajo-derecha, arriba-izquierda, abajo-izquierda).",
       "items": [
@@ -854,6 +859,26 @@
         "Entrega estándar"
       ]
     }
+  },
+  "mine": {
+    "pending": {
+      "_note": "Pendientes de Mis referencias y contador del menú (js/pending.js), de las referencias que cada persona ha dado de alta: ficha por debajo de minFill (0–1) de campos rellenos, feedback por pedir o sin respuesta (feedback.status) y fecha de fin (endField) pasada sin estar en un estado que case con doneState.",
+      "enabled": true,
+      "minFill": 0.8,
+      "endField": "fecha_fin",
+      "doneState": "finaliz"
+    }
+  },
+  "collections": {
+    "_note": "Colecciones (js/collection.js): selección guiada de referencias que se presenta con portada y fichas. El enlace lleva la colección dentro (no se guarda en el servicio) y exige iniciar sesión. autoplay: segundos por ficha en avance automático. fullscreen: pantalla completa al comenzar.",
+    "enabled": true,
+    "autoplay": 14,
+    "fullscreen": true
+  },
+  "notifications": {
+    "_note": "Campana del menú de usuario (js/notify.js), para quien tiene acceso a Insights o al Editor. days: ventana de las novedades (altas de compañeros, actualizaciones de tus referencias, valoraciones recibidas) y de «ficha nueva sin completar». soonDays: aviso de fin próximo.",
+    "days": 7,
+    "soonDays": 30
   },
   "levels": {
     "_note": "Mis referencias: niveles por contribución. Puntúan solo las referencias que la persona ha creado, por cómo están (ficha completa según los campos que le aplican con insights.quality.when, adjuntos, IA, valoración del cliente); editar o destacar no suma por sí mismo; cada meta de reto conseguida suma points.bonus según su nivel. El reto clients (Cartera) cuenta los clientes distintos de sus altas; ningún reto depende del último editor, que cambia con cada guardado. tiers: niveles con los puntos desde los que se alcanzan, cada uno en tres fases. goals: meta de cada reto en cada nivel (Bronce, Plata, Oro, Platino); el reto activo es el del nivel de la persona.",

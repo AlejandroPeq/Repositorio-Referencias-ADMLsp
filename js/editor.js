@@ -1362,14 +1362,22 @@ async function start() {
   renderList();
   suggestions();
   autoSources();
-  // Llegada desde Insights: editor.html#ref=<id> abre esa referencia; &paso=feedback, en su paso de feedback
-  const want = new URLSearchParams(location.hash.slice(1));
-  const asked = want.has('ref') ? data.items.find((r) => String(r.id) === want.get('ref')) : null;
-  if (asked) currentId = asked.id;
-  fill();
-  go(asked && want.get('paso') === 'feedback' && fbStep ? steps.indexOf(fbStep) : 0);
-  if (asked) {
-    history.replaceState(null, '', location.pathname + location.search);
-    $('#elist [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
-  }
+  // Llegada desde Insights, Mis referencias o las notificaciones: editor.html#ref=<id> abre esa referencia;
+  // &paso=feedback, en su paso de feedback. También estando ya en el Editor (la campana cambia solo el #).
+  const arrive = (first) => {
+    const want = new URLSearchParams(location.hash.slice(1));
+    const asked = want.has('ref') ? data.items.find((r) => String(r.id) === want.get('ref')) : null;
+    if (!first && !asked) return;
+    if (!first && asked && !leave()) { history.replaceState(null, '', location.pathname + location.search); return; }
+    if (asked) currentId = asked.id;
+    fill();
+    go(asked && want.get('paso') === 'feedback' && fbStep ? steps.indexOf(fbStep) : 0);
+    if (asked) {
+      history.replaceState(null, '', location.pathname + location.search);
+      $('#elist [aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+      if (!first) toast(`Editando «${asked.title}»`, 'ok');
+    }
+  };
+  arrive(true);
+  addEventListener('hashchange', () => arrive(false));
 }

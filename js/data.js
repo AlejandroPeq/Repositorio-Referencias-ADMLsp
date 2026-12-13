@@ -98,9 +98,9 @@ const withToken = (url) => {
 const hasService = (cfg) => Boolean(cfg.arcgis.featureLayerUrl || cfg.arcgis.itemId);
 
 /** Dirección de la capa: la directa de config.json o la que publica el elemento del portal. */
-async function layerUrl(cfg) {
+async function layerUrl(cfg, edit = editable) {
   const { featureLayerUrl, itemId, editItemId, portalUrl, layerIndex } = cfg.arcgis;
-  const id = editable && editItemId && auth.token() ? editItemId : itemId;
+  const id = edit && editItemId && auth.token() ? editItemId : itemId;
   if (featureLayerUrl && id === itemId) return featureLayerUrl.replace(/\/+$/, '');
   // Si la sesión ya lo pidió (comprobación de propietario), se reutiliza; si no, o si falló, se pide aquí
   let item = await auth.item(id)?.catch(() => null);
@@ -405,6 +405,47 @@ async function trackingParts() {
   const creator = lyr.editFieldsInfo?.creatorField;
   if (!creator) throw new Error('El servicio no registra quién da de alta cada referencia');
   return { layer, admin, lyrAdmin: `${admin}/${idx}`, tracking: info.editorTrackingInfo || {}, creator };
+}
+/**
+ * Referencias que ha dado de alta una persona (campo Creator), leídas de la capa editable sin tocar la caché
+ * ni la fuente de la página. Para el contador de pendientes del menú (js/pending.js).
+ * Devuelve { fields, rows: [{ id, title, sub, attrs }] }.
+ */
+export async function createdBy(username) {
+  const cfg = await getConfig();
+  const url = await layerUrl(cfg, true);
+  const info = await rest(url);
+  const creator = info.editFieldsInfo?.creatorField;
+  if (!creator || !username) return { fields: info.fields || [], rows: [] };
+  const oid = info.objectIdField || 'OBJECTID';
+  const r = await rest(`${url}/query`, { where: `${creator} = '${String(username).replace(/'/g, "''")}'`, outFields: '*', returnGeometry: 'false' });
+  const get = (a, name) => { const k = Object.keys(a).find((x) => x.toLowerCase() === String(name || '').toLowerCase()); return k ? a[k] : null; };
+  return {
+    fields: info.fields || [],
+    rows: (r.features || []).map(({ attributes: a }) => ({ id: a[oid], title: get(a, cfg.fields.title) || '', sub: get(a, cfg.fields.client) || '', attrs: a })),
+  };
+}
+/**
+ * Todas las referencias de la capa editable con su control de ediciones (quién y cuándo las dio de alta y las
+ * editó por última vez), sin tocar la caché ni la fuente de la página. Para las notificaciones (js/notify.js).
+ * Devuelve { fields, rows: [{ id, title, sub, attrs, creator, created, editor, edited }] }.
+ */
+export async function editableRows() {
+  const cfg = await getConfig();
+  const url = await layerUrl(cfg, true);
+  const info = await rest(url);
+  const ef = info.editFieldsInfo || {};
+  const oid = info.objectIdField || 'OBJECTID';
+  const r = await rest(`${url}/query`, { where: '1=1', outFields: '*', returnGeometry: 'false' });
+  const get = (a, name) => { const k = Object.keys(a).find((x) => x.toLowerCase() === String(name || '').toLowerCase()); return k ? a[k] : null; };
+  return {
+    fields: info.fields || [],
+    rows: (r.features || []).map(({ attributes: a }) => ({
+      id: a[oid], title: get(a, 'titulo_corto') || get(a, cfg.fields.title) || '', sub: get(a, cfg.fields.client) || '', attrs: a,
+      creator: ef.creatorField ? a[ef.creatorField] || '' : '', created: ef.creationDateField ? Number(a[ef.creationDateField]) || null : null,
+      editor: ef.editorField ? a[ef.editorField] || '' : '', edited: ef.editDateField ? Number(a[ef.editDateField]) || null : null,
+    })),
+  };
 }
 const updateDefinition = (url, def) => rest(`${url}/updateDefinition`, { updateDefinition: JSON.stringify(def), async: 'false' });
 

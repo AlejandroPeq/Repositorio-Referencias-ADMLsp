@@ -15,6 +15,7 @@ const ICON = {
   mios: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6',
   insights: 'M5 20v-8M12 20V4M19 20v-5',
   editor: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+  colecciones: 'M4 7.5h16v12H4zM7 4.5h10M9.5 11.5l2 2 3.5-3.5',
   cuenta: 'M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7zM8 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
 };
 
@@ -35,6 +36,16 @@ const SECTIONS = [
     { art: 'sort', sel: '#sort', title: 'Año y orden', text: 'Acota por año y elige cómo se ordenan. Las destacadas van siempre primero.' },
     { art: 'toggle', sel: '.viewtoggle', title: 'Franjas o lista', text: 'Cambia entre la galería visual y una lista compacta.' },
     { art: 'deck', sel: '#deck', title: 'Cada lámina, un proyecto', text: 'Pasa por encima para abrirla y pulsa para ver su ficha completa.', tags: ['Imágenes y vídeos', 'Huella', 'Herramientas', 'Ver proyecto'] },
+  ] },
+  { key: 'colecciones', page: 'referencias', href: 'referencias.html', name: 'Colecciones', say: 'Seleccionar referencias y presentarlas', access: (s) => s.signedIn && !s.demo,
+    leave: () => window.refsCols?.open(false), steps: [
+    { art: 'colpick', sel: '.slat.is-open .colbtn, .colbtn', act: () => window.refsCols?.open(false), title: 'Elige con el +', text: 'Pasa por una lámina y pulsa su <b>+</b> para añadirla; se marca con ✓. En la ficha tienes el botón <b>Colección</b>, y en la lista, el mismo + al final de cada fila.' },
+    { art: 'coltray', sel: '.coltray', act: () => window.refsCols?.open(false), title: 'Tu colección', text: 'Aquí se acumula lo elegido. Pulsa para abrir el panel; se queda guardada aunque cambies de página.' },
+    { art: 'colsteps', sel: '.colp__steps', act: () => window.refsCols?.open(true), title: 'Te guío paso a paso', text: 'Elige, ordena, da contexto y presenta o comparte: el paso en curso se ilumina.' },
+    { art: 'colsort', sel: '.colp__list, .colp__empty', act: () => window.refsCols?.open(true), title: 'Ordénalas a tu gusto', text: 'Arrastra cada referencia al orden en que la vas a contar, o usa <b>Alt + ↑/↓</b>. La × la quita.' },
+    { art: 'colsug', sel: '.colp__sug, .colp__bulk, .colp__ctx', act: () => window.refsCols?.open(true), title: 'Sugerencias y atajos', text: 'Te propongo lo más parecido a lo que ya tienes. Filtra la página y añade de golpe lo que se ve. Pon nombre, cliente y un texto: salen en la portada.' },
+    { art: 'colshare', sel: '.colp__foot', act: () => window.refsCols?.open(true), title: 'Presenta o comparte', text: '<b>Presentar</b> la abre ya. <b>Copiar enlace</b> la lleva dentro (no se guarda en el servicio): quien lo abra entra con su cuenta y llega directo a la presentación. <b>Guardar</b> la deja en este navegador.' },
+    { art: 'colshow', sel: '.colp__foot [data-c="play"]', act: () => window.refsCols?.open(true), title: 'Cómo se navega', text: 'Empieza en una <b>portada</b> con el índice. <b>← →</b> pasan de ficha (antes de la primera y tras la última, la portada). <b>Avance automático</b> pasa solo y se para al mover el cursor; <b>Espacio</b> lo pausa; <b>Esc</b> o «Portada ✕» vuelven a la portada.', tags: ['← →', 'Espacio', 'Esc', 'Portada'] },
   ] },
   { key: 'agente', page: 'agente', href: 'agent_map.html', name: 'Atlas', say: 'Preguntar y ver la respuesta en el mapa', steps: [
     { art: 'chat', sel: '#chatHost', title: 'Pregúntame en tu idioma', text: 'Escribe como hablarías: «¿qué hemos hecho en Galicia con Experience Builder?». Busco en las referencias y te respondo.' },
@@ -192,7 +203,7 @@ async function begin(sec) {
     if (!$('.loader--page') && sec.steps.some((s) => find(s))) break;
     await later(150);
   }
-  const steps = sec.steps.filter((s) => s.click || find(s));
+  const steps = sec.steps.filter((s) => s.click || s.act || find(s));
   run = { sec, steps, i: 0 };
   ui = ui || build();
   document.body.classList.add('is-touring');
@@ -201,6 +212,7 @@ async function begin(sec) {
 }
 
 function stop() {
+  run?.sec.leave?.();
   run = null;
   sessionStorage.removeItem(RUN);
   document.body.classList.remove('is-touring');
@@ -222,6 +234,7 @@ async function step(i) {
   card.classList.add('is-swap');
   const s = steps[run.i];
   if (s?.click) { $(s.click)?.click(); await later(250); }
+  if (s?.act) { s.act(); await later(320); }
   const target = s ? find(s) : null;
   if (target) {
     const r = target.getBoundingClientRect();
