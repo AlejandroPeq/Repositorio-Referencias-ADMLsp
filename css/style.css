@@ -541,7 +541,8 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 .drawer__close span::before, .drawer__close span::after { content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 1px; background: var(--c-ink); transform: translate(-50%, -50%) rotate(45deg); }
 .drawer__close span::after { transform: translate(-50%, -50%) rotate(-45deg); }
 .drawer__close:hover, .drawer__close:focus-visible { border-color: var(--c-accent); transform: rotate(90deg); }
-.drawer__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: var(--sp-4); padding: var(--sp-2) var(--sp-6) var(--sp-5); overflow-y: auto; overscroll-behavior: contain; }
+.drawer__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: var(--sp-4); padding: var(--sp-2) var(--sp-6) var(--sp-6); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); } /* sin barra de scroll visible (se desplaza igual con rueda o dedo; el fundido inferior indica que hay más). Margen inferior (32px) mayor que el desplazamiento de entrada de las tarjetas (28px): si no, la última fila desbordaba un momento, salía la barra de scroll y al quitarse las tarjetas se ensanchaban de golpe */
+.drawer__grid::-webkit-scrollbar { display: none; }
 .drawer__foot { display: flex; justify-content: flex-end; padding: var(--sp-4) var(--sp-6); border-top: var(--stroke) solid var(--c-line); }
 .lcard {
   display: grid;
