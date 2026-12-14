@@ -29,16 +29,22 @@ export const FIELD_DEFS = [
   { key: 'url', label: 'Enlace', type: 'url', wide: true },
 ];
 
-// Tipos de adjunto que la web sabe mostrar. El resto (PDF, documentos…) se ignora.
+// Tipos de adjunto que la web sabe mostrar: imágenes, vídeos y documentos PDF. El resto se ignora.
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|svg)$/i;
 const VIDEO_EXT = /\.(mp4|m4v|webm|mov|ogv)$/i;
-/** 'image' | 'video' | null según el tipo MIME o, en su defecto, la extensión. */
+const PDF_EXT = /\.pdf$/i;
+/** 'image' | 'video' | 'pdf' | null según el tipo MIME o, en su defecto, la extensión. */
 export const mediaKind = (type = '', name = '') => (
   /^video\//.test(type) || VIDEO_EXT.test(name) ? 'video'
-    : /^image\//.test(type) || IMAGE_EXT.test(name) ? 'image' : null);
+    : /^image\//.test(type) || IMAGE_EXT.test(name) ? 'image'
+      : /^application\/pdf$/i.test(type) || PDF_EXT.test(name) ? 'pdf' : null);
 
-// item.media: todos los medios en el orden de la capa; item.images e item.videos: cada tipo por separado.
-function setMedia(item, media) {
+// item.files: todos los adjuntos en el orden de la capa; item.media: los que se ven en el visor (imágenes y vídeos);
+// item.images, item.videos e item.docs (PDF): cada tipo por separado.
+function setMedia(item, all) {
+  const media = all.filter((m) => m.kind !== 'pdf');
+  item.files = all;
+  item.docs = all.filter((m) => m.kind === 'pdf');
   item.media = media;
   item.images = media.filter((m) => m.kind === 'image' && !m.generated);
   item.videos = media.filter((m) => m.kind === 'video');
@@ -149,7 +155,7 @@ function center(geom) {
 
 function normalize(feature, layer, sep) {
   const a = feature.attributes;
-  const item = { id: a[layer.oid], media: [], images: [], videos: [], raw: {} };
+  const item = { id: a[layer.oid], media: [], files: [], docs: [], images: [], videos: [], raw: {} };
   for (const def of FIELD_DEFS) {
     const f = layer.fields[def.key];
     let v = f ? a[f.name] : null;
@@ -201,8 +207,11 @@ async function fromService(cfg) {
         const item = byId.get(g.parentObjectId);
         if (!item) continue;
         setMedia(item, g.attachmentInfos
-          .map((at) => ({ id: at.id, name: at.name, type: at.contentType || '', size: at.size, kind: mediaKind(at.contentType, at.name),
-            url: withToken(at.url || `${layer.url}/${g.parentObjectId}/attachments/${at.id}`) }))
+          .map((at) => {
+            const kind = mediaKind(at.contentType, at.name), href = at.url || `${layer.url}/${g.parentObjectId}/attachments/${at.id}`;
+            // Los PDF no llevan el token en la dirección: se descargan con openDoc (token por POST)
+            return { id: at.id, name: at.name, type: at.contentType || '', size: at.size, kind, url: kind === 'pdf' ? href.split('?')[0] : withToken(href) };
+          })
           .filter((m) => m.kind));
       }
     };
@@ -496,7 +505,21 @@ export async function addImage(id, file) {
   cache = null;
 }
 
-/** Elimina adjuntos (imágenes o vídeos) de una referencia. */
+/**
+ * Descarga un PDF adjunto y devuelve una dirección local (blob:) para verlo o guardarlo. El token va en el cuerpo
+ * de una petición POST, nunca en la dirección. Quien llama debe liberar la dirección (URL.revokeObjectURL).
+ */
+export async function openDoc(doc) {
+  if (doc.blob) return URL.createObjectURL(doc.blob);
+  const t = auth.token();
+  const r = await fetch(doc.url, t ? { method: 'POST', body: new URLSearchParams({ token: t }) } : {});
+  if (!r.ok) throw new Error(`No se pudo abrir ${doc.name || 'el documento'}`);
+  const blob = await r.blob();
+  if (/json/i.test(blob.type)) throw new Error(`No se pudo abrir ${doc.name || 'el documento'}: sin permiso`);
+  return URL.createObjectURL(blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' }));
+}
+
+/** Elimina adjuntos (imágenes, vídeos o PDF) de una referencia. */
 export async function removeImages(id, attachmentIds) {
   const { layer, source } = await loadReferences();
   if (source === 'demo' || !attachmentIds.length) return;

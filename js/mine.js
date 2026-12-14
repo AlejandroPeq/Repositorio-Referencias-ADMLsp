@@ -183,7 +183,7 @@ async function start() {
   // Nivel propio: se guarda para el distintivo de la barra (todas las páginas) y, si ha subido de nivel o de
   // fase desde la última visita, se celebra. Quien aún no ha creado nada está en Bronce I.
   const myRow = ranked.find((x) => isMe(x.name));
-  const myLv = myRow?.lv || tierOf(0, LV_OPTS.tiers), myPoints = myRow?.sc.points || 0;
+  const myLv = myRow?.lv || tierOf(0, LV_OPTS.tiers), myPoints = Number.isFinite(myRow?.sc.points) ? myRow.sc.points : 0;
   {
     const up = levelUp(savedLevel(), myLv);
     saveLevel(levelSummary(myLv, myPoints));

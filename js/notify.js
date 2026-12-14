@@ -105,10 +105,11 @@ export async function notices(config, session, { fresh = false } = {}) {
   try {
     const lv = JSON.parse(localStorage.getItem(`refs.level.${user}`) || 'null');
     const tiers = config.levels?.tiers || [];
-    const next = lv && tiers.find((t) => t.from > (lv.points || 0));
+    const have = Number(lv?.points);
+    const next = Number.isFinite(have) && tiers.find((t) => t.from > have);
     if (next) {
-      const left = next.from - lv.points;
-      out.push({ id: `lvl:${next.key}:${Math.floor(lv.points / 100)}`, group: 'Tu nivel', kind: 'level', tone: 'info', href: 'mis-referencias.html', at: lv.at || 0,
+      const left = next.from - have;
+      out.push({ id: `lvl:${next.key}:${Math.floor(have / 100)}`, group: 'Tu nivel', kind: 'level', tone: 'info', href: 'mis-referencias.html', at: lv.at || 0,
         title: `Te faltan ${left.toLocaleString('es-ES', { useGrouping: 'always' })} pts para ${next.name}`, text: 'Completar fichas, añadir imágenes y conseguir valoraciones suma puntos' });
     }
   } catch { /* sin nivel guardado */ }

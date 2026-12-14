@@ -34,8 +34,9 @@ export function tierOf(points, tiers = TIERS) {
  * Puntos de una persona: solo las referencias que ha creado (role 'made').
  * items: [{role, fill (0–1, campos rellenos), media (adjuntos), ai, fb (valoración recibida), rating}]
  */
+const num0 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 function score(items, P = POINTS, goals = GOALS) {
-  const made = items.filter((x) => x.role === 'made');
+  const made = items.filter((x) => x.role === 'made').map((x) => ({ ...x, fill: Math.max(0, Math.min(1, num0(x.fill))), media: Math.max(0, num0(x.media)) }));
   const sum = (f) => made.reduce((s, x) => s + f(x), 0);
   const count = (f) => made.filter(f).length;
   const happy = (x) => x.rating !== null && x.rating !== undefined && x.rating >= 8;
@@ -113,7 +114,7 @@ const HEX_D = 'M25 3.2 L46.6 15.6 L46.6 40.4 L25 52.8 L3.4 40.4 L3.4 15.6 Z';
 const RING = `<svg class="ach__ring" viewBox="0 0 50 56" aria-hidden="true"><path class="ach__track" d="${HEX_D}"/><path class="ach__prog" d="${HEX_D}" pathLength="1"/><path class="ach__run" d="${HEX_D}" pathLength="1"/></svg>`;
 const HELP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 4 7-8"/><path d="M15 8h5v5"/></svg>';
 const initials = (name) => String(name).split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-const pts = (n) => `${fmt(Math.round(n))} pts`;
+const pts = (n) => `${fmt(Math.round(num0(n)))} pts`;
 
 // Medalla hexagonal con el metal del nivel; dentro, la foto, las iniciales o una cifra
 const medal = (tier, { name, thumb, size = 'l', glyph } = {}) => `
@@ -362,15 +363,10 @@ export function board(el, ranked, { tiers = TIERS, limit = 10, isMe = () => fals
     const into = next ? x.lv.into : Math.min(0.92, (x.sc.points - t.from) / Math.max(1, t.from));
     return Math.min(0.985, (i + into) / N);
   };
-  const GAP = 0.085; // separación mínima (en fracción de la pared) entre dos personas de la misma cuerda
-  const lanes = [];
-  const pins = [...ranked].sort((a, b) => height(a) - height(b)).map((x) => {
-    const y = height(x);
-    let lane = lanes.findIndex((top) => y - top >= GAP);
-    if (lane < 0) { lane = lanes.length; lanes.push(y); } else lanes[lane] = y;
-    return { x, y, lane, pos: ranked.indexOf(x) + 1 };
-  });
-  const nLanes = Math.max(1, lanes.length);
+  // Cada persona en su propia cuerda, de menos a más puntos de izquierda a derecha: la pared se lee como una
+  // escalada en diagonal y ninguna medalla queda encima de otra (no parece que una dependa de la otra)
+  const pins = [...ranked].sort((a, b) => height(a) - height(b) || a.sc.points - b.sc.points).map((x, lane) => ({ x, y: height(x), lane, pos: ranked.indexOf(x) + 1 }));
+  const nLanes = Math.max(1, pins.length);
   const climb = `
     <figure class="climb" aria-label="La escalada: nivel de cada persona">
       <figcaption><span class="eyebrow">La escalada</span><small class="mono">Cada medalla es una persona, a la altura de sus puntos</small></figcaption>
@@ -445,6 +441,7 @@ export function levelUp(prev, lv) {
  * opts: {name, thumb, lv, points, kind: 'tier' | 'phase', sc, rank: {pos, of}, tiers, goals, onMine, onHelp}
  */
 export function celebrate({ name, thumb, lv, points, kind = 'tier', sc, rank, tiers = TIERS, goals = GOALS, onMine, onHelp }) {
+  points = Number.isFinite(Number(points)) ? Number(points) : num0(sc?.points);
   const d = document.createElement('dialog');
   d.className = `lvc tier-${lv.t.key}${kind === 'tier' ? ' is-tier' : ' is-phase'}`;
   d.setAttribute('aria-labelledby', 'lvcTitle');

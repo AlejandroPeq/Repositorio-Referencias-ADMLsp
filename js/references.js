@@ -3,7 +3,7 @@
 import { boot, guard, blocked, go, $, $$, esc, pad, toast, EMBED } from './app.js';
 import { getConfig } from './config.js';
 import { ParticleField } from './particles.js';
-import { loadReferences, coverFor, artFor, aiLinesOf } from './data.js';
+import { loadReferences, coverFor, artFor, aiLinesOf, openDoc } from './data.js';
 import { MediaViewer } from './media.js';
 import { similar } from './similar.js';
 import { fromLink, collector, presenter } from './collection.js';
@@ -366,6 +366,7 @@ function open(k) {
   const r = shown[k];
   if (!r) return;
   current = k;
+  closeDoc();
   $('#sheetPos').textContent = `${pad(k + 1)} / ${pad(shown.length)}`;
   viewer.set(r.media, { fallback: coverFor(r) });
 
@@ -387,8 +388,12 @@ function open(k) {
     ${scoresHtml(r)}
     ${servicesHtml(r)}
     ${footprint(r)}
-    ${SHOW ? '' : likeHtml(r)}`;
+    ${SHOW ? '' : likeHtml(r)}
+    ${docsHtml(r)}`;
   $('#info').scrollTop = 0;
+  $('.sheet__body', sheet).scrollTop = 0; // en móvil se desplaza la ficha entera (galería y datos)
+  const lk = $('.like', $('#info'));
+  if (lk) likeNav(lk);
 
   if (!sheet.open) {
     sheet.classList.remove('is-closing');
@@ -402,17 +407,96 @@ function open(k) {
   if (canEdit) $('#sheetEdit').href = `editor.html#ref=${encodeURIComponent(r.id)}`;
 }
 
+// Documentos PDF adjuntos: se ven en un visor dentro de la ficha o se descargan (js/data.js → openDoc)
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toLocaleString('es-ES', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+function docsHtml(r) {
+  const docs = r.docs || [];
+  if (!docs.length) return '';
+  return `<section class="docs" aria-label="Documentos">
+    <h3 class="docs__h mono">Documentos<small>${docs.length}</small></h3>
+    <ul class="docs__list">${docs.map((d, k) => `<li>
+      <button type="button" class="docs__open" data-doc="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg>
+        <span><b>${esc(String(d.name || 'Documento').replace(/\.pdf$/i, ''))}</b><small class="mono">PDF${d.size ? ` · ${kb(d.size)}` : ''}</small></span><em class="mono">Ver →</em></button>
+      <button type="button" class="docs__dl" data-docdl="${k}" aria-label="Descargar ${esc(d.name || 'el documento')}" data-tip="Descargar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+    </li>`).join('')}</ul>
+  </section>`;
+}
+let docUrl = '';
+async function showDoc(k, download = false) {
+  const d = shown[current]?.docs?.[k];
+  if (!d) return;
+  try {
+    if (docUrl) URL.revokeObjectURL(docUrl);
+    docUrl = await openDoc(d);
+    if (download) {
+      const a = Object.assign(document.createElement('a'), { href: docUrl, download: d.name || 'documento.pdf' });
+      sheet.append(a); a.click(); a.remove();
+      return;
+    }
+    let box = $('#docv', sheet);
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'docv';
+      box.className = 'docv';
+      box.innerHTML = '<div class="docv__bar"><b class="docv__t"></b><button type="button" class="mono" data-docv="dl">Descargar ↓</button><button type="button" class="mono" data-docv="x">Cerrar ✕</button></div><iframe class="docv__f" title="Documento"></iframe>';
+      sheet.append(box);
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-docv]');
+        if (!b) return;
+        if (b.dataset.docv === 'x') closeDoc();
+        else { const a = Object.assign(document.createElement('a'), { href: docUrl, download: box.dataset.name || 'documento.pdf' }); box.append(a); a.click(); a.remove(); }
+      });
+    }
+    box.dataset.name = d.name || 'documento.pdf';
+    $('.docv__t', box).textContent = d.name || 'Documento';
+    $('.docv__f', box).src = docUrl;
+    box.hidden = false;
+    requestAnimationFrame(() => box.classList.add('is-in'));
+    $('[data-docv="x"]', box).focus();
+  } catch (e) { toast(e.message, 'err'); }
+}
+function closeDoc() {
+  const box = $('#docv', sheet);
+  if (!box || box.hidden) return false;
+  box.classList.remove('is-in');
+  box.hidden = true;
+  $('.docv__f', box).src = 'about:blank';
+  return true;
+}
+
 // Referencias parecidas al pie de la ficha (js/similar.js): se abren en la misma ficha
+// En un carrusel horizontal, todas las tarjetas del mismo alto: sector y año en una línea, título en dos como
+// máximo y el motivo resumido («Mismo sector · 4 tecnologías»), con el motivo completo en el aviso
+const SECTOR_SHORT = { 'administracion autonomica': 'Admón. autonómica', 'administracion local': 'Admón. local', 'administracion general del estado': 'AGE' };
+const short = (t) => SECTOR_SHORT[fold(t)] || t;
+const whyShort = (w) => w.replace(/ en común$/, '').replace('Innovación y complejidad parecidas', 'Matriz parecida');
 function likeHtml(r) {
-  const list = similar(r, all, config, { n: config.references?.similar?.count ?? 4 });
+  const list = similar(r, all, config, { n: config.references?.similar?.count ?? 8 });
   if (!list.length) return '';
   return `<section class="like" aria-label="Referencias parecidas">
-    <h3 class="like__h mono">Referencias parecidas</h3>
-    <ul class="like__list">${list.map((x, k) => `<li style="--k:${k}"><a href="#ref=${encodeURIComponent(x.r.id)}" data-like="${esc(x.r.id)}">
+    <header class="like__head"><h3 class="like__h mono">Referencias parecidas<small>${list.length}</small></h3>
+      ${list.length > 1 ? '<span class="like__nav"><button type="button" data-likenav="-1" aria-label="Anteriores">‹</button><button type="button" data-likenav="1" aria-label="Siguientes">›</button></span>' : ''}</header>
+    <ul class="like__list">${list.map((x, k) => `<li style="--k:${k}"><a href="#ref=${encodeURIComponent(x.r.id)}" data-like="${esc(x.r.id)}" data-tip="${esc(`${x.r.title}|${x.r.client || ''}|${x.why.join(' · ')}`)}">
       <img src="${esc(coverFor(x.r))}" alt="" loading="lazy">
-      <span><small class="mono">${esc([x.r.sector, x.r.year].filter(Boolean).join(' · '))}</small><b>${esc(x.r.title)}</b><em>${esc(x.why.slice(0, 2).join(' · '))}</em></span>
+      <span class="like__txt"><small class="mono">${esc([short(x.r.sector), x.r.year].filter(Boolean).join(' · '))}</small><b>${esc(x.r.title)}</b><em>${esc(x.why.slice(0, 2).map(whyShort).join(' · '))}</em></span>
     </a></li>`).join('')}</ul>
   </section>`;
+}
+// Flechas del carrusel: avanzan una tarjeta (o lo que quepa) y se apagan en los extremos
+function likeNav(root) {
+  const ul = $('.like__list', root), nav = $$('[data-likenav]', root);
+  if (!ul || !nav.length) return;
+  const sync = () => {
+    nav[0].disabled = ul.scrollLeft <= 2;
+    nav[1].disabled = ul.scrollLeft + ul.clientWidth >= ul.scrollWidth - 2;
+    root.querySelector('.like__nav').hidden = ul.scrollWidth <= ul.clientWidth + 2;
+  };
+  ul.addEventListener('scroll', sync, { passive: true });
+  nav.forEach((b) => b.addEventListener('click', () => {
+    const card = ul.querySelector('li')?.getBoundingClientRect().width || 220;
+    ul.scrollBy({ left: Number(b.dataset.likenav) * Math.max(card + 12, Math.floor(ul.clientWidth / (card + 12)) * (card + 12)), behavior: 'smooth' });
+  }));
+  requestAnimationFrame(sync);
 }
 // Abre una referencia por su id; si los filtros la ocultan, se quitan para poder recorrerla
 function openId(id) {
@@ -486,6 +570,8 @@ async function copyLink() {
 }
 sheet.addEventListener('click', (e) => {
   if (e.target.closest('[data-copy]')) { copyLink(); return; }
+  const doc = e.target.closest('[data-doc], [data-docdl]');
+  if (doc) { showDoc(Number(doc.dataset.doc ?? doc.dataset.docdl), 'docdl' in doc.dataset); return; }
   if (e.target.closest('[data-colsheet]')) { const r = shown[current]; if (r) { cols?.toggle(r.id, r.title); colSheet(r); } return; }
   const like = e.target.closest('[data-like]');
   if (like) { e.preventDefault(); openId(like.dataset.like); return; }
@@ -515,6 +601,7 @@ sheet.addEventListener('close', () => {
 // Flechas: recorren los medios; si la referencia solo tiene uno, cambian de proyecto.
 sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    if (closeDoc()) { e.preventDefault(); return; }
     if (viewer.escape()) e.preventDefault();
     else if (sheet.classList.contains('is-wide')) { e.preventDefault(); setWide(false); }
     else { e.preventDefault(); closeSheet(); }
@@ -593,4 +680,18 @@ try {
 } catch (e) {
   loaded();
   blocked(e);
+}
+
+// Volver arriba: aparece al bajar por el listado (más de una pantalla) y sube con suavidad
+{
+  const up = document.createElement('button');
+  up.type = 'button';
+  up.className = 'totop';
+  up.setAttribute('aria-label', 'Volver arriba');
+  up.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
+  up.addEventListener('click', () => scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
+  document.body.append(up);
+  const sync = () => up.classList.toggle('is-on', scrollY > innerHeight * 0.9);
+  addEventListener('scroll', sync, { passive: true });
+  sync();
 }

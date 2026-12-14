@@ -4043,3 +4043,342 @@ body.is-show .sheet__copy { display: none; }
 .colp__steps button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 4px; border-radius: 4px; }
 .colp__ctx .colp__h { grid-column: 1 / -1; margin-bottom: 0; }
 .colp__keep { padding-top: var(--sp-4); border-top: var(--stroke) solid var(--c-line); }
+
+/* Notificaciones: grupos plegados de entrada; las nuevas de cada uno se ven en su cabecera */
+.ntg__h small i { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; padding: 1px 7px 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--c-accent-2) 14%, transparent); }
+.ntg__h small i::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c-accent-2); box-shadow: 0 0 6px var(--c-accent-2); }
+.ntg.is-shut .ntg__h { color: var(--c-ink-2); }
+
+/* --- PDF adjuntos: miniatura en el Editor, sección Documentos y visor dentro de la ficha --- */
+.shot__doc { display: grid; place-items: center; align-content: center; gap: 4px; width: 100%; height: 100%; padding: 10px; background: radial-gradient(120% 120% at 0% 0%, color-mix(in srgb, var(--c-accent-2) 14%, transparent), transparent 60%), var(--c-bg-2); text-align: center; }
+.shot__doc svg { width: 26px; height: 26px; fill: none; stroke: var(--c-accent-2); stroke-width: 1.5; stroke-linejoin: round; }
+.shot__doc b { font-size: 9.5px; letter-spacing: 0.14em; color: var(--c-accent-2); }
+.shot__doc small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.7rem; color: var(--c-ink-3); }
+.docs { display: grid; gap: var(--sp-3); padding-top: var(--sp-5); border-top: var(--stroke) solid var(--c-line); }
+.docs__h { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-micro); letter-spacing: 0.14em; text-transform: uppercase; color: var(--c-ink-3); }
+.docs__h small { padding: 1px 7px; border-radius: 999px; background: var(--glass); font-size: 9.5px; letter-spacing: 0; }
+.docs__list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.docs__list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; border: var(--stroke) solid var(--c-line); border-radius: 12px; background: var(--glass); overflow: hidden; transition: border-color var(--dur-1); }
+.docs__list li:hover { border-color: color-mix(in srgb, var(--c-accent-2) 55%, transparent); }
+.docs__open { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: 10px 12px; text-align: left; color: var(--c-ink); }
+.docs__open svg { width: 26px; height: 26px; fill: none; stroke: var(--c-accent-2); stroke-width: 1.5; stroke-linejoin: round; }
+.docs__open span { display: grid; gap: 2px; min-width: 0; }
+.docs__open b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 0.88rem; }
+.docs__open small { font-size: 9.5px; letter-spacing: 0.08em; color: var(--c-ink-3); }
+.docs__open em { font-style: normal; font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-accent-2); }
+.docs__open:hover b { color: var(--c-accent-2); }
+.docs__dl { display: grid; place-items: center; width: 42px; border-left: var(--stroke) solid var(--c-line); color: var(--c-ink-3); }
+.docs__dl svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.docs__dl:hover { color: var(--c-accent); background: var(--glass); }
+.docv { position: absolute; inset: 0; z-index: 6; display: grid; grid-template-rows: auto minmax(0, 1fr); background: color-mix(in srgb, var(--c-bg) 94%, transparent); backdrop-filter: blur(14px); opacity: 0; transition: opacity var(--dur-2) var(--ease-out); }
+.docv[hidden] { display: none; }
+.docv.is-in { opacity: 1; }
+.docv__bar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-5); border-bottom: var(--stroke) solid var(--c-line); }
+.docv__t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.docv__bar button { font-size: var(--fs-micro); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink-2); }
+.docv__bar button:hover { color: var(--c-accent); }
+.docv__f { width: 100%; height: 100%; border: 0; background: #fff; }
+
+/* Referencias parecidas: carrusel con tarjetas del mismo alto (imagen arriba, sector y año, título en dos líneas
+   y motivo resumido en una) */
+.like__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.like__h { display: flex; align-items: baseline; gap: var(--sp-2); }
+.like__h small { padding: 1px 7px; border-radius: 999px; background: var(--glass); font-size: 9.5px; letter-spacing: 0; }
+.like__nav { display: flex; gap: 6px; }
+.like__nav[hidden] { display: none; }
+.like__nav button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; border: var(--stroke) solid var(--c-line-strong); font-size: 16px; line-height: 0; color: var(--c-ink-2); transition: border-color var(--dur-1), color var(--dur-1), opacity var(--dur-1); }
+.like__nav button:hover:not(:disabled) { border-color: var(--c-accent); color: var(--c-accent); }
+.like__nav button:disabled { opacity: 0.3; cursor: default; }
+.like .like__list { display: grid; grid-auto-flow: column; grid-auto-columns: 220px; grid-template-columns: none; gap: 12px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding: 0; padding-bottom: 6px; scrollbar-width: none; }
+.like .like__list::-webkit-scrollbar { display: none; }
+.like .like__list li { scroll-snap-align: start; }
+.like .like__list a { display: grid; grid-template-columns: none; grid-template-rows: 110px auto; align-items: stretch; gap: 0; height: 100%; padding: 0; overflow: hidden; }
+.like .like__list img { width: 100%; height: 110px; border-radius: 0; }
+.like__txt { display: grid; grid-template-rows: auto calc(2 * 1.25em) auto; gap: 4px; padding: 10px 12px 12px; }
+.like .like__list small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.like .like__list b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+.like .like__list em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===================================================================================================
+   MÓVIL Y TABLETA ESTRECHA (≤ 820 px): todo con CSS, sin lógica en JS.
+   · Cabecera en dos filas: marca y acceso arriba; los enlaces, en una tira propia que se desliza.
+     --nav-h crece, y todas las páginas que lo usan (márgenes, barras fijas) se ajustan solas.
+   · Portada ordenada: ciudad arriba, texto abajo sobre un velo, botones a todo el ancho, cifras en
+     tres columnas iguales y Atlas fijo en la esquina, sin pisar nada.
+   =================================================================================================== */
+@media (max-width: 820px) {
+  :root { --nav-h: 102px; --nav-row: 56px; }
+  .nav { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-rows: var(--nav-row) calc(var(--nav-h) - var(--nav-row)); align-items: center; gap: 0 var(--sp-3); padding: 0 var(--gutter); }
+  .nav__brand { grid-row: 1; margin-right: 0; }
+  /* Logotipo de la empresa también en móvil, a la izquierda de la marca del equipo, separado por una línea */
+  .nav .nav__logo { display: block; grid-row: 1; margin: 0; padding-right: var(--sp-3); border-right: var(--stroke) solid var(--c-line-strong); }
+  .nav .nav__logo img { height: 20px; }
+  .nav .nav__brand [data-team] { display: inline; }
+  .nav__back { grid-row: 1; }
+  .nav .nav__auth { grid-row: 1; grid-column: -2; justify-self: end; height: 36px; padding: 0 var(--sp-3) 0 4px; }
+  .nav .nav__auth:not(.is-on) { padding: 0 var(--sp-4); }
+  .nav .nav__auth span { display: none; }
+  /* Tira de enlaces: a todo el ancho, con desplazamiento lateral y un fundido en los bordes que invita a deslizar */
+  .nav .nav__links { grid-row: 2; grid-column: 1 / -1; align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0 calc(var(--gutter) * -1); padding: 0 var(--gutter); border-top: var(--stroke) solid var(--c-line); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: var(--gutter); scrollbar-width: none; }
+  .nav .nav__links::-webkit-scrollbar { display: none; }
+  .nav .nav__links a { flex: none; display: inline-flex; align-items: center; height: 100%; padding: 0; scroll-snap-align: start; letter-spacing: 0.08em; }
+  .nav .nav__links a::after { bottom: -1px; height: 2px; }
+  .nav .nav__links a:last-child { margin-right: var(--sp-5); }
+  /* Para que quepan todos los enlaces a la vez: sin los símbolos delante, letra algo menor y contador compacto
+     (si aun así no caben, en pantallas muy estrechas la tira se sigue pudiendo deslizar) */
+  .nav .nav__links a.is-locked::before, .nav .nav__links a.is-member::before { content: none; }
+  .nav .nav__links a { font-size: 10px; letter-spacing: 0.02em; }
+  .nav .nav__links { gap: 8px; padding-inline: 14px; }
+  .nav .nav__links a:last-child { margin-right: 0; }
+  .nav .nav__links .nav__count { min-width: 15px; height: 15px; margin-left: 4px; padding: 0 4px; font-size: 9px; }
+  /* Ficha: una sola columna que nunca se ensancha por su contenido (el carrusel de parecidas la desbordaba) y
+     barra superior en una tira deslizable, con Cerrar siempre a la vista a la derecha */
+  .sheet__body, .sheet.is-wide .sheet__body { grid-template-columns: minmax(0, 1fr); }
+  .sheet__info, .sheet__gallery { min-width: 0; }
+  .sheet__bar { height: var(--nav-row); gap: var(--sp-4); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; white-space: nowrap; }
+  .sheet__bar::-webkit-scrollbar { display: none; }
+  .sheet__bar > * { flex: none; white-space: nowrap; }
+  .sheet__bar [data-close] { position: sticky; right: calc(var(--gutter) * -1); margin-right: calc(var(--gutter) * -1); padding: 0 var(--gutter) 0 var(--sp-4); align-self: stretch; background: linear-gradient(90deg, transparent, var(--c-bg) 30%); }
+
+  /* Portada */
+  .page-home::after { background: linear-gradient(0deg, color-mix(in srgb, var(--c-bg) 97%, transparent) 0%, color-mix(in srgb, var(--c-bg) 86%, transparent) 46%, transparent 72%); }
+  .page-home .beacons { display: none; }
+  .page-home .stage { gap: var(--sp-4); padding-bottom: calc(52px + var(--sp-4) * 2); }
+  .page-home .stage__hero { gap: var(--sp-4); margin-bottom: 0; }
+  .page-home .home-title { font-size: clamp(2.3rem, min(10.5vw, 7.5svh), 3.4rem); }
+  .page-home .home-lede { font-size: 0.98rem; line-height: 1.5; }
+  .page-home .home-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+  .page-home .home-actions .btn { justify-content: center; width: 100%; }
+  .page-home .stage__foot { display: grid; gap: var(--sp-3); padding-top: var(--sp-4); }
+  .page-home .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+  .page-home .stat { flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+  .page-home .stats__note { grid-column: 1 / -1; }
+  .page-home .stat__d { align-self: flex-start; }
+  .page-home .layers { display: none; }
+  .page-home .ask { right: var(--gutter); bottom: var(--sp-4); }
+  /* Atlas abierto: ocupa el ancho de la pantalla con su margen; el campo se ajusta al hueco que deja el botón */
+  .ask.is-open { left: var(--gutter); right: var(--gutter); }
+  .ask.is-open .ask__in, .page-home .ask.is-open .ask__in { flex: 1 1 auto; width: auto; min-width: 0; }
+  .ask__ideas { left: 0; right: 0; width: auto; }
+  /* Portada: más margen a los lados para que textos y botones queden más recogidos */
+  .page-home .stage { padding-inline: calc(var(--gutter) + 12px); }
+  .page-home .ask { right: calc(var(--gutter) + 12px); }
+  .page-home .ask.is-open { left: calc(var(--gutter) + 12px); right: calc(var(--gutter) + 12px); }
+  /* Paneles (Mis referencias e Insights): sin las notas junto al botón de maximizar, menos relleno y
+     pestañas a todo el ancho, repartidas por igual (mismo aire a izquierda y derecha) */
+  .page-insights .panel { padding: var(--sp-4) var(--sp-3); }
+  .page-insights .panel__note { display: none; }
+  /* Filtros del listado en dos columnas (el buscador ocupa las dos) */
+  .trk__fbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); padding: var(--sp-3); }
+  .trk__fbar > .trk__f { min-width: 0; width: auto; }
+  .trk__fbar > .trk__f:has(input[type="search"]), .trk__fbar > :not(.trk__f) { grid-column: 1 / -1; }
+  .page-insights .panel__head.has-tabs { gap: var(--sp-3); }
+  .page-insights .panel__head.has-tabs > .tabs, .mine__vhead > .tabs { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .page-insights .panel__head.has-tabs > .tabs button, .mine__vhead > .tabs button { flex: 1 1 auto; justify-content: center; min-width: max-content; padding: 0 var(--sp-3); letter-spacing: 0.05em; }
+  /* Calidad del dato · Por bloque: nombre corto y columnas estrechas con el título del bloque en vertical */
+  .qgrid__row { grid-template-columns: 74px repeat(var(--cols), minmax(0, 1fr)) minmax(0, 1.15fr); gap: 2px; }
+  .qgrid { overflow-x: visible; }
+  .qgrid__row.is-head .qgrid__h { writing-mode: vertical-rl; transform: rotate(180deg); justify-self: center; height: 92px; padding: 0 0 4px; text-align: left; -webkit-line-clamp: unset; display: block; white-space: nowrap; text-overflow: ellipsis; }
+  .qgrid__n { padding-right: 4px; }
+  .qgrid__n small { display: none; }
+  .qgrid__c { min-height: 32px; min-width: 0; border-radius: 4px; font-size: 8.5px; letter-spacing: -0.02em; }
+  .qgrid__n b { font-size: 0.78rem; }
+}
+/* Pantallas bajas (móvil apaisado o pequeño): se aligera la portada para que quepa sin desplazar */
+@media (max-width: 820px) and (max-height: 700px) {
+  .page-home .home-lede { display: none; }
+  .page-home .stats__note { display: none; }
+}
+
+/* Volver arriba (Referencias): botón redondo que aparece al bajar; en escritorio, encima de Atlas */
+.totop { position: fixed; right: var(--gutter); bottom: calc(var(--sp-5) + 64px); z-index: calc(var(--z-nav) - 3); display: grid; place-items: center; width: 44px; height: 44px; border: var(--stroke) solid var(--c-line-strong); border-radius: 50%; background: color-mix(in srgb, var(--c-bg-2) 82%, transparent); backdrop-filter: blur(12px); color: var(--c-ink); box-shadow: 0 12px 30px rgb(0 0 0 / 0.4); opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity var(--dur-2), transform var(--dur-2) var(--ease-out), border-color var(--dur-1); }
+.totop.is-on { opacity: 1; transform: none; pointer-events: auto; }
+.totop:hover { border-color: var(--c-accent); color: var(--c-accent); }
+.totop svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.has-sheet .totop, .sheet[open] ~ .totop { display: none; }
+.elist-open, .elist-x, .elist-veil { display: none; }
+
+@media (max-width: 820px) {
+  /* Portada: sin cifras; «Últimas referencias» en filas compactas con imagen, título y cliente */
+  .page-home .stats, .page-home .stats__lock { display: none; }
+  .page-home .stage__foot { border-top: 0; padding-top: 0; }
+  .drawer__grid { grid-auto-rows: max-content; gap: var(--sp-2); padding-inline: var(--gutter); }
+  .lcard { grid-template-columns: 112px minmax(0, 1fr); grid-template-rows: none; align-items: center; }
+  .lcard__img { aspect-ratio: auto; height: 100%; min-height: 84px; }
+  .lcard__img b { left: 6px; top: 6px; padding: 2px 6px; font-size: 9px; }
+  .lcard__img .star { right: auto; left: 6px; top: auto; bottom: 6px; }
+  .lcard__img .star span { display: none; }
+  .lcard__body { gap: 3px; padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-4); min-width: 0; }
+  .lcard__body small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; }
+  .lcard__body strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.95rem; }
+  .lcard__body p { display: none; }
+
+  /* Referencias, modo lista: número, título (con cliente debajo) y año; el + de colección dentro de la fila */
+  .page-refs .lrow { grid-template-columns: 2.2em minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: baseline; gap: 2px var(--sp-3); padding: var(--sp-4) 44px var(--sp-4) var(--sp-2); }
+  .page-refs .lrow > .mono:first-of-type { grid-row: 1 / span 2; }
+  .page-refs .lrow > h2 { grid-column: 2; font-size: 1.08rem; }
+  .page-refs .lrow > p { display: block; grid-column: 2; grid-row: 2; font-size: var(--fs-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .page-refs .lrow > p + .mono { display: none; }
+  .page-refs .lrow > .mono:last-child { grid-column: 3; grid-row: 1; }
+  .page-refs .lrow .colbtn { right: 8px; }
+  .page-refs .lrow .colbtn, .page-refs .slat .colbtn { opacity: 1; transform: translateY(-50%); }
+  .page-refs .slat .colbtn { transform: none; }
+  .totop { bottom: calc(var(--sp-4) + 64px); right: var(--gutter); }
+
+  /* Ficha: se desplaza entera (galería arriba y datos debajo), así los datos suben hasta arriba con
+     comodidad; barra superior con iconos y visor sin lupa ni contador */
+  .sheet__body { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .sheet__gallery { height: 46dvh; }
+  .sheet__info { overflow: visible; }
+  .sheet.is-wide .sheet__body { overflow: hidden; }
+  .sheet.is-wide .sheet__gallery { height: 100%; }
+  .sheet__bar { gap: var(--sp-2); overflow: visible; }
+  .sheet__bar #sheetPos { margin-right: auto; }
+  .sheet__bar > a, .sheet__bar > button { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; border: var(--stroke) solid var(--c-line); border-radius: 50%; font-size: 0; }
+  .sheet__bar > [hidden] { display: none; }
+  .sheet__bar > a::before, .sheet__bar > button::before { font: 400 15px/1 var(--f-body); color: var(--c-ink); }
+  .sheet__bar > button i { font-size: 15px; font-style: normal; }
+  .sheet__bar .sheet__edit::before { content: "✎"; }
+  .sheet__bar [data-nav="-1"]::before { content: "←"; }
+  .sheet__bar [data-nav="1"]::before { content: "→"; }
+  .sheet__bar [data-close] { position: relative; margin: 0; padding: 0; background: none; align-self: center; border: var(--stroke) solid var(--c-line); }
+  .sheet__bar [data-close]::before { font-size: 13px; }
+  .sheet__bar [data-close]::before { content: "✕"; }
+  .sheet__bar .sheet__col i, .sheet__bar .sheet__copy i { color: var(--c-ink); }
+  .mv__tool[data-act="zoom"], .mv__count { display: none; }
+
+  /* Mis referencias: sin la escalada; calendario con las cifras en dos columnas iguales */
+  .page-mine .climb { display: none; }
+  .act__sum { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+  .act__sum > span { min-width: 0; }
+  .act__sum .is-last { grid-column: 1 / -1; }
+  .act__sum small { max-width: 100%; white-space: normal; }
+
+  /* Editor: la lista en un panel lateral; pasos solo con los círculos (el nombre del paso ya encabeza
+     los campos); barra inferior en dos filas: progreso arriba y botones abajo, a todo el ancho */
+  .page-editor .editor { display: block; }
+  .page-editor .editor__list { position: fixed; inset: var(--nav-h) auto 0 0; z-index: calc(var(--z-nav) - 1); width: min(88vw, 360px); height: auto; max-height: none; border-right: var(--stroke) solid var(--c-line-strong); border-bottom: 0; background: color-mix(in srgb, var(--c-bg-2) 96%, transparent); backdrop-filter: blur(16px); box-shadow: 30px 0 60px -20px rgb(0 0 0 / 0.6); transform: translateX(-104%); visibility: hidden; transition: transform var(--dur-drawer) var(--ease-drawer), visibility 0s var(--dur-drawer); }
+  .is-elist .editor__list { transform: none; visibility: visible; transition-delay: 0s; }
+  .page-editor .editor__list header { padding: var(--sp-4) var(--sp-4) var(--sp-3); }
+  .page-editor .editor__list h1 { font-size: 1.6rem; margin-right: auto; }
+  .elist-x { position: relative; display: block; flex: none; width: 36px; height: 36px; border: var(--stroke) solid var(--c-line-strong); border-radius: 50%; }
+  .elist-x span::before, .elist-x span::after { content: ""; position: absolute; left: 50%; top: 50%; width: 14px; height: 1px; background: var(--c-ink); transform: translate(-50%, -50%) rotate(45deg); }
+  .elist-x span::after { transform: translate(-50%, -50%) rotate(-45deg); }
+  .elist-veil { display: block; position: fixed; inset: var(--nav-h) 0 0; z-index: calc(var(--z-nav) - 2); background: rgb(0 0 0 / 0.5); opacity: 0; pointer-events: none; transition: opacity var(--dur-2); }
+  .is-elist .elist-veil { opacity: 1; pointer-events: auto; }
+  .elist-open { display: inline-flex; align-items: center; gap: var(--sp-2); align-self: flex-start; height: 38px; margin-bottom: var(--sp-4); padding: 0 var(--sp-4) 0 var(--sp-3); border: var(--stroke) solid var(--c-line-strong); border-radius: var(--radius-pill); background: var(--glass); font: 400 var(--fs-micro) var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; }
+  .elist-open svg { width: 16px; height: 16px; fill: none; stroke: var(--c-accent); stroke-width: 1.8; stroke-linecap: round; }
+  .elist-open b:empty { display: none; }
+  .page-editor .editor__form { padding: calc(var(--sp-5)) var(--gutter) var(--sp-5); }
+  .page-editor .steps { padding: var(--sp-3) var(--sp-2); overflow: visible; }
+  .page-editor .tl { grid-template-columns: repeat(var(--n), minmax(0, 1fr)); min-width: 0; }
+  .page-editor .steps button { padding: 0; gap: 0; }
+  .page-editor .steps button i { width: 30px; height: 30px; font-size: 11px; }
+  .page-editor .steps button span, .page-editor .steps button em { display: none; }
+  .page-editor .form__foot { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-flow: row; gap: var(--sp-2); height: auto; padding: var(--sp-3); border-radius: 18px; bottom: var(--sp-3); }
+  .page-editor .form__foot .sv { order: 0; grid-column: 1; grid-row: 1; min-width: 0; margin: 0; }
+  .page-editor .form__foot .sv #status { display: none; }
+  .page-editor .form__foot .prog { order: 0; grid-column: 1 / 6; grid-row: 1; flex: none; height: 28px; padding: 0 0 0 36px; border-left: 0; }
+  .page-editor .form__foot .prog__say { display: none; }
+  .page-editor .form__foot .btn--small { justify-content: center; width: 100%; min-width: 0; margin: 0; padding-inline: var(--sp-2); }
+  .page-editor .form__foot #prev { grid-column: 1 / 3; }
+  .page-editor .form__foot #next { grid-column: 3 / 5; }
+  .page-editor .form__foot #save { grid-column: 5 / 7; }
+  /* Descartar y Eliminar: dos iconos redondos iguales, juntos a la derecha de la fila del progreso */
+  .page-editor .form__foot #discard, .page-editor .form__foot #del { grid-row: 1; grid-column: 6; justify-self: end; align-self: center; display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 0; line-height: 1; }
+  .page-editor .form__foot:has(#del:not([hidden])) #discard { margin-right: 42px; }
+  .page-editor .form__foot:has(#del:not([hidden])) .prog { grid-column: 1 / 5; }
+  .page-editor .form__foot #discard::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12a7.5 7.5 0 1 0 2.2-5.3'/%3E%3Cpath d='M4.5 4v4h4'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12a7.5 7.5 0 1 0 2.2-5.3'/%3E%3Cpath d='M4.5 4v4h4'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .page-editor .form__foot #del::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .page-editor .form__foot #discard[hidden], .page-editor .form__foot #del[hidden] { display: none; }
+  .page-editor .ask { display: none; }
+}
+
+/* Móviles más estrechos (360 px y menos): los cinco enlaces siguen cabiendo en la tira */
+@media (max-width: 370px) {
+  .nav .nav__links { gap: 6px; padding-inline: 10px; }
+  .nav .nav__links a { font-size: 9px; letter-spacing: 0; }
+  .nav .nav__logo img { height: 17px; }
+}
+
+/* Botones de solo icono en móvil (barra de la ficha, Descartar y Eliminar del Editor): el texto oculto del botón
+   seguía contando como elemento y el hueco entre elementos descentraba el icono. El icono se dibuja ahora
+   ocupando todo el botón y centrado en las dos direcciones. */
+@media (max-width: 820px) {
+  .sheet__bar > a, .sheet__bar > button, .page-editor .form__foot #discard, .page-editor .form__foot #del { position: relative; gap: 0; }
+  .sheet__bar > a::before, .sheet__bar > button::before, .sheet__bar > button > i { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; line-height: 1; }
+  .sheet__bar > button > i { font-size: 15px; }
+  .page-editor .form__foot #discard::before, .page-editor .form__foot #del::before { position: absolute; inset: 0; margin: auto; }
+}
+
+/* Móvil · paneles con pestañas (Mis referencias e Insights): el contenido usa todo el ancho del panel (en
+   escritorio va sangrado bajo las pestañas) y el listado de seguimiento pasa de tabla a fichas: nombre y
+   pendientes arriba, y el resto de datos en dos columnas con su etiqueta. */
+@media (max-width: 820px) {
+  .mine__views .mine__pane, .panel:has(> .panel__head.has-tabs) > :not(.panel__head) { margin-left: 0; }
+  .mine__vhead .mine__lv, .mine__vhead .panel__note + .mine__lv { margin-left: 0; }
+  .mine__views .mine__pane { padding-top: var(--sp-4); }
+  .trk { grid-template-columns: minmax(0, 1fr); }
+  .trk__scroll { overflow: visible; min-width: 0; }
+  .trk__body, .trk__g, .trk__flat { min-width: 0; }
+  .trk__row > * { min-width: 0; }
+  /* Calendario: columna de nombres más estrecha y, bajo la tira por día, solo la primera y la última fecha */
+  .act { --lab: 96px; }
+  .act__track > small:not(:first-of-type):not(:last-of-type) { display: none; }
+  .act__cal .cal__g { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .act__cal .cal__d { height: auto; aspect-ratio: 1; }
+  .trk .trk__scroll > *, .trk.has-fb .trk__scroll > *, .trk.has-hours .trk__scroll > *, .trk.has-pend .trk__scroll > *, .trk.has-pend.has-hours .trk__scroll > * { min-width: 0; }
+  .trk__head { display: none; }
+  .trk__g { margin-top: var(--sp-2); }
+  .trk__g { grid-template-columns: minmax(0, 1fr); }
+  .trk__gh { flex-wrap: wrap; min-width: 0; padding: var(--sp-3) var(--sp-2); }
+  .trk__gh b { min-width: 0; overflow-wrap: anywhere; }
+  .trk__gh small { flex-basis: 100%; margin-left: 18px; white-space: normal; }
+  .trk__gb { min-width: 0; }
+  .trk__row { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-2); border-bottom: var(--stroke) solid var(--c-line); }
+  .trk__row > .trk__name, .trk__row > .trk__pends { grid-column: 1 / -1; }
+  .trk__row > .trk__pends:empty { display: none; }
+  .trk__row > :not(.trk__name):not(.trk__pends) { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 4px 8px; min-width: 0; width: auto; justify-self: stretch; padding: 0; border: 0; text-align: left; }
+  .trk__row > :not(.trk__name):not(.trk__pends)::before { flex: 1 0 100%; }
+  .trk__row > :not(.trk__name):not(.trk__pends) > span:not(.trk__t) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trk__row > .trk__prog > .trk__t { flex: 1 1 40px; min-width: 40px; }
+  .trk__row > .trk__lead > span { flex: 1 1 0; }
+  .trk__row > :not(.trk__name):not(.trk__pends)::before { font: 400 9px var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink-3); }
+  .trk__row > .trk__lead::before { content: "Responsable"; }
+  .trk__row > .trk__team::before { content: "Equipo"; }
+  .trk__row > .trk__date::before { content: "Inicio"; }
+  .trk__row > .trk__date + .trk__date::before { content: "Fecha de fin"; }
+  .trk__row > .trk__hours::before { content: "Horas estimadas"; }
+  .trk__row > .trk__prog::before { content: "Progreso"; }
+  .trk__row > .trk__rate::before { content: "Valoración"; }
+}
+
+/* Móvil: sin los botones de maximizar (la pantalla ya es el panel), cabecera de Clasificación centrada y,
+   en Visión IA, el mapa de comunidades justo debajo de su título (en escritorio mine.js lo alinea con el
+   centro de las circunferencias de al lado; en una columna eso dejaba un gran hueco vacío arriba). */
+@media (max-width: 820px) {
+  .mine__ctl, .panel__ctl [data-do="max"] { display: none; }
+  .panel__ctl:not(:has(> :not([data-do="max"]))) { display: none; }
+  .rk__head { flex-direction: column; justify-content: center; text-align: center; }
+  .rk__id { justify-items: center; }
+  .rk__kpis { width: 100%; margin: 0; }
+  .aihero--map .hexmap { margin-top: var(--sp-3) !important; margin-bottom: var(--sp-3); }
+  .aihero--map .aihero__map { justify-content: flex-start; }
+}
+
+/* Móvil: Listado / Cuadrante a todo el ancho con los dos botones a partes iguales; y la barra de Insights
+   ordenada: pestañas en tres partes iguales (el texto largo pasa a dos líneas) y filtros en dos columnas,
+   cada uno con su nombre encima (Referencias a todo el ancho, luego Sector y Estado, Desde y Hasta). */
+@media (max-width: 820px) {
+  .mine__vhead .mine__lv { display: flex; flex: 1 1 100%; width: 100%; margin: 0; }
+  .mine__vhead .mine__lv button { flex: 1 1 0; justify-content: center; padding: 0 var(--sp-2); }
+
+  .ibar { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-4); }
+  .ibar > .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex-wrap: nowrap; }
+  .ibar > .tabs button { justify-content: center; height: auto; min-height: 40px; padding: 4px var(--sp-2); white-space: normal; text-align: center; line-height: 1.2; letter-spacing: 0.05em; }
+  .ibar__f { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-2); padding: 0 var(--sp-2); }
+  .ibar__f label { display: grid; gap: 6px; min-width: 0; font-size: 9.5px; letter-spacing: 0.1em; color: var(--c-ink-3); }
+  .ibar__f label:has(#fRefs) { grid-column: 1 / -1; }
+  .ibar__f .select, .ibar__f #fRefs { width: 100%; max-width: none; min-width: 0; color: var(--c-ink); }
+  .ibar__f > span { grid-column: 1 / -1; text-align: center; }
+}

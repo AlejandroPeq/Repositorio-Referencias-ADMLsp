@@ -186,6 +186,8 @@ export function toast(message, kind = 'info', opts = {}) {
 
 /** Cuenta animada hasta un número. */
 export function countUp(node, to, ms = 1400) {
+  to = Number(to);
+  if (!Number.isFinite(to)) { node.textContent = '—'; return; }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { node.textContent = fmt(to); return; }
   const t0 = performance.now();
   // El instante del fotograma puede ser anterior a t0 o faltar (pestaña en segundo plano): se acota a 0–1
@@ -309,10 +311,11 @@ async function bellBoot(menu, btn, state) {
   const { notices, seenIds, markSeen } = await import('./notify.js');
   const config = await getConfig();
   // Plegado: la sección entera y cada grupo; se recuerda en el navegador
-  const FOLD = `refs.notif.fold.${user}`;
+  // Plegado: cada vez que se abre el menú, los grupos se presentan plegados (con sus nuevas a la vista en la
+  // cabecera); se despliega el que interesa. Nada se recuerda entre aperturas.
   let fold = {};
-  try { fold = JSON.parse(localStorage.getItem(FOLD) || '{}'); } catch { /* sin dato */ }
-  const saveFold = () => { try { localStorage.setItem(FOLD, JSON.stringify(fold)); } catch { /* sin almacenamiento */ } };
+  const shutG = (g) => fold[g] !== false; // de entrada, plegado
+  const saveFold = () => {};
   const unreadOf = () => { const seen = seenIds(user); return ntList.filter((x) => !seen.has(x.id)); };
   // Campana en el botón: con número si hay algo sin leer; sin número (tenue) si solo quedan tareas ya vistas
   const badge = () => {
@@ -339,9 +342,9 @@ async function bellBoot(menu, btn, state) {
     if (!ntList.length) { box.innerHTML = '<p class="umenu__nte mono">Todo al día: no hay nada pendiente ni novedades esta semana</p>'; return; }
     const groups = [...new Set(ntList.map((x) => x.group))];
     box.innerHTML = groups.map((g) => {
-      const items = ntList.filter((x) => x.group === g), news = items.filter((x) => !seen.has(x.id)).length, shut = Boolean(fold[g]);
+      const items = ntList.filter((x) => x.group === g), news = items.filter((x) => !seen.has(x.id)).length, shut = shutG(g);
       return `<div class="ntg${shut ? ' is-shut' : ''}">
-        <button type="button" class="ntg__h mono" data-nt-g="${esc(g)}" aria-expanded="${!shut}"><span>${esc(g)}</span><small>${items.length}${news ? ` · <i>${news} ${news === 1 ? 'nueva' : 'nuevas'}</i>` : ''}</small><em aria-hidden="true"></em></button>
+        <button type="button" class="ntg__h mono" data-nt-g="${esc(g)}" aria-expanded="${!shut}"><span>${esc(g)}</span><small>${items.length}${news ? `<i>${news} ${news === 1 ? 'nueva' : 'nuevas'}</i>` : ''}</small><em aria-hidden="true"></em></button>
         <div class="ntg__b"><div>${items.map((x, k) => `<a class="nt nt--${x.tone}${seen.has(x.id) ? '' : ' is-new'}" href="${esc(x.href)}" data-k="${esc(x.kind)}" style="--k:${k}"${shut ? ' tabindex="-1"' : ''}>
           <i class="nt__ico" aria-hidden="true">${NT_ICO[x.kind] || '•'}</i>
           <span class="nt__txt"><b>${esc(x.title)}</b><small>${esc(x.text)}</small></span>
@@ -381,13 +384,14 @@ async function bellBoot(menu, btn, state) {
     open = e.newState === 'open';
     if (!open) return;
     $('.nt-hint')?.remove();
+    fold = {};
     draw();
     // Lo que se ha visto queda leído: el número se apaga (las marcas de «nuevo» siguen hasta cerrar)
-    if (!fold.all) { markSeen(user, ntList.filter((x) => !fold[x.group]).map((x) => x.id)); badge(); }
+    if (!fold.all) { markSeen(user, ntList.filter((x) => !shutG(x.group)).map((x) => x.id)); badge(); }
   });
   menu.addEventListener('click', (e) => {
     const g = e.target.closest('[data-nt-g]');
-    if (g) { const k = g.dataset.ntG; fold[k] = !fold[k]; saveFold(); draw(); if (!fold[k]) { markSeen(user, ntList.filter((x) => x.group === k).map((x) => x.id)); badge(); } return; }
+    if (g) { const k = g.dataset.ntG; fold[k] = !shutG(k) ? true : false; saveFold(); draw(); if (!shutG(k)) { markSeen(user, ntList.filter((x) => x.group === k).map((x) => x.id)); badge(); } return; }
     if (e.target.closest('[data-nt-fold]')) { fold.all = !fold.all; saveFold(); draw(); if (!fold.all) { markSeen(user, ntList.map((x) => x.id)); badge(); } return; }
     if (e.target.closest('[data-nt-read]')) { markSeen(user, ntList.map((x) => x.id)); badge(); draw(); return; }
     if (e.target.closest('.nt')) setTimeout(() => menu.hidePopover?.(), 0);
@@ -661,6 +665,9 @@ export async function boot({ gated = false, wait = 'Comprobando la sesión', hol
   $$('[data-year]').forEach((n) => { n.textContent = new Date().getFullYear(); });
   const page = document.body.dataset.page;
   $$('.nav__links a').forEach((a) => { if (a.dataset.page === page) a.setAttribute('aria-current', 'page'); });
+  // En móvil los enlaces van en una tira deslizable (CSS): se centra la página actual sin mover la página
+  const cur = $('.nav__links a[aria-current="page"]'), strip = cur?.parentElement;
+  if (strip && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2;
 
   if (page !== 'inicio') topo();
   backLink();

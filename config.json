@@ -830,7 +830,7 @@
     "inProgress": "curso|ejecuci|marcha|activ",
     "similar": {
       "_note": "Referencias parecidas al pie de la ficha (js/similar.js): cuántas y cuánto pesa cada cosa compartida.",
-      "count": 4,
+      "count": 8,
       "weights": { "sector": 3, "tech": 2, "service": 1.5, "ai": 2, "client": 1.5, "keyword": 1, "matrix": 1 }
     },
     "scores": {

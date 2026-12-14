@@ -188,8 +188,8 @@ async function start() {
   const mediaHtml = `
       <fieldset>
         <div class="shots" id="shots"></div>
-        <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv" multiple>
-          <span>Arrastra imágenes o vídeos aquí, o pulsa para elegirlos</span><small class="mono">Se suben al guardar · vídeo en MP4 (H.264) o WebM para que se vea en cualquier navegador</small></label>
+        <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv,application/pdf,.pdf" multiple>
+          <span>Arrastra imágenes, vídeos o PDF aquí, o pulsa para elegirlos</span><small class="mono">Se suben al guardar · vídeo en MP4 (H.264) o WebM · los PDF salen en la ficha como documentos</small></label>
         <div class="imgopt" id="imgopt">
           <label class="imgopt__on"><input type="checkbox" class="umenu__sw" id="optOn"><span><b>Optimizar imágenes al subir</b><small>Las reduce y recomprime en tu navegador para que la galería cargue rápido. Los vídeos no se tocan.</small></span></label>
           <label class="imgopt__f"><small class="mono">Ancho máximo</small><select class="input" id="optMax">${IMG_PRESETS.max.map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}</select></label>
@@ -647,10 +647,11 @@ async function start() {
   }
 
   // Adjuntos ya guardados de la referencia (las láminas generadas del modo demo no cuentan).
-  const stored = () => (item()?.media || []).filter((m) => !m.generated);
+  const stored = () => (item()?.files || item()?.media || []).filter((m) => !m.generated);
   const thumb = (kind, url, name) => (kind === 'video'
     ? `<video src="${esc(url)}#t=0.1" preload="metadata" muted playsinline></video><em class="mono">Vídeo</em>`
-    : `<img src="${esc(url)}" alt="${esc(name || '')}">`);
+    : kind === 'pdf' ? `<span class="shot__doc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg><b class="mono">PDF</b><small>${esc(name || '')}</small></span>`
+      : `<img src="${esc(url)}" alt="${esc(name || '')}">`);
 
   function shots() {
     const box = $('#shots');
@@ -860,11 +861,16 @@ async function start() {
   };
 
   // --- Eventos
+  // Móvil: la lista es un panel lateral (CSS); se abre con el botón «Referencias» y se cierra al elegir
+  const listOn = (on) => { document.body.classList.toggle('is-elist', on); $('#elistOpen').setAttribute('aria-expanded', String(on)); if (on) $('#eq').focus({ preventScroll: true }); };
+  $('#elistOpen').addEventListener('click', () => listOn(true));
+  [$('#elistX'), $('#elistVeil')].forEach((b) => b.addEventListener('click', () => listOn(false)));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('is-elist')) listOn(false); });
   list.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-id]');
-    if (b) select(data.items.find((r) => String(r.id) === b.dataset.id).id);
+    if (b) { listOn(false); select(data.items.find((r) => String(r.id) === b.dataset.id).id); }
   });
-  $('#new').addEventListener('click', () => { select(null); form.elements.title?.focus(); });
+  $('#new').addEventListener('click', () => { listOn(false); select(null); form.elements.title?.focus(); });
   $('#discard').addEventListener('click', () => { if (leave()) fill(); });
   $('#eq').addEventListener('input', renderList);
   form.addEventListener('input', (e) => {
@@ -1127,7 +1133,7 @@ async function start() {
   }
   const enqueue = (files) => {
     const ok = [...files].map((file) => ({ file, orig: file, kind: mediaKind(file.type, file.name) })).filter((f) => f.kind);
-    if (ok.length < files.length) toast('Solo se admiten imágenes y vídeos: el resto de ficheros se ha descartado.', 'err');
+    if (ok.length < files.length) toast('Solo se admiten imágenes, vídeos y PDF: el resto de ficheros se ha descartado.', 'err');
     ok.forEach((f) => { const q = { ...f, preview: URL.createObjectURL(f.file) }; prepare(q); queue.push(q); });
     dirty = true;
     shots();

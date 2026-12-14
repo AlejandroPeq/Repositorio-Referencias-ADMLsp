@@ -57,12 +57,15 @@
         <header>
           <h1>Editor</h1>
           <button class="btn btn--small btn--accent" id="new" type="button">+ Nueva</button>
+          <button class="elist-x" id="elistX" type="button" aria-label="Cerrar la lista"><span></span></button>
         </header>
         <input class="input" id="eq" type="search" placeholder="Filtrar por nombre o cliente…" aria-label="Filtrar referencias">
         <div class="elist" id="elist"></div>
       </aside>
 
+      <div class="elist-veil" id="elistVeil" aria-hidden="true"></div>
       <section class="editor__form">
+        <button type="button" class="elist-open" id="elistOpen" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Referencias</span><b id="elistN"></b></button>
         <p class="banner" id="demo" hidden><b>Modo demo</b><span>Los cambios se guardan solo en esta pestaña y las imágenes no se conservan.</span></p>
         <p class="banner" id="trackOff" hidden><b>Control de editores desactivado</b><span>El servicio no está registrando quién da de alta y edita las referencias (una reasignación de autor se cortó a medias).</span><button type="button" class="chip" id="trackFix">Reactivar</button></p>
         <p class="banner" id="readonly" hidden><b>Sin permiso</b><span>La capa no admite esta operación con tu usuario. Revisa la configuración de edición del servicio.</span></p>
