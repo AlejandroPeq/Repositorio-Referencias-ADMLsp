@@ -4383,3 +4383,47 @@ body.is-show .sheet__copy { display: none; }
   .ibar__f .select, .ibar__f #fRefs { width: 100%; max-width: none; min-width: 0; color: var(--c-ink); }
   .ibar__f > span { grid-column: 1 / -1; text-align: center; }
 }
+
+/* Móvil: las medallas del podio no heredan el tamaño grande (110px) de la medalla principal: con tres columnas
+   de ~92px se pisaban. El primero algo mayor que los otros dos, como en escritorio. */
+@media (max-width: 760px) {
+  .podium .medal--m { --s: 72px; }
+  .podium .pod--1 .medal--m { --s: 88px; }
+  .podium { gap: var(--sp-2); }
+}
+
+/* Móvil: barra de la ficha con iconos de trazo (todos del mismo tamaño y grosor; los caracteres de texto
+   salían cada uno distinto según la fuente) y botones de 34px para que quepan sin salirse por la derecha. */
+@media (max-width: 820px) {
+  .sheet__bar { gap: 6px; }
+  .sheet__bar > a, .sheet__bar > button { width: 34px; height: 34px; }
+  .sheet__bar > a::before, .sheet__bar > button::before { content: ""; inset: 0; margin: auto; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+  .sheet__bar > a, .sheet__bar > button { color: var(--c-ink); }
+  .sheet__bar > button > i { display: none; }
+  .sheet__bar .sheet__edit { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%2020h9%22/%3E%3Cpath%20d%3D%22M16.5%203.5a2.12%202.12%200%200%201%203%203L7%2019l-4%201%201-4Z%22/%3E%3C/svg%3E"); }
+  .sheet__bar .sheet__col { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M12%205v14M5%2012h14%22/%3E%3C/svg%3E"); }
+  .sheet__bar .sheet__col.is-on { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20%206%209%2017l-5-5%22/%3E%3C/svg%3E"); color: var(--c-accent); border-color: var(--c-accent); }
+  .sheet__bar .sheet__copy { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%229%22%20y%3D%229%22%20width%3D%2213%22%20height%3D%2213%22%20rx%3D%222%22/%3E%3Cpath%20d%3D%22M5%2015H4a2%202%200%200%201-2-2V4a2%202%200%200%201%202-2h9a2%202%200%200%201%202%202v1%22/%3E%3C/svg%3E"); }
+  .sheet__bar .sheet__copy.is-done { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M20%206%209%2017l-5-5%22/%3E%3C/svg%3E"); color: var(--c-accent); border-color: var(--c-accent); }
+  .sheet__bar .show__auto { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22m7%204%2013%208-13%208Z%22/%3E%3C/svg%3E"); }
+  .sheet__bar .show__auto[aria-pressed="true"] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M8%205v14M16%205v14%22/%3E%3C/svg%3E"); color: var(--c-accent); }
+  .sheet__bar [data-nav="-1"] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M19%2012H5M12%2019l-7-7%207-7%22/%3E%3C/svg%3E"); }
+  .sheet__bar [data-nav="1"] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5%2012h14M12%205l7%207-7%207%22/%3E%3C/svg%3E"); }
+  .sheet__bar [data-close] { --ic: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23000%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M18%206%206%2018M6%206l12%2012%22/%3E%3C/svg%3E"); }
+  .sheet__bar [data-close] { right: auto; margin-left: 4px; }
+  .sheet__bar [data-close]::before { font-size: 0; }
+  .sheet__bar > a:hover, .sheet__bar > button:hover { color: var(--c-accent); border-color: var(--c-accent); }
+}
+
+/* Móvil: cabecera de la ficha ordenada en una columna: sector · año con sus etiquetas (IA, Destacada) en una
+   línea, título y cliente juntos, y «Ver proyecto» a todo el ancho debajo del cliente. */
+@media (max-width: 820px) {
+  .sheet__info > * { order: 2; }
+  .sheet__top { display: contents; }
+  .sheet__top .eyebrow, .sheet__info > h2, .sheet__info > .sheet__client { order: 0; }
+  .sheet__top .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .sheet__top .eyebrow::before { margin-right: 0; }
+  .sheet__top .eyebrow .star, .sheet__aitag { margin-left: 0; }
+  .sheet__info > h2 + .sheet__client { margin-top: calc(var(--sp-3) - 24px); }
+  .sheet__go { order: 1; justify-content: center; width: 100%; }
+}
