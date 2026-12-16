@@ -101,16 +101,15 @@
       "dev": ["ArcGIS Maps SDK for JavaScript", "ArcGIS API for Python", "ArcGIS Notebooks", "ArcGIS REST JS", "ArcGIS Maps SDK for .NET", "ArcGIS Maps SDK for Kotlin", "ArcGIS Maps SDK for Swift", "ArcGIS Maps SDK for Qt", "ArcGIS Maps SDK for Unity", "ArcGIS Maps SDK for Unreal Engine", "ArcGIS Maps SDK for Flutter", "ArcPy"]
     },
     "quality": {
+      "optional": [
+        "subsector",
+        "orden_destacado",
+        "url_repositorio"
+      ],
       "when": {
         "ia_en_gis": ["implica_ia", "^s[ií]$"],
         "gis_en_ia": ["implica_ia", "^s[ií]$"],
-        "acciones_ia": ["implica_ia", "^s[ií]$"],
-        "orden_destacado": ["destacado", "^s[ií]$"],
-        "satisfaccion": ["estado_feedback_cliente", "^recibido"],
-        "cita_cliente": ["estado_feedback_cliente", "^recibido"],
-        "cita_autorizada": ["estado_feedback_cliente", "^recibido"],
-        "cita_autor": ["cita_autorizada", "^s[ií]$"],
-        "fecha_autorizacion": ["cita_autorizada", "^s[ií]$"]
+        "acciones_ia": ["implica_ia", "^s[ií]$"]
       }
     },
     "ai": {
@@ -760,6 +759,7 @@
         }
       ]
     },
+    "required": [],
     "oneLine": [
       "url_demo",
       "url_repositorio",

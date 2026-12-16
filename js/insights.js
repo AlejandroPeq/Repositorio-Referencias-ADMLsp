@@ -487,7 +487,9 @@ async function start() {
     const FBS = config.feedback?.status || {};
     const fbField = (layer.all || []).find((f) => f.name.toLowerCase() === String(FBS.field || 'estado_feedback_cliente').toLowerCase());
     const fbKind = (v) => (/recibido/i.test(v || '') ? 'done' : /recibir/i.test(v || '') ? 'wait' : v ? 'todo' : 'none');
-    const dataFields = layer.all?.length ? layer.all.filter((f) => !SYSTEM.test(f.name) && f.editable !== false) : [];
+    // Los opcionales (config.json → insights.quality.optional) no cuentan: puede ser correcto dejarlos vacíos
+    const OPTIONAL = new Set((config.insights?.quality?.optional || []).map((n) => String(n).toLowerCase()));
+    const dataFields = layer.all?.length ? layer.all.filter((f) => !SYSTEM.test(f.name) && f.editable !== false && !OPTIONAL.has(f.name.toLowerCase())) : [];
     const filledIn = (r, f) => r.attrs[f.name] !== null && r.attrs[f.name] !== undefined && r.attrs[f.name] !== '';
     // Un campo que depende de otro (config.json → insights.quality.when) solo se pide cuando se cumple: las
     // acciones de IA si implica IA, la cita y la nota si el feedback se ha recibido… Así no penaliza lo que no aplica.
@@ -542,7 +544,7 @@ async function start() {
     if (show('pQScore', recs.length > 0 && dataFields.length > 0)) {
       const of = (n) => `<b>${fmt(n)}</b><small>de ${fmt(items.length)}</small>`;
       const IND = [
-        { label: 'Campos en el formulario', n: `<b>${fmt(dataFields.length)}</b>` },
+        { label: 'Campos que cuentan', n: `<b>${fmt(dataFields.length)}</b>` },
         { label: 'Campos vacíos', n: `<b>${fmt(empties)}</b>` },
         { label: 'Campos completos en todas', n: `<b>${fmt(fullF)}</b><small>de ${fmt(rates.length)}</small>`, v: fullF / Math.max(1, rates.length) },
         { label: 'Campos sin ningún dato', n: `<b>${fmt(zeroF)}</b><small>de ${fmt(rates.length)}</small>`, v: zeroF / Math.max(1, rates.length), warn: true },

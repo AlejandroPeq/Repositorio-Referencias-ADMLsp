@@ -9,11 +9,11 @@ export const IMG_PRESETS = {
   quality: [{ v: 0.82, label: 'Equilibrada' }, { v: 0.9, label: 'Alta' }, { v: 0.72, label: 'Ligera' }],
 };
 const KEY = 'refs.imgopt';
-/** Opciones guardadas en el navegador: {on, max, quality}. */
+/** Opciones guardadas en el navegador: {on, max, quality, video}. video: lado corto del vídeo (js/vidopt.js); 0, sin optimizar. */
 export function imgOptions() {
   let o = {};
   try { o = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { /* valores por defecto */ }
-  return { on: o.on !== false, max: Number(o.max) || 1600, quality: Number(o.quality) || 0.82 };
+  return { on: o.on !== false, max: Number(o.max) || 1600, quality: Number(o.quality) || 0.82, video: Number(o.video ?? 720) };
 }
 export const saveImgOptions = (o) => localStorage.setItem(KEY, JSON.stringify(o));
 

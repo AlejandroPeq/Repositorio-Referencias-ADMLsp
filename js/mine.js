@@ -167,9 +167,9 @@ async function start() {
   const LV = config.levels || {};
   const LV_OPTS = { points: { ...POINTS, ...(LV.points || {}) }, tiers: LV.tiers?.length ? LV.tiers : TIERS, goals: { ...GOALS, ...(LV.goals || {}) } };
   // Lo completa que está cada referencia: campos rellenos frente a los editables que le aplican
-  // (los que dependen de otro, insights.quality.when, solo cuentan si se cumple su condición)
+  // (los que dependen de otro, insights.quality.when, solo cuentan si se cumple su condición; los de optional, nunca)
   const WHEN = config.insights?.quality?.when || {};
-  const FORM = formFields(layer?.all || []);
+  const FORM = formFields(layer?.all || [], config.insights?.quality?.optional);
   rows.forEach((x) => { x.fill = fillOf(x.r.rawAttrs || x.r.attrs || {}, FORM, WHEN); });
   // Pendientes (js/pending.js): de las referencias que ha dado de alta cada persona. Los propios se guardan
   // para el contador del menú.

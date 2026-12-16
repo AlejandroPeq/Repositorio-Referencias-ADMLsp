@@ -10,9 +10,11 @@
 import { boot, guard, $, $$, esc, toast } from './app.js';
 import { datePickers } from './datepicker.js';
 import { steppers } from './stepper.js';
+import { growAreas } from './grow.js';
 import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor, reassignCreator, trackingOff, restoreTracking } from './data.js';
 import { stamps } from './activity.js';
 import { optimizeImage, imgOptions, saveImgOptions, IMG_PRESETS, bytes } from './imgopt.js';
+import { optimizeVideo, canOptimize, fitSeconds, MAX_FILE, VID_PRESETS } from './vidopt.js';
 import { auth } from './auth.js';
 
 useEditableLayer();
@@ -30,6 +32,8 @@ async function start() {
   let currentId = null;
   let dirty = false;
   let queue = [];          // ficheros nuevos pendientes de subir
+  const drop1 = (q) => { q.ctl?.abort(); URL.revokeObjectURL(q.preview); }; // al quitarlo de la cola
+  let opt = imgOptions();
   let gone = new Set();    // adjuntos marcados para borrar
 
   $('#demo').hidden = data.source !== 'demo';
@@ -102,6 +106,12 @@ async function start() {
   const ed = config.editor || {};
   const norm = (v) => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const blocks = new Map();
+  // insights.quality.optional: campos que puede ser correcto dejar vacíos; se marcan y no entran en el recuento
+  const optional = new Set((config.insights?.quality?.optional || []).map((n) => String(n).toLowerCase()));
+  const optCls = (f) => (optional.has(f.name.toLowerCase()) ? ' is-opt' : '');
+  // editor.required: campos obligatorios además de los del modelo. Llevan * y hacen falta para guardar
+  const must = new Set((ed.required || []).map((n) => String(n).toLowerCase()));
+  const star = (f, own) => (own || must.has(f.name.toLowerCase()) ? ' <b>*</b>' : '');
   // Campos que no se rellenan a mano (editor.hidden) y campos con opciones cerradas de selección
   // múltiple (editor.options): así no aparecen duplicados por ortografía.
   const hiddenFields = new Set((ed.hidden || []).map((n) => String(n).toLowerCase()));
@@ -136,8 +146,8 @@ async function start() {
     if (hiddenFields.has(f.name.toLowerCase())) continue;
     const opts = optionsOf(f);
     blocks.set(f.name.toLowerCase(), { label: d.label, ctl: d.key, field: f, list: d.type === 'list', options: opts, html: `
-      <div class="form__f${d.wide || opts ? ' is-wide' : ''}">
-        <label class="mono" for="f-${d.key}">${d.label}${d.required ? ' <b>*</b>' : ''}</label>
+      <div class="form__f${d.wide || opts ? ' is-wide' : ''}${optCls(f)}">
+        <label class="mono" for="f-${d.key}">${d.label}${star(f, d.required)}</label>
         ${opts ? multi(`f-${d.key}`, d.key, f.name) : control(d)}
         ${d.type === 'list' && !opts ? '<small>Separa los valores con comas</small>' : ''}
       </div>` });
@@ -147,8 +157,8 @@ async function start() {
     const opts = optionsOf(f);
     if (aiNames.includes(f.name.toLowerCase()) && yesNo(f)) { blocks.set(f.name.toLowerCase(), { label: f.alias || f.name, ctl: xName(f), field: f, toggle: true, html: toggle(f) }); continue; }
     blocks.set(f.name.toLowerCase(), { label: f.alias || f.name, ctl: xName(f), field: f, options: opts, html: `
-      <div class="form__f${xWide(f) || opts || isPercent(f) || (scaleOf(f) && scaleOf(f).hi - scaleOf(f).lo > 5) ? ' is-wide' : ''}">
-        <label class="mono" for="x-${esc(f.name)}" title="${esc(f.name)}">${esc(f.alias || f.name)}</label>
+      <div class="form__f${xWide(f) || opts || isPercent(f) || (scaleOf(f) && scaleOf(f).hi - scaleOf(f).lo > 5) ? ' is-wide' : ''}${optCls(f)}">
+        <label class="mono" for="x-${esc(f.name)}" title="${esc(f.name)}">${esc(f.alias || f.name)}${star(f)}</label>
         ${opts ? multi(`x-${esc(f.name)}`, xName(f), f.name) : xControl(f)}
       </div>` });
   }
@@ -189,12 +199,15 @@ async function start() {
       <fieldset>
         <div class="shots" id="shots"></div>
         <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv,application/pdf,.pdf" multiple>
-          <span>Arrastra imágenes, vídeos o PDF aquí, o pulsa para elegirlos</span><small class="mono">Se suben al guardar · vídeo en MP4 (H.264) o WebM · los PDF salen en la ficha como documentos</small></label>
+          <span>Arrastra imágenes, vídeos o PDF aquí, o pulsa para elegirlos</span><small class="mono">Hasta ${bytes(MAX_FILE)} cada uno · se suben al guardar · vídeo en MP4, MOV o WebM · los PDF salen en la ficha como documentos</small></label>
         <div class="imgopt" id="imgopt">
-          <label class="imgopt__on"><input type="checkbox" class="umenu__sw" id="optOn"><span><b>Optimizar imágenes al subir</b><small>Las reduce y recomprime en tu navegador para que la galería cargue rápido. Los vídeos no se tocan.</small></span></label>
+          <p class="imgopt__lim"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8.5 8.5 0 1 1 16 0M12 15l4-5"/><circle cx="12" cy="15.5" r="1.4"/></svg><span><b>Límite: ${bytes(MAX_FILE)} por adjunto</b><small id="optLim"></small></span></p>
+          <label class="imgopt__on"><input type="checkbox" class="umenu__sw" id="optOn"><span><b>Optimizar imágenes y vídeos al subir</b><small>Se reducen y recomprimen en tu navegador para que suban sin problemas y la galería cargue rápido.</small></span></label>
           <label class="imgopt__f"><small class="mono">Ancho máximo</small><select class="input" id="optMax">${IMG_PRESETS.max.map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}</select></label>
           <label class="imgopt__f"><small class="mono">Calidad</small><select class="input" id="optQ">${IMG_PRESETS.quality.map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}</select></label>
+          <label class="imgopt__f"><small class="mono">Vídeo</small><select class="input" id="optV">${VID_PRESETS.map((o) => `<option value="${o.v}">${o.label}</option>`).join('')}</select></label>
           <p class="imgopt__say mono" id="optSay" role="status"></p>
+          <ul class="imgopt__warn" id="optWarn" role="alert" hidden></ul>
         </div>
       </fieldset>`;
 
@@ -246,8 +259,18 @@ async function start() {
   };
   const aiMaster = blocks.get(aiNames.find((n) => blocks.get(n)?.toggle));
   const aiOn = () => Boolean(aiMaster) && /^s[ií]/i.test(form.elements[aiMaster.ctl]?.value || '');
-  // Un conmutador siempre tiene estado; los demás campos de IA no cuentan si el proyecto no implica IA
-  const filled = (b) => b.toggle || (aiMaster && b !== aiMaster && aiNames.includes(b.field.name.toLowerCase()) && !aiOn()) || form.elements[b.ctl]?.value !== '';
+  // Qué campos cuentan en el recuento, con el mismo criterio que Insights y los niveles: fuera los opcionales y
+  // los que dependen de otro (insights.quality.when) mientras no se cumpla su condición.
+  const when = new Map(Object.entries(config.insights?.quality?.when || {}).map(([n, [c, re]]) => [n.toLowerCase(), { on: blocks.get(String(c).toLowerCase()), re: new RegExp(re, 'i') }]));
+  const counts = (b) => {
+    const name = b.field.name.toLowerCase(), w = when.get(name);
+    if (optional.has(name) || (aiMaster && b !== aiMaster && aiNames.includes(name) && !aiOn())) return false;
+    if (!w?.on) return true;
+    const v = form.elements[w.on.ctl]?.value ?? '', coded = w.on.field.domain?.codedValues?.find((c) => String(c.code) === v);
+    return w.re.test(v) || w.re.test(coded?.name ?? '');
+  };
+  // Un conmutador siempre tiene estado
+  const filled = (b) => b.toggle || form.elements[b.ctl]?.value !== '';
 
   form.innerHTML = `
     <nav class="steps" id="steps" aria-label="Pasos del formulario"><div class="tl" style="--n:${steps.length}">
@@ -281,6 +304,8 @@ async function start() {
         <b id="progPct">0 %</b>
       </div>
     </div>`;
+  for (const n of must) { const el = form.elements[blocks.get(n)?.ctl]; if (el) el.required = true; }
+  const fitAreas = growAreas(form, { floor: () => $('.form__foot', form).getBoundingClientRect().top });
   datePickers(form, { locale: config.site?.locale || 'es-ES' });
   // Botones de paso (− y +) en todas las casillas numéricas menos las coordenadas y los porcentajes; el año arranca en el actual
   const isYear = (el) => /(^|:)(anio|year)$/i.test(el.name);
@@ -309,6 +334,7 @@ async function start() {
     const pn = panes[step];
     pn.dataset.dir = step < was ? 'back' : 'fwd';
     pn.classList.remove('is-in'); void pn.offsetWidth; pn.classList.add('is-in');
+    fitAreas();
     tabs[step].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     $('#prev').disabled = step === 0;
     $('#next').hidden = step === steps.length - 1;
@@ -383,13 +409,13 @@ async function start() {
   });
   form.addEventListener('input', (e) => { if (e.target.matches?.('.multi__add')) sift(e.target.closest('[data-multi]')); });
 
-  // Progreso de la ficha: campos rellenos sobre todos los campos que tiene hoy el servicio
+  // Progreso de la ficha: campos rellenos sobre los del servicio que cuentan para esta referencia
   function progress() {
-    const all = [...blocks.values()], done = all.filter(filled).length;
+    const all = [...blocks.values()].filter(counts), done = all.filter(filled).length;
     const pct = all.length ? Math.round((done / all.length) * 100) : 0;
     const box = $('#prog');
     box.setAttribute('aria-valuenow', pct);
-    box.dataset.tip = `${done} de ${all.length} campos del servicio completados`;
+    box.dataset.tip = `${done} de ${all.length} campos completados · sin contar los opcionales`;
     box.classList.toggle('is-full', pct === 100);
     $('#progBar').style.width = `${pct}%`;
     $('#progPct').textContent = `${pct} %`;
@@ -513,19 +539,21 @@ async function start() {
     syncToggles();
     syncRates();
     syncPbars();
+    fitAreas();
     progress();
     fbSync();
     if (dirty && /^(locked|saved|error)$/.test($('#sv').dataset.state)) mark('dirty');
     steps.forEach((st, k) => {
-      const done = st.names.filter((n) => filled(blocks.get(n))).length;
+      const need = st.names.map((n) => blocks.get(n)).filter(counts), done = need.filter(filled).length;
       const bits = [];
-      if (st.names.length) bits.push(`${done}/${st.names.length}`);
+      if (need.length) bits.push(`${done}/${need.length}`);
+      else if (st.names.length) bits.push('opcional');
       if (st.kind === 'location') bits.push(loc.next || loc.saved ? 'situada' : 'sin situar');
       if (st.kind === 'media') bits.push(`${stored().filter((m) => !gone.has(m.id)).length + queue.length}`);
       $('em', tabs[k]).textContent = bits.join(' · ');
       // El círculo de cada paso se rellena con lo completado (campos, posición o al menos un adjunto)
       const media = st.kind === 'media' ? stored().filter((m) => !gone.has(m.id)).length + queue.length : 0;
-      const r = st.names.length ? done / st.names.length : st.kind === 'location' ? Number(Boolean(loc.next || loc.saved)) : st.kind === 'media' ? Number(media > 0) : 0;
+      const r = need.length ? done / need.length : st.names.length ? 1 : st.kind === 'location' ? Number(Boolean(loc.next || loc.saved)) : st.kind === 'media' ? Number(media > 0) : 0;
       $('i', tabs[k]).style.setProperty('--r', r.toFixed(3));
       tabs[k].classList.toggle('is-done', r === 1);
     });
@@ -653,13 +681,26 @@ async function start() {
     : kind === 'pdf' ? `<span class="shot__doc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg><b class="mono">PDF</b><small>${esc(name || '')}</small></span>`
       : `<img src="${esc(url)}" alt="${esc(name || '')}">`);
 
+  // Lo que dice la miniatura de algo en cola: avance de la optimización o de la subida, o el peso antes y después
+  const shotSay = (q) => (q.sent ? 'Subido ✓' : q.up ? `Subiendo ${Math.round((q.p || 0) * 100)} %`
+    : q.busy ? (q.kind === 'video' ? (q.p ? `Optimizando ${Math.round(q.p * 100)} %` : 'En espera…') : 'Optimizando…')
+      : q.res?.changed ? `${bytes(q.res.before)} → ${bytes(q.res.after)}` : bytes(q.file.size));
+  // Solo cambia el texto y la barra: repintar todo volvería a cargar los vídeos
+  const shotTick = (q) => {
+    const el = $(`#shots [data-q="${queue.indexOf(q)}"]`);
+    if (!el) return;
+    const say = $('.shot__opt', el);
+    if (say) say.textContent = shotSay(q);
+    $('.shot__bar', el).style.setProperty('--p', q.p || 0);
+  };
+
   function shots() {
     const box = $('#shots');
     if (!box) return;
     const it = item();
     box.innerHTML = [
       ...stored().map((m) => `<div class="shot${gone.has(m.id) ? ' is-gone' : ''}" data-kind="${m.kind}" title="${esc(m.name || '')}">${thumb(m.kind, m.url, m.name)}<button type="button" data-gone="${esc(m.id)}" title="${gone.has(m.id) ? 'Conservar' : 'Eliminar'}">${gone.has(m.id) ? '↺' : '✕'}</button></div>`),
-      ...queue.map((q, k) => `<div class="shot is-new" data-kind="${q.kind}" title="${esc(q.orig?.name || q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}${q.kind === 'image' ? `<em class="mono shot__opt${q.res?.changed ? ' is-ok' : ''}">${q.busy ? 'Optimizando…' : q.res?.changed ? `${bytes(q.res.before)} → ${bytes(q.res.after)}` : bytes(q.file.size)}</em>` : ''}<button type="button" data-unqueue="${k}" title="Quitar">✕</button></div>`),
+      ...queue.map((q, k) => `<div class="shot is-new${q.sent ? ' is-sent' : ''}${!q.sent && !q.busy && q.file.size > MAX_FILE ? ' is-heavy' : ''}" data-q="${k}" data-kind="${q.kind}" title="${esc(q.orig?.name || q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}${q.kind !== 'pdf' || q.up || q.sent || q.file.size > MAX_FILE ? `<em class="mono shot__opt${q.res?.changed ? ' is-ok' : ''}">${shotSay(q)}</em>` : ''}<i class="shot__bar" style="--p:${q.busy || q.up ? q.p || 0 : 0}"></i>${q.sent ? '' : `<button type="button" data-unqueue="${k}" title="Quitar">✕</button>`}</div>`),
     ].join('');
   }
 
@@ -695,14 +736,16 @@ async function start() {
       loc.next = null;
       loc.moving = !it; // una referencia nueva se sitúa directamente; una existente, solo si se pide
     }
-    queue.forEach((q) => URL.revokeObjectURL(q.preview));
+    queue.forEach(drop1);
     queue = [];
+    optSay();
     gone = new Set();
     dirty = false;
     $('#kicker').textContent = it ? `Editando · registro ${it.id}` : 'Nueva referencia';
     $('#heading').innerHTML = it ? esc(it.title) : 'Nueva <span class="hl">referencia</span>';
     mark('locked');
     $$('.is-auto', form).forEach((n) => n.classList.remove('is-auto'));
+    $$('.is-bad', form).forEach(unflag);
     autoUndo = [];
     if ($('#autoOut')) $('#autoOut').hidden = true;
     if (fbStep) $('#fbRes').hidden = true;
@@ -1102,10 +1145,31 @@ async function start() {
     }));
   }
 
-  // --- Optimización de imágenes (js/imgopt.js): al añadirlas se reducen al ancho máximo elegido; lo que se
-  // sube al guardar es la versión optimizada (q.file). Cambiar las opciones rehace las que están en cola.
-  let opt = imgOptions();
+  // --- Optimización de imágenes (js/imgopt.js) y vídeos (js/vidopt.js): al añadirlos se reducen a lo elegido; lo que se
+  // sube al guardar es la versión optimizada (q.file). Cambiar las opciones rehace los que están en cola.
+  // Los vídeos van de uno en uno (vidLine): cada uno ocupa el codificador del equipo. Quitarlo de la cola lo cancela.
+  let vidLine = Promise.resolve();
+  const prepareVideo = (q) => {
+    q.ctl?.abort();
+    q.file = q.orig; q.res = null; q.p = 0;
+    const size = opt.on ? opt.video : 0;
+    if (!size) { q.busy = false; q.ready = Promise.resolve(q.file); return; }
+    const ctl = new AbortController();
+    q.ctl = ctl;
+    q.busy = true;
+    const job = vidLine.then(() => (ctl.signal.aborted ? null : optimizeVideo(q.orig, { size, signal: ctl.signal, onProgress: (p) => { if (q.ctl === ctl) { q.p = p; shotTick(q); } } }))).catch(() => null);
+    vidLine = job;
+    q.ready = job.then((r) => {
+      if (q.ctl !== ctl) return q.ready; // ya se pidió otra versión
+      q.busy = false; q.p = 0;
+      if (r) { q.res = r; q.file = r.file; if (r.changed) { URL.revokeObjectURL(q.preview); q.preview = URL.createObjectURL(r.file); } }
+      if (queue.includes(q)) { shots(); optSay(); }
+      return q.file;
+    });
+  };
   const prepare = (q) => {
+    if (q.sent) return;
+    if (q.kind === 'video') { prepareVideo(q); return; }
     if (q.kind !== 'image') { q.ready = Promise.resolve(q.file); return; }
     q.file = q.orig;
     q.res = null;
@@ -1123,18 +1187,32 @@ async function start() {
   function optSay() {
     const box = $('#optSay');
     if (!box) return;
-    const imgs = queue.filter((q) => q.kind === 'image');
-    const done = imgs.filter((q) => q.res?.changed), busy = imgs.some((q) => q.busy);
+    const all = queue.filter((q) => q.kind !== 'pdf' && !q.sent);
+    const done = all.filter((q) => q.res?.changed), busy = all.filter((q) => q.busy);
     const saved = done.reduce((s, q) => s + q.res.before - q.res.after, 0);
-    box.textContent = !opt.on ? 'Las imágenes se subirán tal cual.'
-      : busy ? 'Optimizando imágenes…'
-        : done.length ? `${done.length} ${done.length === 1 ? 'imagen optimizada' : 'imágenes optimizadas'} · ${bytes(saved)} menos que subir`
-          : imgs.length ? 'Las imágenes ya eran ligeras: se subirán tal cual.' : 'Se aplicará a las imágenes que añadas.';
+    // Vídeos que se suben tal cual por algo que conviene saber, y los que siguen pesando mucho
+    const heavy = queue.filter((q) => !q.sent && !q.busy && q.file.size > MAX_FILE);
+    const asIs = all.filter((q) => !heavy.includes(q)).filter((q) => q.kind === 'video' && q.res && !q.res.changed && q.res.why && !/ligero/.test(q.res.why)).map((q) => `«${q.orig.name}» se subirá tal cual: ${q.res.why}.`);
+    const why = (q) => (q.kind === 'pdf' ? 'Redúcelo o divídelo antes de subirlo.'
+      : q.kind === 'image' ? (opt.on ? 'Prueba con un ancho menor.' : 'Activa la optimización para reducirla.')
+        : !opt.on || !opt.video ? 'Activa la optimización para reducirlo.'
+          : q.res?.changed ? (opt.video > 720 ? 'Elige 720p o recorta el vídeo.' : 'Recorta el vídeo o súbelo en dos partes.')
+            : `No se ha podido reducir: ${q.res?.why || 'formato que no se puede optimizar'}. Conviértelo a MP4 o recórtalo.`);
+    $('#optWarn').hidden = !heavy.length;
+    $('#optWarn').innerHTML = heavy.map((q) => `<li><b>«${esc(q.orig.name)}» pesa ${bytes(q.file.size)} y supera el límite.</b> ArcGIS puede rechazarlo. ${esc(why(q))}</li>`).join('');
+    const clip = Math.round(fitSeconds(opt.video || 720) / 5) * 5, span = clip >= 60 ? `${Math.floor(clip / 60)} min${clip % 60 ? ` ${clip % 60} s` : ''}` : `${clip} segundos`;
+    $('#optLim').textContent = opt.on && opt.video && canOptimize()
+      ? `Los vídeos MP4 y MOV se reducen solos al añadirlos para no pasarse. A ${opt.video}p cabe cerca de ${span}; si alguno sigue pesando más, lo verás aquí antes de guardar.`
+      : `Los vídeos se subirán con su peso original. Si alguno pasa de ${bytes(MAX_FILE)}, ArcGIS puede rechazarlo.`;
+    box.textContent = [!opt.on ? 'Las imágenes y los vídeos se subirán tal cual.'
+      : busy.length ? (busy.some((q) => q.kind === 'video') ? 'Optimizando… Puedes seguir rellenando la ficha.' : 'Optimizando imágenes…')
+        : done.length ? `${done.length} ${done.length === 1 ? 'optimizado' : 'optimizados'} · ${bytes(saved)} menos que subir.`
+          : all.length ? (asIs.length || heavy.length ? '' : 'Ya eran ligeros: se subirán tal cual.') : 'Se aplicará a las imágenes y vídeos que añadas.', ...asIs].filter(Boolean).join(' ');
   }
   const enqueue = (files) => {
     const ok = [...files].map((file) => ({ file, orig: file, kind: mediaKind(file.type, file.name) })).filter((f) => f.kind);
     if (ok.length < files.length) toast('Solo se admiten imágenes, vídeos y PDF: el resto de ficheros se ha descartado.', 'err');
-    ok.forEach((f) => { const q = { ...f, preview: URL.createObjectURL(f.file) }; prepare(q); queue.push(q); });
+    ok.forEach((f) => { const q = { ...f, preview: URL.createObjectURL(f.file) }; queue.push(q); prepare(q); });
     dirty = true;
     shots();
     optSay();
@@ -1144,16 +1222,20 @@ async function start() {
     $('#optOn').checked = opt.on;
     $('#optMax').value = String(opt.max);
     $('#optQ').value = String(opt.quality);
+    $('#optV').value = String(opt.video);
     const sync = () => { $$('.imgopt__f', $('#imgopt')).forEach((f) => f.classList.toggle('is-off', !opt.on)); };
     const change = () => {
-      opt = { on: $('#optOn').checked, max: Number($('#optMax').value), quality: Number($('#optQ').value) };
+      const was = opt;
+      opt = { on: $('#optOn').checked, max: Number($('#optMax').value), quality: Number($('#optQ').value), video: Number($('#optV').value) };
+      // Solo se rehace lo que cambia: volver a codificar un vídeo cuesta
+      const vids = was.on !== opt.on || was.video !== opt.video, imgs = was.on !== opt.on || was.max !== opt.max || was.quality !== opt.quality;
       saveImgOptions(opt);
       sync();
-      queue.forEach(prepare);
+      queue.forEach((q) => { if (q.kind === 'video' ? vids : imgs) prepare(q); });
       shots();
       optSay();
     };
-    ['optOn', 'optMax', 'optQ'].forEach((id) => $(`#${id}`).addEventListener('change', change));
+    ['optOn', 'optMax', 'optQ', 'optV'].forEach((id) => $(`#${id}`).addEventListener('change', change));
     sync();
     optSay();
   }
@@ -1166,7 +1248,7 @@ async function start() {
     $('#shots').addEventListener('click', (e) => {
       const g = e.target.closest('[data-gone]'), u = e.target.closest('[data-unqueue]');
       if (g) { const id = stored().find((m) => String(m.id) === g.dataset.gone).id; gone.has(id) ? gone.delete(id) : gone.add(id); }
-      if (u) { URL.revokeObjectURL(queue[u.dataset.unqueue].preview); queue.splice(Number(u.dataset.unqueue), 1); }
+      if (u) drop1(queue.splice(Number(u.dataset.unqueue), 1)[0]);
       if (g || u) { dirty = true; shots(); optSay(); tally(); }
     });
   }
@@ -1326,11 +1408,34 @@ async function start() {
     sure.focus();
   });
 
+  // Aviso de un campo obligatorio o mal escrito, debajo del propio campo. Se quita en cuanto se corrige.
+  const unflag = (box) => {
+    if (!box?.classList.contains('is-bad')) return;
+    box.classList.remove('is-bad');
+    $('.form__err', box)?.remove();
+    $$('[aria-invalid]', box).forEach((el) => { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); });
+  };
+  function flag(el) {
+    $$('.is-bad', form).forEach(unflag);
+    const box = el.closest('.form__f');
+    if (!box) { el.reportValidity(); return; }
+    const name = [...blocks.values()].find((b) => b.ctl === el.name)?.label || 'Este campo', v = el.validity;
+    const say = v.valueMissing ? `«${name}» es obligatorio. Rellénalo para guardar.`
+      : v.typeMismatch && el.type === 'url' ? 'No parece un enlace completo. Tiene que empezar por https://' : el.validationMessage;
+    box.classList.add('is-bad');
+    box.insertAdjacentHTML('beforeend', `<p class="form__err" id="formErr" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.2v.2"/></svg>${esc(say)}</p>`);
+    el.setAttribute('aria-invalid', 'true');
+    el.setAttribute('aria-describedby', 'formErr');
+    mark('error', 'Revisa el campo marcado');
+    el.focus({ preventScroll: true });
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  form.addEventListener('input', (e) => { const box = e.target.closest?.('.form__f'); if (box && e.target.validity?.valid) unflag(box); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     // Si falta algo obligatorio, se abre el paso donde está antes de avisar
     const bad = [...form.elements].find((el) => el.willValidate && !el.checkValidity());
-    if (bad) { go(stepOf(bad)); bad.reportValidity(); return; }
+    if (bad) { go(stepOf(bad)); flag(bad); return; }
     const values = Object.fromEntries(new FormData(form));
     delete values.files;
     // Campos adicionales de la capa: solo los que se han tocado
@@ -1342,13 +1447,22 @@ async function start() {
     }
     const save = $('#save');
     save.disabled = true;
+    let savedId = null;
     try {
       mark('saving');
-      const id = await saveReference(values, currentId, extra);
+      const id = savedId = await saveReference(values, currentId, extra);
       await removeImages(id, [...gone]);
-      for (const [k, q] of queue.entries()) {
-        mark('saving', `Subiendo ${k + 1} de ${queue.length}…`);
-        await addImage(id, await q.ready);
+      const todo = queue.filter((q) => !q.sent);
+      for (const [k, q] of todo.entries()) {
+        const nth = todo.length > 1 ? `${k + 1} de ${todo.length}` : '';
+        if (q.busy) mark('saving', q.kind === 'video' ? `Optimizando vídeo ${nth}…` : 'Optimizando…');
+        const file = await q.ready;
+        if (!queue.includes(q)) continue; // se ha quitado mientras tanto
+        q.up = true; q.p = 0;
+        mark('saving', `Subiendo ${nth}…`);
+        try { await addImage(id, file, (p) => { q.p = p; shotTick(q); }); } catch (err) { throw new Error(`«${q.orig.name}» no se ha podido subir: ${err.message}`); } finally { q.up = false; q.p = 0; }
+        q.sent = true;
+        shots();
       }
       data = await loadReferences({ fresh: true });
       currentId = data.items.find((r) => String(r.id) === String(id))?.id ?? null;
@@ -1358,8 +1472,20 @@ async function start() {
       fill();
       mark('saved');
     } catch (err) {
-      mark('error');
-      toast(err.message, 'err');
+      mark('error', savedId !== null ? 'Falta subir adjuntos' : '');
+      // Los datos ya están guardados y solo ha fallado un adjunto: se sigue con esa misma referencia, para que volver a
+      // guardar suba lo que falta y no dé de alta otra
+      if (savedId !== null) {
+        const fresh = await loadReferences({ fresh: true }).catch(() => null);
+        if (fresh) data = fresh;
+        currentId = data.items.find((r) => String(r.id) === String(savedId))?.id ?? savedId;
+        queue = queue.filter((q) => { if (q.sent && fresh) drop1(q); return !(q.sent && fresh); });
+        gone = new Set([...gone].filter((g) => stored().some((m) => m.id === g)));
+        $('#kicker').textContent = `Editando · registro ${currentId}`;
+        renderList();
+        shots(); optSay();
+        toast(`Los datos se han guardado, pero ${err.message}. Pulsa Guardar para reintentarlo.`, 'err');
+      } else toast(err.message, 'err');
     } finally {
       save.disabled = false;
     }

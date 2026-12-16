@@ -2,7 +2,7 @@
 // Los usa Mis referencias (aviso con un botón «Completar» por pendiente) y el menú de todas las páginas
 // (contador junto a «Mis referencias»). Reglas (config.json → mine.pending):
 //   · ficha por debajo del umbral de campos rellenos (minFill, 0–1), contando solo los campos que le aplican
-//     (insights.quality.when, igual que los niveles);
+//     (insights.quality.when y optional, igual que los niveles);
 //   · feedback del cliente por pedir (estado «Pendiente de envío») o sin respuesta («Pendiente de recibir»);
 //   · fecha de fin ya pasada y la referencia sin marcar como finalizada.
 // Los pendientes son de quien la dio de alta (Creator): el último editor cambia con cada guardado.
@@ -11,8 +11,11 @@ const lc = (s) => String(s ?? '').toLowerCase();
 const filled = (v) => v !== null && v !== undefined && String(v).trim() !== '';
 const pick = (o, name) => { const k = Object.keys(o || {}).find((x) => lc(x) === lc(name)); return k ? o[k] : null; };
 
-/** Campos que cuentan para lo completa que está una ficha: los editables, sin identificadores ni control de ediciones. */
-export const formFields = (all = []) => all.filter((f) => f.editable !== false && !/OID|GlobalID|Geometry|Blob|Raster|XML/i.test(f.type)
+/**
+ * Campos que cuentan para lo completa que está una ficha: los editables, sin identificadores, control de ediciones
+ * ni opcionales (optional: insights.quality.optional, los que puede ser correcto dejar vacíos).
+ */
+export const formFields = (all = [], optional = []) => all.filter((f) => !optional.some((n) => lc(n) === lc(f.name)) && f.editable !== false && !/OID|GlobalID|Geometry|Blob|Raster|XML/i.test(f.type)
   && !/^(shape|globalid|creationdate|creator|editdate|editor)/i.test(f.name));
 
 /** Proporción (0–1) de campos rellenos de una ficha frente a los que le aplican (when: insights.quality.when). */
@@ -29,7 +32,7 @@ export function pendingOf(rows, { fields = [], config = {}, now = Date.now() } =
   const P = config.mine?.pending || {};
   if (P.enabled === false) return [];
   const min = P.minFill ?? 0.8;
-  const form = formFields(fields);
+  const form = formFields(fields, config.insights?.quality?.optional);
   const when = config.insights?.quality?.when || {};
   const FB = config.feedback?.status || {};
   const fbField = FB.field || 'estado_feedback_cliente';

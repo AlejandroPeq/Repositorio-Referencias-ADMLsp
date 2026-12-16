@@ -494,14 +494,41 @@ export async function reassignCreator(id, username) {
   if (fail) throw fail;
 }
 
-/** Adjunta una imagen o un vídeo a una referencia. */
-export async function addImage(id, file) {
+// Envío de un adjunto. Un vídeo puede tardar minutos con una conexión normal: en lugar de un tiempo máximo fijo, solo
+// se corta si pasa un minuto sin avanzar (o tres, ya enviado todo, sin respuesta). fetch no informa del avance.
+function sendFile(url, form, onProgress) {
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest();
+    let timer = 0;
+    const wait = (ms) => { clearTimeout(timer); timer = setTimeout(() => { no(new Error('la subida se ha quedado parada; revisa la conexión e inténtalo de nuevo')); x.abort(); }, ms); };
+    x.upload.onprogress = (e) => { wait(60000); if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.upload.onload = () => { wait(180000); onProgress(1); };
+    x.onload = () => {
+      clearTimeout(timer);
+      if (x.status === 413) { no(new Error('pesa demasiado para el servicio')); return; }
+      if (x.status < 200 || x.status > 299) { no(new Error(`el servicio respondió ${x.status}`)); return; }
+      try {
+        const j = JSON.parse(x.responseText);
+        if (j.error) no(new Error([j.error.message, ...(j.error.details || [])].filter(Boolean).join(' · '))); else ok(j);
+      } catch { no(new Error('respuesta del servicio no válida')); }
+    };
+    x.onerror = () => { clearTimeout(timer); no(new Error('se ha cortado la conexión')); };
+    x.open('POST', url);
+    wait(60000);
+    x.send(form);
+  });
+}
+
+/** Adjunta una imagen, un vídeo o un PDF a una referencia. onProgress(0–1): avance del envío. */
+export async function addImage(id, file, onProgress = () => {}) {
   const { layer, source } = await loadReferences();
   if (source === 'demo') return; // en demo los adjuntos no se conservan
-  const form = new FormData();
+  const form = new FormData(), token = auth.token();
+  form.set('f', 'json');
+  if (token) form.set('token', token);
   form.set('attachment', file, file.name);
-  const j = await rest(`${layer.url}/${id}/addAttachment`, {}, form);
-  if (!j.addAttachmentResult?.success) throw new Error(`No se pudo adjuntar ${file.name}`);
+  const j = await sendFile(`${layer.url}/${id}/addAttachment`, form, onProgress);
+  if (!j.addAttachmentResult?.success) throw new Error(j.addAttachmentResult?.error?.description || 'el servicio lo ha rechazado');
   cache = null;
 }
 
