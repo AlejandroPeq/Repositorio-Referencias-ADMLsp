@@ -4500,8 +4500,8 @@ body.is-show .sheet__copy { display: none; }
 @media (prefers-reduced-motion: reduce) { .form__err { animation: none; } }
 
 /* ===== Relato de la ficha (js/tale.js): entradilla e índice vivo de capítulos unidos por un hilo ===== */
-.tale__lead { max-width: 30ch; font: 300 clamp(1.35rem, 1.05rem + 1.3vw, 2.15rem) / 1.22 var(--f-display); letter-spacing: -0.03em; color: var(--c-ink); text-wrap: balance; }
-.tale__sub { max-width: 66ch; margin-top: var(--sp-3); }
+.tale__lead { font: 300 clamp(1.35rem, 1.05rem + 1.3vw, 2.15rem) / 1.22 var(--f-display); letter-spacing: -0.03em; color: var(--c-ink); text-wrap: pretty; }
+.tale__sub { margin-top: var(--sp-3); }
 /* Tres tamaños en toda la vista: titular, título de capítulo y texto. Lo demás se distingue por color y espacio */
 .tale__sub, .tale__t small, .tale__in { font: 400 1rem/1.65 var(--f-body); letter-spacing: 0; color: var(--c-ink-2); }
 .tview mark { background: none; color: var(--c-accent); }
@@ -4530,10 +4530,14 @@ body.is-show .sheet__copy { display: none; }
 .tale__b { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0; transition: grid-template-rows 0.5s var(--ease-out), opacity 0.35s, visibility 0s 0.5s; }
 .tale__b > div { overflow: hidden; min-height: 0; }
 .is-open > .tale__b { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition: grid-template-rows 0.5s var(--ease-out), opacity 0.5s 0.12s, visibility 0s; }
-.tale__in { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); max-width: 68ch; padding: 2px 0 var(--sp-5); }
+.tale__in { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); padding: 2px 0 var(--sp-5); }
 .tale__say { color: var(--c-ink); text-wrap: pretty; }
 .tale__text { display: grid; gap: var(--sp-4); text-wrap: pretty; }
 .tale__intro { margin-bottom: -4px; color: var(--c-ink); }
+/* Párrafos justificados, con las palabras partidas por sílabas (js/tale.js → soft) para no abrir huecos; en columnas
+   estrechas (móvil) y en las listas, a la izquierda y sin guiones */
+.tview { hyphens: none; }
+@container tview (min-width: 561px) { .tale__sub, .tale__say, .tale__text p { text-align: justify; hyphens: manual; } }
 /* «Nombre: texto»: ficha técnica, nombre a la izquierda y explicación a la derecha */
 .tale__spec { margin: 0; border-top: var(--stroke) solid var(--c-line-strong); }
 .tale__spec div { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: 2px var(--sp-5); padding: 11px 0; border-bottom: var(--stroke) solid var(--c-line); }

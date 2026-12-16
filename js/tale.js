@@ -40,21 +40,38 @@ function blocksOf(text) {
   return out.map((b) => (b.items && !b.items.length ? { p: b.intro } : b));
 }
 
+/**
+ * Puntos por los que se puede partir una palabra al justificar (guiones opcionales, invisibles si no hacen falta).
+ * Se calculan aquí porque muchos navegadores no traen diccionario español. Solo palabras de 8 letras o más en
+ * minúscula: ni nombres propios ni siglas. Nunca deja menos de tres letras a un lado.
+ */
+const SHY = '\u00AD', PAIR = /^(?:[pbtdcgfk]r|[pbcgf]l|ll|rr|ch)$/;
+export const soft = (text) => text.replace(/(?<![\p{L}\p{N}])[a-záéíóúüñ]{8,}(?![\p{L}\p{N}])/gu, (w) => {
+  const cuts = [];
+  for (const m of w.matchAll(/(?<=[aeiouáéíóúü])[^aeiouáéíóúü]+(?=[aeiouáéíóúü])/g)) {
+    const c = m[0], n = c.length;
+    // El grupo que se lleva la sílaba siguiente: una consonante, o dos inseparables (pr, bl, ll…)
+    const at = m.index + (n > 1 && PAIR.test(c.slice(-2)) ? n - 2 : n - 1);
+    if (at >= 3 && w.length - at >= 3) cuts.push(at);
+  }
+  return cuts.reduceRight((t, at) => t.slice(0, at) + SHY + t.slice(at), w);
+});
+
 /** Resalta en el texto las tecnologías de la referencia, con o sin «ArcGIS» delante (la primera vez en cada capítulo). */
 function marker(techs) {
   const names = [...new Set((techs || []).map((t) => String(t).replace(/^(arcgis|esri)\s+/i, '').trim()).filter((t) => t.length > 2))].sort((a, b) => b.length - a.length);
   const re = names.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:ArcGIS\\s+)?(?:${names.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*')).join('|')})(?![\\p{L}\\p{N}])`, 'giu') : null;
   return (seen) => (t) => {
-    if (!re) return esc(t);
+    if (!re) return soft(esc(t));
     let out = '', at = 0;
     for (const m of t.matchAll(re)) {
       const k = same(m[0]);
       if (seen.has(k)) continue;
       seen.add(k);
-      out += `${esc(t.slice(at, m.index))}<mark>${esc(m[0])}</mark>`;
+      out += `${soft(esc(t.slice(at, m.index)))}<mark>${esc(m[0])}</mark>`;
       at = m.index + m[0].length;
     }
-    return out + esc(t.slice(at));
+    return out + soft(esc(t.slice(at)));
   };
 }
 
@@ -114,7 +131,7 @@ export function taleHtml(r, get, config = {}) {
     <div class="tview" hidden>
       <button type="button" class="tview__back mono" data-taleback><i aria-hidden="true">←</i> Volver a la ficha</button>
       <header class="tview__h"><h3 class="eyebrow" tabindex="-1">${esc(r.title)}</h3>
-        ${lead ? `<p class="tale__lead">${esc(first)}</p>${rest.length ? `<p class="tale__sub">${esc(rest.join(' '))}</p>` : ''}` : ''}</header>
+        ${lead ? `<p class="tale__lead">${esc(first)}</p>${rest.length ? `<p class="tale__sub">${soft(esc(rest.join(' ')))}</p>` : ''}` : ''}</header>
       ${list.length ? `<ol class="tale${list.length === 1 ? ' is-one' : ''}">${list.map((c, k) => `
         <li class="tale__ch${k ? '' : ' is-open'}">
           <button type="button" class="tale__t" aria-expanded="${!k}" aria-controls="tale${k}"><em class="mono">${String(k + 1).padStart(2, '0')}</em>
@@ -132,6 +149,8 @@ export function taleLive(root, scroller) {
   root.classList.remove('is-tale');
   const link = $('[data-taleopen]', root), view = $('.tview', root);
   if (!link) return;
+  // Al copiar, el texto va sin los guiones opcionales
+  view.addEventListener('copy', (e) => { const t = String(getSelection()); if (t.includes(SHY)) { e.clipboardData.setData('text/plain', t.replaceAll(SHY, '')); e.preventDefault(); } });
   const mobile = () => scroller.scrollHeight > scroller.clientHeight + 2;
   let was = [0, 0];
   link.addEventListener('click', () => {
