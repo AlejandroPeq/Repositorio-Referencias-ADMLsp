@@ -207,6 +207,7 @@ Los adjuntos de cada referencia se clasifican por su tipo: imágenes (JPG, PNG, 
 - El medio ocupa toda la sección izquierda de la ficha, con los controles flotando encima. Al mover el cursor se desplaza el encuadre; «Encajar» (`A`) lo muestra entero.
 - Se pasa de un medio a otro con las flechas laterales o del teclado, la rueda, deslizando o desde la tira de miniaturas. Las pestañas separan imágenes y vídeos.
 - Imágenes: lupa (clic o `Z`) con zoom hacia el cursor y desplazamiento.
+- **Copiar imagen**: el botón «Copiar» del visor (o `Ctrl+C` / `Cmd+C` si no hay texto seleccionado) lleva la imagen a la vista al portapapeles, entera y sin el recorte del visor, para pegarla en un documento, un correo o un chat. Se copia en PNG, el formato que aceptan todos los portapapeles, con 2.560 px como máximo en su lado mayor (`COPY_MAX` en `js/media.js`). No aparece en los vídeos ni en las referencias sin imágenes, y necesita HTTPS (o localhost). La imagen se descarga con el token en un POST, nunca en la dirección. En móvil es un botón de solo icono.
 - Vídeos: arrancan solos y en silencio como portada viva; al pulsar se ven con sonido desde el principio (`Espacio` pausa). La línea de tiempo es una tira de fotogramas del propio vídeo: se pulsa o se arrastra sobre ella para saltar.
 - `F` amplía el visor a toda la ficha; `Esc` cierra lupa, ampliación y ficha, por ese orden.
 

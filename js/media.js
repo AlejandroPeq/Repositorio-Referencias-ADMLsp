@@ -3,16 +3,36 @@
 //    grande, el botón «Ampliar» (o «Encajar») se enfatiza para invitar a verlo completo. Lo que elija
 //    la persona (encajar o rellenar, la lupa) se mantiene al pasar de un adjunto a otro.
 //  · Las pestañas separan imágenes y vídeos.
-//  · Imágenes: lupa con zoom hacia el cursor y desplazamiento.
+//  · Imágenes: lupa con zoom hacia el cursor y desplazamiento. «Copiar» lleva la imagen al portapapeles.
 //  · Vídeos: arrancan solos y en silencio, como una portada viva. Una tira de fotogramas hace de
 //    línea de tiempo: se pulsa o se arrastra sobre ella para saltar. Al pulsar el vídeo, suena desde el principio.
 import { esc } from './app.js';
+import { imageBlob } from './data.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const clock = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––');
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const LABEL = { all: 'Todo', image: 'Imágenes', video: 'Vídeos' };
 const FRAMES = 12;
+const COPY_MAX = 2560; // lado mayor, en píxeles, de la imagen copiada: nítida en un documento sin hacerlo enorme
+const canCopy = Boolean(navigator.clipboard?.write && window.ClipboardItem);
+
+// Los portapapeles solo garantizan PNG: cualquier formato (JPG, WebP, SVG…) se convierte antes de copiar
+async function toPng(blob) {
+  const img = new Image(), url = URL.createObjectURL(blob);
+  try {
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth || 1600, h = img.naturalHeight || 1000, k = Math.min(1, COPY_MAX / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k));
+    c.height = Math.max(1, Math.round(h * k));
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise((ok, ko) => { c.toBlob((b) => (b ? ok(b) : ko(new Error('No se pudo convertir la imagen'))), 'image/png'); });
+  } finally { URL.revokeObjectURL(url); }
+}
 
 export class MediaViewer {
   /**
@@ -29,10 +49,11 @@ export class MediaViewer {
       <button type="button" class="mv__arrow mv__arrow--prev" data-step="-1" aria-label="Medio anterior"><i></i></button>
       <button type="button" class="mv__arrow mv__arrow--next" data-step="1" aria-label="Medio siguiente"><i></i></button>
       <button type="button" class="mv__sound mono" data-act="sound">Pulsa para verlo con sonido</button>
-      <p class="mv__hint mono" aria-hidden="true"></p>
+      <p class="mv__hint mono" role="status" aria-hidden="true"></p>
       <div class="mv__top">
         <div class="mv__tabs" role="group" aria-label="Tipo de medio"></div>
         <span class="mv__count mono" aria-live="polite"></span>
+        <button type="button" class="mv__tool mv__copy mono" data-act="copy" title="Copiar la imagen para pegarla en un documento o correo (Ctrl+C)" aria-label="Copiar imagen" hidden><span>Copiar</span></button>
         <button type="button" class="mv__tool mono" data-act="fit" title="Ver el medio entero o rellenar el visor (A)">Encajar</button>
         <button type="button" class="mv__tool mono" data-act="zoom" title="Lupa (Z)">Lupa</button>
         <button type="button" class="mv__tool mono" data-act="wide" title="Ampliar el visor (F)">Ampliar</button>
@@ -59,7 +80,7 @@ export class MediaViewer {
       stage: q('.mv__stage'), tabs: q('.mv__tabs'), count: q('.mv__count'), hint: q('.mv__hint'), kind: q('.mv__kind'),
       name: q('.mv__name'), vc: q('.mv__vc'), time: q('.mv__time'), rail: q('.mv__rail'), film: q('.mv__film'),
       frames: q('.mv__frames'), peek: q('.mv__peek'), fitBtn: q('[data-act="fit"]'), zoomBtn: q('[data-act="zoom"]'),
-      muteBtn: q('[data-act="mute"]'),
+      muteBtn: q('[data-act="mute"]'), copyBtn: q('[data-act="copy"]'),
     });
     this.items = [];
     this.view = [];
@@ -140,6 +161,13 @@ export class MediaViewer {
   key(e) {
     const many = this.view.length > 1, k = e.key.toLowerCase();
     if (e.target.matches?.('input, .mv__film')) return false;
+    // Ctrl+C (Cmd+C) copia la imagen, salvo que haya texto seleccionado
+    if (k === 'c' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+      if (this.copyBtn.hidden || !getSelection().isCollapsed) return false;
+      e.preventDefault();
+      if (!e.repeat) this.#copy();
+      return true;
+    }
     if (e.key === 'ArrowRight' && many) this.go(this.idx + 1);
     else if (e.key === 'ArrowLeft' && many) this.go(this.idx - 1);
     else if (e.key === ' ' && this.current?.kind === 'video') this.#play();
@@ -209,6 +237,8 @@ export class MediaViewer {
     this.root.classList.toggle('is-empty', Boolean(m.placeholder));
     this.zoomBtn.hidden = !this.#zoomable();
     this.fitBtn.hidden = Boolean(m.placeholder);
+    this.copyBtn.hidden = !canCopy || !this.#zoomable();
+    this.#copyState('');
     this.slides.forEach((s, k) => s.classList.toggle('is-active', k === this.idx));
     [...this.rail.children].forEach((b, k) => b.setAttribute('aria-current', String(k === this.idx)));
     const th = this.rail.children[this.idx];
@@ -242,7 +272,37 @@ export class MediaViewer {
     this.muteBtn.setAttribute('aria-pressed', String(!v.muted));
   }
 
-  #hint(text) {
+  // Copia la imagen a la vista, entera (sin el recorte ni la lupa del visor). El resultado se dice en el propio
+  // visor: los avisos de la página quedan por debajo de la ficha.
+  async #copy() {
+    const m = this.current;
+    if (this.copying || !m || this.copyBtn.hidden) return;
+    this.copying = true;
+    this.#copyState('busy');
+    let ok = false;
+    try {
+      // El navegador exige pedir el portapapeles en el mismo clic: se le entrega la promesa, no la imagen ya lista
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': imageBlob(m).then(toPng) })]);
+      ok = true;
+    } catch (e) { console.warn('No se pudo copiar la imagen:', e?.message || e); }
+    this.copying = false;
+    if (this.current !== m) { this.#copyState(''); return; } // ya se está viendo otro medio
+    this.#copyState(ok ? 'ok' : 'err');
+    this.#hint(ok ? 'Imagen copiada · pégala donde quieras' : 'No se ha podido copiar la imagen', true);
+    this.copyT = setTimeout(() => this.#copyState(''), 2400);
+  }
+
+  #copyState(s) {
+    clearTimeout(this.copyT);
+    this.copyBtn.dataset.state = s;
+    this.copyBtn.setAttribute('aria-busy', String(s === 'busy'));
+    this.copyBtn.firstElementChild.textContent = { busy: 'Copiando', ok: 'Copiada', err: 'Error' }[s] || 'Copiar';
+  }
+
+  // msg: respuesta a una acción (se lee en voz alta y se muestra también en móvil)
+  #hint(text, msg = false) {
+    this.hint.classList.toggle('is-msg', msg);
+    this.hint.setAttribute('aria-hidden', String(!msg));
     this.hint.textContent = text;
     this.hint.classList.remove('is-on');
     if (!text) return;
@@ -325,6 +385,7 @@ export class MediaViewer {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'zoom') this.#zoom(!this.zoom.on);
     if (act === 'fit') this.#fit(!this.fit);
+    if (act === 'copy') this.#copy();
     if (act === 'wide') this.onWide?.();
     if (act === 'play') this.#play();
     if (act === 'sound') this.#engage();

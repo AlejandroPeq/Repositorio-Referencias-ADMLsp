@@ -519,6 +519,19 @@ export async function openDoc(doc) {
   return URL.createObjectURL(blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' }));
 }
 
+/**
+ * Descarga una imagen adjunta para copiarla. Como en openDoc, el token va en el cuerpo de un POST: se quita de la
+ * dirección que usa la etiqueta <img>.
+ */
+export async function imageBlob(m) {
+  const u = new URL(m.url, location.href), t = u.searchParams.get('token');
+  u.searchParams.delete('token');
+  const r = await fetch(u, t ? { method: 'POST', body: new URLSearchParams({ token: t }) } : {});
+  const blob = r.ok ? await r.blob() : null;
+  if (!blob || /json|html/i.test(blob.type)) throw new Error('No se pudo descargar la imagen');
+  return blob;
+}
+
 /** Elimina adjuntos (imágenes, vídeos o PDF) de una referencia. */
 export async function removeImages(id, attachmentIds) {
   const { layer, source } = await loadReferences();
