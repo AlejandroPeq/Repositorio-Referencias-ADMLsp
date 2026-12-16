@@ -77,7 +77,7 @@ const slat = (r, k, open) => `
       <span class="slat__meta mono">${[pad(k + 1), r.sector, r.year, mediaTag(r)].filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
       ${starTag(r)}<h2>${esc(r.title)}</h2>
       <p>${esc([r.client, r.city].filter(Boolean).join(' · '))}</p>
-      <ul class="tags">${r.technologies.slice(0, 4).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <ul class="slat__tech">${r.technologies.map((t) => `<li>${esc(t)}</li>`).join('')}${r.technologies.length > 1 ? '<li class="slat__more" hidden></li>' : ''}</ul>
       <span class="slat__go mono">Ver ficha →</span>
     </span>
   </a>`;
@@ -115,7 +115,26 @@ function render() {
   }
   deck.innerHTML = html;
   smooth(deck);
+  techLine();
 }
+
+// Tecnologías de cada lámina en una sola línea: las que caben enteras y «+N» con el resto
+function techLine() {
+  const rows = $$('.slat__tech', deck).map((ul) => ({ ul, more: $('.slat__more', ul), items: $$('li:not(.slat__more)', ul) })).filter((x) => x.more);
+  rows.forEach(({ more, items }) => { items.forEach((li) => { li.hidden = false; }); more.textContent = `+${items.length}`; more.hidden = false; });
+  rows.forEach((x) => { x.max = x.ul.clientWidth; x.plus = x.more.offsetWidth; x.w = x.items.map((li) => li.offsetWidth); }); // se mide todo antes de ocultar nada
+  rows.forEach(({ more, items, max, plus, w }) => {
+    let n = items.length, sum = w.reduce((a, b) => a + b, 0);
+    while (n > 1 && sum + (n < items.length ? plus : 0) > max) sum -= w[--n];
+    items.forEach((li, k) => { li.hidden = k >= n; });
+    more.hidden = n === items.length;
+    more.textContent = `+${items.length - n}`;
+    more.title = items.slice(n).map((li) => li.textContent).join(' · ');
+  });
+}
+document.fonts?.ready.then(techLine);
+let techT;
+addEventListener('resize', () => { clearTimeout(techT); techT = setTimeout(techLine, 150); });
 
 // Carga suave de las portadas: la imagen no se enseña hasta estar descargada y decodificada entera
 // (nunca se ve rellenándose a trozos); mientras, la lámina muestra un brillo de espera. Si falla, el dibujo de respaldo.

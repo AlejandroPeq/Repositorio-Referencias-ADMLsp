@@ -18,6 +18,18 @@ let locale = 'es-ES';
 // Formato numérico único: punto para los miles (también en cifras de cuatro dígitos) y coma para los decimales
 export const fmt = (n, opts) => new Intl.NumberFormat(locale, { useGrouping: 'always', ...opts }).format(n);
 
+// --- Barra de filtros (Referencias, Mis referencias e Insights): al quedar fijada bajo el menú se marca
+// con is-docked y el CSS la funde con él. En móvil no se fija (position: static), así que nunca se marca.
+{
+  const bar = $('.filters, .ibar'), nav = $('.nav');
+  if (bar && nav && !EMBED) {
+    const sync = () => bar.classList.toggle('is-docked', bar.offsetHeight > 0 && Math.abs(bar.getBoundingClientRect().top - nav.offsetHeight) < 1 && getComputedStyle(bar).position === 'sticky');
+    addEventListener('scroll', sync, { passive: true });
+    addEventListener('resize', sync);
+    new ResizeObserver(sync).observe(bar); // también al mostrarse u ocultarse
+  }
+}
+
 // --- Cambio de página suavizado. La página que se va se funde antes de navegar y la que llega entra
 // con un fundido (css: page-in). Vale para cualquier enlace interno y para go(url).
 const LEAVE_MS = 300;

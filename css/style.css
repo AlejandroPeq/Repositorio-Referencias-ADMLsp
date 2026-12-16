@@ -631,7 +631,7 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 .refs__head { display: grid; gap: var(--sp-4); }
 .filters {
   position: sticky;
-  top: calc(var(--nav-h) + var(--sp-3));
+  top: var(--nav-h);
   z-index: 5;
   display: grid;
   grid-template-columns: minmax(200px, 1.1fr) 2fr auto auto auto;
@@ -707,6 +707,13 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 .slat__body p { color: var(--c-ink-2); max-width: 52ch; }
 .slat__meta span + span::before { content: " · "; color: var(--c-ink-3); }
 .slat__meta span:first-child { color: var(--c-accent); }
+/* Tecnologías en una línea: nombres seguidos, sin cápsulas (techLine() oculta los que no caben) */
+.slat__tech { display: flex; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 0.875rem; color: var(--c-ink-2); }
+.slat__tech li { flex: none; }
+.slat__tech li[hidden] { display: none; }
+.slat__tech li + li::before { content: "·"; margin-inline: 0.5em; color: var(--c-accent); }
+.slat__tech .slat__more { color: var(--c-accent); pointer-events: auto; }
+.slat__tech .slat__more::before { content: ""; margin-inline: 0 0.6em; }
 .slat__go { color: var(--c-accent); margin-top: var(--sp-2); }
 
 /* Vista de lista */
@@ -962,7 +969,7 @@ details.data summary:hover { color: var(--c-accent); }
 details.data[open] summary { margin-bottom: var(--sp-2); }
 
 /* Barra fija: pestañas por concepto a la izquierda, filtros a la derecha */
-.ibar { position: sticky; top: calc(var(--nav-h) + var(--sp-3)); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-5); padding: var(--sp-2); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--c-bg-2) 80%, transparent); }
+.ibar { position: sticky; top: var(--nav-h); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-5); padding: var(--sp-2); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--c-bg-2) 80%, transparent); }
 .tabs { position: relative; display: flex; flex-wrap: wrap; gap: 2px; }
 .tabs button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--sp-2); height: 38px; padding: 0 var(--sp-4); border-radius: var(--radius-pill); font: 500 var(--fs-micro) var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink-2); white-space: nowrap; transition: color var(--dur-2); }
 .tabs button:hover { color: var(--c-ink); }
@@ -4601,3 +4608,24 @@ body:has(.sheet[open]) { overflow: hidden; }
 .mv.is-focus .mv__top, .mv.is-focus .mv__bottom, .mv.is-focus .mv__arrow { display: none; }
 .sheet[open]:has(.mv.is-focus) { grid-template-rows: minmax(0, 1fr); }
 .sheet:has(.mv.is-focus) .sheet__bar { display: none; }
+
+/* Barra de filtros fijada al bajar (is-docked, js/app.js): se funde con el menú en una sola superficie, de lado a lado.
+   El fondo común lo pinta la barra, también bajo el menú, que mientras tanto queda transparente: así no hay junta. */
+.filters, .ibar { transition: padding var(--dur-2) var(--ease-out); }
+.is-docked:is(.filters, .ibar) { padding-inline: 0; border-color: transparent; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.is-docked:is(.filters, .ibar)::before {
+  --g: var(--gutter);
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--nav-h) - var(--stroke)) calc(-1 * var(--g)) 0;
+  z-index: -1;
+  border-bottom: var(--stroke) solid var(--c-line-strong);
+  background: color-mix(in srgb, var(--c-bg) 84%, transparent);
+  backdrop-filter: blur(var(--glass-blur));
+  clip-path: polygon(0 0, 100% 0, 100% var(--nav-h), 100% var(--nav-h), 100% 100%, 0 100%, 0 var(--nav-h), 0 var(--nav-h));
+  animation: dock-in 0.4s var(--ease-out);
+  pointer-events: none;
+}
+@keyframes dock-in { from { background: color-mix(in srgb, var(--c-bg) 55%, transparent); clip-path: polygon(0 0, 100% 0, 100% var(--nav-h), calc(100% - var(--g)) var(--nav-h), calc(100% - var(--g)) 100%, var(--g) 100%, var(--g) var(--nav-h), 0 var(--nav-h)); } }
+body:has(.is-docked) .nav { border-color: transparent; background: none; backdrop-filter: blur(0); }
+@media (prefers-reduced-motion: reduce) { .filters, .ibar { transition: none; } .is-docked:is(.filters, .ibar)::before { animation: none; } }
