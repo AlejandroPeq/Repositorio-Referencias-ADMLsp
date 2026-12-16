@@ -500,11 +500,13 @@ async function start() {
       return !w || (Boolean(w.c) && (w.re.test(String(r.attrs[w.c.name] ?? '')) || w.re.test(String(r.rawAttrs?.[w.c.name] ?? ''))));
     };
     const aliasOf = (key) => { const f = dataFields.find((x) => x.name.toLowerCase() === key); return f?.alias || f?.name || key; };
+    // Tener alguna imagen o vídeo propio cuenta como un campo más
+    const ownMedia = (r) => r.media.some((m) => !m.generated), MEDIA = 'Imágenes o vídeos';
     const recs = items.map((r) => {
       const need = dataFields.filter((f) => applies(r, f));
       const missing = need.filter((f) => !filledIn(r, f));
-      const done = need.length - missing.length;
-      return { r, need: need.length, done, pc: need.length ? done / need.length : 1, missing: missing.map((f) => f.alias || f.name),
+      const pic = ownMedia(r), total = need.length + 1, done = need.length - missing.length + Number(pic);
+      return { r, need: total, done, pc: done / total, missing: [...missing.map((f) => f.alias || f.name), ...(pic ? [] : [MEDIA])],
         needF: new Set(need.map((f) => f.name.toLowerCase())), missF: new Set(missing.map((f) => f.name.toLowerCase())), fb: fbField ? r.attrs[fbField.name] : null };
     }).sort((a, b) => a.pc - b.pc || a.r.title.localeCompare(b.r.title));
     const pcMean = recs.length ? recs.reduce((t, x) => t + x.pc, 0) / recs.length : 0;
@@ -514,7 +516,7 @@ async function start() {
     const rates = dataFields.map((f) => {
       const ap = items.filter((r) => applies(r, f)), d = ap.filter((r) => filledIn(r, f)).length;
       return { key: f.name.toLowerCase(), label: f.alias || f.name, n: ap.length, d, v: ap.length ? d / ap.length : null };
-    }).filter((x) => x.n > 0);
+    }).concat(items.length ? [{ key: '', label: MEDIA, n: items.length, d: items.filter(ownMedia).length, v: items.filter(ownMedia).length / items.length }] : []).filter((x) => x.n > 0);
     const zeroF = rates.filter((x) => x.v === 0).length, fullF = rates.filter((x) => x.v === 1).length;
     // Bloques: las secciones del Editor (config.json → editor.sections); la ubicación cuenta también el punto y
     // el bloque de imágenes y vídeos, si tiene alguno propio
@@ -523,12 +525,11 @@ async function start() {
     const placedF = new Set(BLOCKS.flatMap((b) => b.names)), looseF = [...known].filter((x) => !placedF.has(x));
     if (looseF.length) { const at = BLOCKS.findIndex((b) => b.kind === 'media'); BLOCKS.splice(at < 0 ? BLOCKS.length : at, 0, { name: 'Otros datos', kind: '', names: looseF }); }
     const blocks = BLOCKS.filter((b) => b.names.length || b.kind === 'media' || b.kind === 'location');
-    const ownMedia = (r) => r.media.some((m) => !m.generated);
     const blockOf = (x, b) => {
       const need = b.names.filter((k) => x.needF.has(k)), miss = need.filter((k) => x.missF.has(k)).map(aliasOf);
       let total = need.length, done = need.length - miss.length;
       if (b.kind === 'location') { total++; if (Number.isFinite(x.r.lon)) done++; else miss.push('Punto en el mapa'); }
-      if (b.kind === 'media') { total++; if (ownMedia(x.r)) done++; else miss.push('Imágenes o vídeos'); }
+      if (b.kind === 'media') { total++; if (ownMedia(x.r)) done++; else miss.push(MEDIA); }
       return { n: total, d: done, v: total ? done / total : null, miss };
     };
     const refLink = (r) => (document.body.classList.contains('is-editor') ? `editor.html#ref=${encodeURIComponent(r.id)}` : `referencias.html#ref=${encodeURIComponent(r.id)}`);
@@ -539,12 +540,12 @@ async function start() {
       { name: 'Por completar', range: '0 – 49 %', k: 0, test: (v) => v < 0.5 },
     ].map((b) => ({ ...b, list: recs.filter((x) => b.test(x.pc)) }));
     // Indicadores del dato (en el panel del grado general): proporciones sobre las referencias filtradas
-    const nLoc = items.filter((r) => Number.isFinite(r.lon)).length, nMedia = items.filter((r) => r.media.some((m) => !m.generated)).length;
+    const nLoc = items.filter((r) => Number.isFinite(r.lon)).length, nMedia = items.filter(ownMedia).length;
     const nFull = recs.filter((x) => x.pc >= 0.8).length, nFb = fbField ? items.filter((r) => fbKind(r.attrs[fbField.name]) === 'done').length : 0;
     if (show('pQScore', recs.length > 0 && dataFields.length > 0)) {
       const of = (n) => `<b>${fmt(n)}</b><small>de ${fmt(items.length)}</small>`;
       const IND = [
-        { label: 'Campos que cuentan', n: `<b>${fmt(dataFields.length)}</b>` },
+        { label: 'Campos que cuentan', n: `<b>${fmt(dataFields.length + 1)}</b>` },
         { label: 'Campos vacíos', n: `<b>${fmt(empties)}</b>` },
         { label: 'Campos completos en todas', n: `<b>${fmt(fullF)}</b><small>de ${fmt(rates.length)}</small>`, v: fullF / Math.max(1, rates.length) },
         { label: 'Campos sin ningún dato', n: `<b>${fmt(zeroF)}</b><small>de ${fmt(rates.length)}</small>`, v: zeroF / Math.max(1, rates.length), warn: true },

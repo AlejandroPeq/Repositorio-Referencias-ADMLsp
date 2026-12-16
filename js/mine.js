@@ -170,10 +170,11 @@ async function start() {
   // (los que dependen de otro, insights.quality.when, solo cuentan si se cumple su condición; los de optional, nunca)
   const WHEN = config.insights?.quality?.when || {};
   const FORM = formFields(layer?.all || [], config.insights?.quality?.optional);
-  rows.forEach((x) => { x.fill = fillOf(x.r.rawAttrs || x.r.attrs || {}, FORM, WHEN); });
+  const hasMedia = (r) => Boolean(r.images?.length || r.videos?.length); // cuenta como un campo más
+  rows.forEach((x) => { x.fill = fillOf(x.r.rawAttrs || x.r.attrs || {}, FORM, WHEN, hasMedia(x.r)); });
   // Pendientes (js/pending.js): de las referencias que ha dado de alta cada persona. Los propios se guardan
   // para el contador del menú.
-  const pendRows = (list) => list.map((x) => ({ id: x.id, title: x.title, sub: x.client, state: x.state, attrs: x.r.rawAttrs || x.r.attrs || {} }));
+  const pendRows = (list) => list.map((x) => ({ id: x.id, title: x.title, sub: x.client, state: x.state, media: hasMedia(x.r), attrs: x.r.rawAttrs || x.r.attrs || {} }));
   const pendFor = (list) => pendingOf(pendRows(list), { fields: layer?.all || [], config, now });
   if (session.user?.username) storePending(session.user.username, pendFor(rows.filter((x) => creatorOf(x) === session.user.username)));
   const lvItem = (x) => ({ role: x.role, client: x.client, fill: x.fill, media: (x.r.images?.length || 0) + (x.r.videos?.length || 0), ai: x.ai.is, fb: x.fbDone, rating: x.rating });

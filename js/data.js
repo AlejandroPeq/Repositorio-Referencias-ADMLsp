@@ -415,10 +415,17 @@ async function trackingParts() {
   if (!creator) throw new Error('El servicio no registra quién da de alta cada referencia');
   return { layer, admin, lyrAdmin: `${admin}/${idx}`, tracking: info.editorTrackingInfo || {}, creator };
 }
+/** Identificadores de las referencias que tienen alguna imagen o vídeo. undefined si no se puede saber. */
+async function withMedia(url, info, where) {
+  if (!info.hasAttachments) return undefined;
+  const j = await rest(`${url}/queryAttachments`, { definitionExpression: where, returnUrl: false }, new URLSearchParams()).catch(() => null);
+  if (!j || j.exceededTransferLimit) return undefined;
+  return new Set((j.attachmentGroups || []).filter((g) => g.attachmentInfos.some((a) => /^(image|video)$/.test(mediaKind(a.contentType, a.name)))).map((g) => g.parentObjectId));
+}
 /**
  * Referencias que ha dado de alta una persona (campo Creator), leídas de la capa editable sin tocar la caché
  * ni la fuente de la página. Para el contador de pendientes del menú (js/pending.js).
- * Devuelve { fields, rows: [{ id, title, sub, attrs }] }.
+ * Devuelve { fields, rows: [{ id, title, sub, attrs, media }] }.
  */
 export async function createdBy(username) {
   const cfg = await getConfig();
@@ -427,17 +434,18 @@ export async function createdBy(username) {
   const creator = info.editFieldsInfo?.creatorField;
   if (!creator || !username) return { fields: info.fields || [], rows: [] };
   const oid = info.objectIdField || 'OBJECTID';
-  const r = await rest(`${url}/query`, { where: `${creator} = '${String(username).replace(/'/g, "''")}'`, outFields: '*', returnGeometry: 'false' });
+  const where = `${creator} = '${String(username).replace(/'/g, "''")}'`;
+  const [r, media] = await Promise.all([rest(`${url}/query`, { where, outFields: '*', returnGeometry: 'false' }), withMedia(url, info, where)]);
   const get = (a, name) => { const k = Object.keys(a).find((x) => x.toLowerCase() === String(name || '').toLowerCase()); return k ? a[k] : null; };
   return {
     fields: info.fields || [],
-    rows: (r.features || []).map(({ attributes: a }) => ({ id: a[oid], title: get(a, cfg.fields.title) || '', sub: get(a, cfg.fields.client) || '', attrs: a })),
+    rows: (r.features || []).map(({ attributes: a }) => ({ id: a[oid], title: get(a, cfg.fields.title) || '', sub: get(a, cfg.fields.client) || '', media: media?.has(a[oid]), attrs: a })),
   };
 }
 /**
  * Todas las referencias de la capa editable con su control de ediciones (quién y cuándo las dio de alta y las
  * editó por última vez), sin tocar la caché ni la fuente de la página. Para las notificaciones (js/notify.js).
- * Devuelve { fields, rows: [{ id, title, sub, attrs, creator, created, editor, edited }] }.
+ * Devuelve { fields, rows: [{ id, title, sub, attrs, media, creator, created, editor, edited }] }.
  */
 export async function editableRows() {
   const cfg = await getConfig();
@@ -445,12 +453,12 @@ export async function editableRows() {
   const info = await rest(url);
   const ef = info.editFieldsInfo || {};
   const oid = info.objectIdField || 'OBJECTID';
-  const r = await rest(`${url}/query`, { where: '1=1', outFields: '*', returnGeometry: 'false' });
+  const [r, media] = await Promise.all([rest(`${url}/query`, { where: '1=1', outFields: '*', returnGeometry: 'false' }), withMedia(url, info, '1=1')]);
   const get = (a, name) => { const k = Object.keys(a).find((x) => x.toLowerCase() === String(name || '').toLowerCase()); return k ? a[k] : null; };
   return {
     fields: info.fields || [],
     rows: (r.features || []).map(({ attributes: a }) => ({
-      id: a[oid], title: get(a, 'titulo_corto') || get(a, cfg.fields.title) || '', sub: get(a, cfg.fields.client) || '', attrs: a,
+      id: a[oid], title: get(a, 'titulo_corto') || get(a, cfg.fields.title) || '', sub: get(a, cfg.fields.client) || '', media: media?.has(a[oid]), attrs: a,
       creator: ef.creatorField ? a[ef.creatorField] || '' : '', created: ef.creationDateField ? Number(a[ef.creationDateField]) || null : null,
       editor: ef.editorField ? a[ef.editorField] || '' : '', edited: ef.editDateField ? Number(a[ef.editDateField]) || null : null,
     })),

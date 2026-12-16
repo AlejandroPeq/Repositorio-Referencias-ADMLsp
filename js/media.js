@@ -4,8 +4,9 @@
 //    la persona (encajar o rellenar, la lupa) se mantiene al pasar de un adjunto a otro.
 //  · Las pestañas separan imágenes y vídeos.
 //  · Imágenes: lupa con zoom hacia el cursor y desplazamiento. «Copiar» lleva la imagen al portapapeles.
-//  · Vídeos: arrancan solos y en silencio, como una portada viva. Una tira de fotogramas hace de
-//    línea de tiempo: se pulsa o se arrastra sobre ella para saltar. Al pulsar el vídeo, suena desde el principio.
+//  · Vídeos: arrancan solos, en bucle y sin sonido. El botón de abajo a la derecha lo activa sin cortar el vídeo y se
+//    mantiene en los demás vídeos de la referencia. Al pulsar el vídeo, se pausa o sigue. Una tira de fotogramas
+//    hace de línea de tiempo: se pulsa o se arrastra sobre ella para saltar.
 import { esc } from './app.js';
 import { imageBlob } from './data.js';
 
@@ -48,7 +49,6 @@ export class MediaViewer {
       <div class="mv__stage"></div>
       <button type="button" class="mv__arrow mv__arrow--prev" data-step="-1" aria-label="Medio anterior"><i></i></button>
       <button type="button" class="mv__arrow mv__arrow--next" data-step="1" aria-label="Medio siguiente"><i></i></button>
-      <button type="button" class="mv__sound mono" data-act="sound">Pulsa para verlo con sonido</button>
       <p class="mv__hint mono" role="status" aria-hidden="true"></p>
       <div class="mv__top">
         <div class="mv__tabs" role="group" aria-label="Tipo de medio"></div>
@@ -65,7 +65,7 @@ export class MediaViewer {
           <div class="mv__vc" hidden>
             <button type="button" class="mv__pp" data-act="play" aria-label="Reproducir o pausar"><i></i></button>
             <span class="mv__time mono">0:00 / 0:00</span>
-            <button type="button" class="mv__tool mono" data-act="mute">Sonido</button>
+            <button type="button" class="mv__tool mv__mute mono" data-act="mute" title="Activar o quitar el sonido (M)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="is-off" d="M16 9.5l5 5M21 9.5l-5 5"/><path class="is-onn" d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a7.8 7.8 0 0 1 0 11"/></svg><span>Activar sonido</span></button>
           </div>
         </div>
         <div class="mv__film" hidden role="slider" tabindex="0" aria-label="Línea de tiempo del vídeo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -90,7 +90,7 @@ export class MediaViewer {
     this.fit = false;
     this.isWide = false;
     this.zoom = { on: false, s: 1, x: 0, y: 0 };
-    this.engaged = new Set(); // vídeos que ya se han visto con sonido
+    this.sound = false; // sin sonido hasta que se active
     this.strips = new Map(); // url → fotogramas ya generados
     this.drag = null;
     this.wheelAt = 0;
@@ -135,7 +135,7 @@ export class MediaViewer {
     this.pause();
     this.items = items.length ? items : [{ kind: 'image', url: fallback, name: 'Sin imágenes ni vídeos adjuntos', placeholder: true }];
     this.filter = 'all';
-    this.engaged.clear();
+    this.sound = false;
     this.wantZoom = false;
     this.#fit(false);
     this.#build();
@@ -170,7 +170,8 @@ export class MediaViewer {
     }
     if (e.key === 'ArrowRight' && many) this.go(this.idx + 1);
     else if (e.key === 'ArrowLeft' && many) this.go(this.idx - 1);
-    else if (e.key === ' ' && this.current?.kind === 'video') this.#play();
+    else if (e.key === ' ' && this.current?.kind === 'video' && !e.target.closest?.('button, a')) this.#play(); // en un botón, Espacio lo pulsa
+    else if (k === 'm' && this.current?.kind === 'video' && !e.ctrlKey && !e.metaKey) this.#mute();
     else if (k === 'z' && this.#zoomable()) this.#zoom(!this.zoom.on);
     else if (k === 'a' && !this.current?.placeholder) this.#fit(!this.fit);
     else if (k === 'f') this.onWide?.();
@@ -200,7 +201,7 @@ export class MediaViewer {
     this.root.classList.toggle('is-single', this.view.length < 2);
     this.stage.innerHTML = this.view.map((m, k) => (m.kind === 'video'
       ? `<figure class="mv__slide" data-k="${k}" data-kind="video">
-           <video src="${esc(m.url)}#t=0.1" preload="metadata" playsinline muted loop></video>
+           <video src="${esc(m.url)}#t=0.1" preload="auto" playsinline muted loop></video>
            <span class="mv__err mono">Este navegador no puede reproducir el formato del vídeo</span>
          </figure>`
       : `<figure class="mv__slide" data-k="${k}" data-kind="image" style="--src:url('${esc(m.url)}')">
@@ -246,10 +247,7 @@ export class MediaViewer {
 
     this.film.hidden = !video;
     if (video) {
-      const v = this.video();
-      // Portada viva: el vídeo arranca solo y en silencio hasta que se pide el sonido
-      if (!this.engaged.has(this.idx)) { v.muted = true; v.loop = true; }
-      if (!calm.matches) v.play().catch(() => {});
+      this.#auto();
       this.#strip(m.url);
     }
     this.#hint(m.placeholder || video ? '' : 'Pulsa para abrir la lupa');
@@ -260,7 +258,6 @@ export class MediaViewer {
   #controls() {
     const v = this.video();
     this.vc.hidden = !v;
-    this.root.classList.toggle('is-ambient', Boolean(v) && !this.engaged.has(this.idx));
     this.root.classList.toggle('is-playing', Boolean(v) && !v.paused);
     if (!v) return;
     const d = v.duration, p = Number.isFinite(d) && d > 0 ? v.currentTime / d : 0;
@@ -268,7 +265,7 @@ export class MediaViewer {
     this.film.setAttribute('aria-valuenow', Math.round(p * 100));
     this.film.setAttribute('aria-valuetext', `${clock(v.currentTime)} de ${clock(d)}`);
     this.time.textContent = `${clock(v.currentTime)} / ${clock(d)}`;
-    this.muteBtn.textContent = v.muted ? 'Sin sonido' : 'Sonido';
+    this.muteBtn.lastElementChild.textContent = v.muted ? 'Activar sonido' : 'Quitar sonido';
     this.muteBtn.setAttribute('aria-pressed', String(!v.muted));
   }
 
@@ -377,7 +374,7 @@ export class MediaViewer {
   // --- Interacción ----------------------------------------------------------
   #click(e) {
     const f = e.target.closest('[data-f]');
-    if (f && f.dataset.f !== this.filter) { this.pause(); this.filter = f.dataset.f; this.engaged.clear(); this.#build(); return; }
+    if (f && f.dataset.f !== this.filter) { this.pause(); this.filter = f.dataset.f; this.#build(); return; }
     const th = e.target.closest('.mv__rail [data-k]');
     if (th) { this.go(Number(th.dataset.k)); return; }
     const step = e.target.closest('[data-step]');
@@ -388,8 +385,7 @@ export class MediaViewer {
     if (act === 'copy') this.#copy();
     if (act === 'wide') this.onWide?.();
     if (act === 'play') this.#play();
-    if (act === 'sound') this.#engage();
-    if (act === 'mute') { const v = this.video(); if (v) { v.muted = !v.muted; this.engaged.add(this.idx); this.#controls(); } }
+    if (act === 'mute') this.#mute();
   }
 
   #down(e) {
@@ -422,7 +418,7 @@ export class MediaViewer {
   #tap(e) {
     const m = this.current;
     if (m.placeholder) return;
-    if (m.kind === 'video') { this.engaged.has(this.idx) ? this.#play() : this.#engage(); return; }
+    if (m.kind === 'video') { this.#play(); return; }
     if (!this.zoom.on) { this.#zoom(true); return; }
     this.#zoomAt(e.clientX, e.clientY, this.zoom.s > 1.05 ? 1 : 2.6);
   }
@@ -438,15 +434,24 @@ export class MediaViewer {
   }
 
   // --- Vídeo ----------------------------------------------------------------
-  // Pasa de portada silenciosa a reproducción con sonido desde el principio.
-  #engage() {
+  // Arranca solo. Si el navegador no deja empezar con sonido, empieza sin él; si aún no ha cargado, en cuanto pueda.
+  #auto() {
     const v = this.video();
     if (!v) return;
-    this.engaged.add(this.idx);
-    v.loop = false;
-    v.muted = false;
-    v.currentTime = 0;
-    v.play().catch(() => this.slides[this.idx].classList.add('is-error'));
+    v.muted = !this.sound;
+    v.play().catch((e) => {
+      if (v !== this.video()) return;
+      if (e?.name === 'NotAllowedError' && !v.muted) { this.sound = false; v.muted = true; v.play().catch(() => {}); }
+      else if (e?.name === 'AbortError') v.addEventListener('canplay', () => { if (v === this.video() && v.paused) v.play().catch(() => {}); }, { once: true });
+    });
+  }
+
+  #mute() {
+    const v = this.video();
+    if (!v) return;
+    this.sound = v.muted;
+    v.muted = !this.sound;
+    if (this.sound && v.paused) this.#play();
     this.#controls();
   }
 

@@ -6,6 +6,7 @@ import { ParticleField } from './particles.js';
 import { loadReferences, coverFor, artFor, aiLinesOf, openDoc } from './data.js';
 import { MediaViewer } from './media.js';
 import { similar } from './similar.js';
+import { taleHtml, taleLive, taleBack } from './tale.js';
 import { fromLink, collector, presenter } from './collection.js';
 
 // Las referencias exigen sesión. Sin ella se vuelve a la portada, que es la que invita a entrar, y se
@@ -372,7 +373,7 @@ function open(k) {
 
   const facts = [
     ['Cliente', r.client], ['Sector', r.sector], ['Año', r.year], ['Ubicación', [r.city, r.country].filter(Boolean).join(', ')],
-    ['Duración', r.duration ? `${r.duration} meses` : ''], ['Equipo', r.team ? `${r.team} personas` : ''], ['Estado', r.status],
+    ['Duración', r.duration ? `${r.duration} ${Number(r.duration) === 1 ? 'mes' : 'meses'}` : ''], ['Equipo', r.team ? `${r.team} ${Number(r.team) === 1 ? 'persona' : 'personas'}` : ''], ['Estado', r.status],
   ].filter(([, v]) => v !== '' && v !== null && v !== undefined);
   const ai = isAi(r);
   sheet.classList.toggle('is-ai', ai);
@@ -382,7 +383,7 @@ function open(k) {
       ${/^https?:\/\//i.test(r.url) ? `<a class="btn sheet__go" href="${esc(r.url)}" target="_blank" rel="noopener">Ver proyecto <span>↗</span></a>` : ''}</div>
     <h2 id="sheetTitle">${esc(r.title)}</h2>
     ${r.client ? `<p class="sheet__client">${esc(r.client)}</p>` : ''}
-    ${r.description || r.summary ? `<p class="sheet__desc">${esc(r.description || r.summary)}</p>` : ''}
+    ${taleHtml(r, (name) => rawOf(r, name), config)}
     <dl class="facts">${facts.map(([k2, v]) => `<div><dt>${k2}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
     ${progressHtml(r)}
     ${scoresHtml(r)}
@@ -400,6 +401,7 @@ function open(k) {
     sheet.showModal();
   }
   $('#viewer').focus({ preventScroll: true });
+  taleLive($('#info'), $('.sheet__body', sheet));
   if (!SHOW) history.replaceState(null, '', `#ref=${encodeURIComponent(r.id)}`);
   else $('#sheetPos').textContent = `${pad(k + 1)} / ${pad(shown.length)} · ${SHOW.title}`;
   colSheet(r);
@@ -603,6 +605,7 @@ sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (closeDoc()) { e.preventDefault(); return; }
     if (viewer.escape()) e.preventDefault();
+    else if (taleBack($('#info'))) e.preventDefault();
     else if (sheet.classList.contains('is-wide')) { e.preventDefault(); setWide(false); }
     else { e.preventDefault(); closeSheet(); }
     return;

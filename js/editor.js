@@ -409,17 +409,22 @@ async function start() {
   });
   form.addEventListener('input', (e) => { if (e.target.matches?.('.multi__add')) sift(e.target.closest('[data-multi]')); });
 
+  // Adjuntos que tendrá la referencia al guardar, y si hay entre ellos alguna imagen o vídeo (un PDF no basta)
+  const kept = () => [...stored().filter((m) => !gone.has(m.id)), ...queue];
+  const hasMedia = () => kept().some((m) => m.kind !== 'pdf');
   // Progreso de la ficha: campos rellenos sobre los del servicio que cuentan para esta referencia
   function progress() {
-    const all = [...blocks.values()].filter(counts), done = all.filter(filled).length;
-    const pct = all.length ? Math.round((done / all.length) * 100) : 0;
+    // Tener alguna imagen o vídeo cuenta como un campo más
+    const all = [...blocks.values()].filter(counts), pics = steps.some((st) => st.kind === 'media') ? 1 : 0;
+    const total = all.length + pics, done = all.filter(filled).length + (pics && hasMedia() ? 1 : 0);
+    const pct = total ? Math.round((done / total) * 100) : 0;
     const box = $('#prog');
     box.setAttribute('aria-valuenow', pct);
-    box.dataset.tip = `${done} de ${all.length} campos completados · sin contar los opcionales`;
+    box.dataset.tip = `${done} de ${total} campos completados · sin contar los opcionales`;
     box.classList.toggle('is-full', pct === 100);
     $('#progBar').style.width = `${pct}%`;
     $('#progPct').textContent = `${pct} %`;
-    $('#progSay').textContent = pct === 100 ? 'Ficha completa ✦' : pct >= 75 ? `Casi está · faltan ${all.length - done}` : pct >= 45 ? 'Va tomando forma' : pct >= 15 ? 'Buen comienzo' : 'Empieza por lo esencial';
+    $('#progSay').textContent = pct === 100 ? 'Ficha completa ✦' : pct >= 75 ? `Casi está · faltan ${total - done}` : pct >= 45 ? 'Va tomando forma' : pct >= 15 ? 'Buen comienzo' : 'Empieza por lo esencial';
   }
   // Barra de progreso: se pulsa o se arrastra sobre ella; con el teclado, flechas (Mayús: de 10 en 10)
   const pbarSet = (box, v) => {
@@ -549,11 +554,10 @@ async function start() {
       if (need.length) bits.push(`${done}/${need.length}`);
       else if (st.names.length) bits.push('opcional');
       if (st.kind === 'location') bits.push(loc.next || loc.saved ? 'situada' : 'sin situar');
-      if (st.kind === 'media') bits.push(`${stored().filter((m) => !gone.has(m.id)).length + queue.length}`);
+      if (st.kind === 'media') { const n = kept().length; bits.push(`${Number(hasMedia())}/1${n ? ` · ${n}` : ''}`); }
       $('em', tabs[k]).textContent = bits.join(' · ');
-      // El círculo de cada paso se rellena con lo completado (campos, posición o al menos un adjunto)
-      const media = st.kind === 'media' ? stored().filter((m) => !gone.has(m.id)).length + queue.length : 0;
-      const r = need.length ? done / need.length : st.names.length ? 1 : st.kind === 'location' ? Number(Boolean(loc.next || loc.saved)) : st.kind === 'media' ? Number(media > 0) : 0;
+      // El círculo de cada paso se rellena con lo completado (campos, posición o al menos una imagen o vídeo)
+      const r = need.length ? done / need.length : st.names.length ? 1 : st.kind === 'location' ? Number(Boolean(loc.next || loc.saved)) : st.kind === 'media' ? Number(hasMedia()) : 0;
       $('i', tabs[k]).style.setProperty('--r', r.toFixed(3));
       tabs[k].classList.toggle('is-done', r === 1);
     });

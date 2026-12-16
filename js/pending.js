@@ -18,14 +18,18 @@ const pick = (o, name) => { const k = Object.keys(o || {}).find((x) => lc(x) ===
 export const formFields = (all = [], optional = []) => all.filter((f) => !optional.some((n) => lc(n) === lc(f.name)) && f.editable !== false && !/OID|GlobalID|Geometry|Blob|Raster|XML/i.test(f.type)
   && !/^(shape|globalid|creationdate|creator|editdate|editor)/i.test(f.name));
 
-/** Proporción (0–1) de campos rellenos de una ficha frente a los que le aplican (when: insights.quality.when). */
-export function fillOf(attrs, form, when = {}) {
+/**
+ * Proporción (0–1) de campos rellenos de una ficha frente a los que le aplican (when: insights.quality.when).
+ * media: si tiene alguna imagen o vídeo, que cuenta como un campo más; sin el dato (undefined), no se cuenta.
+ */
+export function fillOf(attrs, form, when = {}, media = undefined) {
   const need = form.filter((f) => { const w = when[f.name] || when[lc(f.name)]; return !w || new RegExp(w[1], 'i').test(String(pick(attrs, w[0]) ?? '')); });
-  return need.length ? need.filter((f) => filled(pick(attrs, f.name))).length / need.length : 0;
+  const all = need.length + (media === undefined ? 0 : 1);
+  return all ? (need.filter((f) => filled(pick(attrs, f.name))).length + (media ? 1 : 0)) / all : 0;
 }
 
 /**
- * Pendientes de unas referencias. rows: [{ id, title, sub, attrs }] (attrs con los nombres reales de los campos).
+ * Pendientes de unas referencias. rows: [{ id, title, sub, attrs, media }] (attrs con los nombres reales de los campos; media, si tiene imagen o vídeo).
  * Devuelve [{ id, title, sub, key, label, text, href }], uno por pendiente, en el orden de las reglas.
  */
 export function pendingOf(rows, { fields = [], config = {}, now = Date.now() } = {}) {
@@ -43,7 +47,7 @@ export function pendingOf(rows, { fields = [], config = {}, now = Date.now() } =
   const out = [];
   for (const r of rows) {
     const base = { id: r.id, title: r.title, sub: r.sub || '' };
-    const fill = form.length ? fillOf(r.attrs, form, when) : 1;
+    const fill = form.length ? fillOf(r.attrs, form, when, r.media) : 1;
     if (fill < min) out.push({ ...base, key: 'fill', label: `Ficha al ${Math.round(fill * 100)} %`, text: `Por debajo del ${Math.round(min * 100)} % de campos rellenos`, href: edit(r.id) });
     const fb = String(pick(r.attrs, fbField) ?? '').trim();
     if (has(fbField) && FB.toSend && lc(fb) === lc(FB.toSend)) out.push({ ...base, key: 'fbsend', label: 'Feedback por pedir', text: 'Envía al cliente la petición de valoración', href: edit(r.id, '&paso=feedback') });

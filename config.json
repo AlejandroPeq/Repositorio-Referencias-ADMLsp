@@ -827,6 +827,12 @@
       ],
       "other": "Otras"
     },
+    "story": [
+      {"field": "reto", "label": "Reto"},
+      {"field": "solucion", "label": "Solución"},
+      {"field": "resultado", "label": "Resultado"},
+      {"field": "descripcion", "label": "En detalle"}
+    ],
     "inProgress": "curso|ejecuci|marcha|activ",
     "similar": {
       "_note": "Referencias parecidas al pie de la ficha (js/similar.js): cuántas y cuánto pesa cada cosa compartida.",

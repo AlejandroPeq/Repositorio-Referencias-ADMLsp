@@ -832,13 +832,6 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 @media (hover: none) { .mv__arrow { display: none; } }
 
 /* Vídeo en modo portada: invitación a verlo con sonido */
-.mv__sound { position: absolute; left: 50%; top: 50%; z-index: 3; display: none; align-items: center; gap: var(--sp-3); height: 46px; padding: 0 var(--sp-5) 0 var(--sp-4); border-radius: var(--radius-pill); border: var(--stroke) solid color-mix(in srgb, var(--c-accent) 70%, transparent); background: color-mix(in srgb, var(--c-bg) 62%, transparent); backdrop-filter: blur(12px); font-size: var(--fs-micro); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink); white-space: nowrap; transform: translate(-50%, -50%); transition: background var(--dur-1), color var(--dur-1); }
-.mv__sound::before { content: ""; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent var(--c-accent); }
-.mv__sound::after { content: ""; position: absolute; inset: -7px; border-radius: inherit; border: 1px solid color-mix(in srgb, var(--c-accent) 40%, transparent); animation: mv-pulse 2.4s var(--ease-out) infinite; pointer-events: none; }
-@keyframes mv-pulse { from { transform: scale(0.94); opacity: 1; } to { transform: scale(1.12, 1.4); opacity: 0; } }
-.mv__sound:hover { background: var(--c-accent); color: var(--c-accent-ink); }
-.mv__sound:hover::before { border-left-color: var(--c-accent-ink); }
-.mv.is-ambient .mv__sound { display: inline-flex; }
 
 .mv__hint { position: absolute; left: 50%; top: 68px; z-index: 4; margin: 0; padding: 4px 12px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--c-bg) 78%, transparent); backdrop-filter: blur(8px); font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-ink-2); white-space: nowrap; transform: translateX(-50%); opacity: 0; pointer-events: none; }
 .mv__hint.is-on { animation: mv-hint 3.6s var(--ease-out) both; }
@@ -849,6 +842,10 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 .mv__name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); color: var(--c-ink-2); }
 .mv__vc { flex: none; display: flex; align-items: center; gap: var(--sp-3); margin-left: auto; }
 .mv__vc[hidden] { display: none; }
+.mv__mute { display: inline-flex; align-items: center; gap: 8px; }
+.mv__mute svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mv__mute svg path:first-child { fill: currentColor; }
+.mv__mute[aria-pressed="true"] .is-off, .mv__mute[aria-pressed="false"] .is-onn { display: none; }
 .mv__pp { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--c-accent); transition: transform var(--dur-1); }
 .mv__pp:hover { transform: scale(1.08); }
 .mv__pp i { display: block; width: 0; height: 0; margin-left: 3px; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent var(--c-accent-ink); }
@@ -882,7 +879,6 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 .sheet__info > * { flex: none; }
 .sheet__info h2 { font: var(--fw-display) clamp(2rem, 1rem + 3vw, 3.8rem) / 1.02 var(--f-display); letter-spacing: -0.035em; text-wrap: balance; }
 .sheet__client { font: 400 var(--fs-h3) / 1.2 var(--f-display); letter-spacing: -0.02em; color: var(--c-accent); }
-.sheet__desc { max-width: 60ch; font-size: var(--fs-lead); color: var(--c-ink-2); white-space: pre-line; }
 .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
 .facts div { padding: var(--sp-3) var(--sp-4); border: var(--stroke) solid var(--c-line); border-radius: var(--radius-s); background: var(--glass); }
 .facts dt { font: 400 var(--fs-micro) var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink-3); }
@@ -4502,3 +4498,80 @@ body.is-show .sheet__copy { display: none; }
 .form__f.is-bad .input, .form__f.is-bad .textarea, .form__f.is-bad .sel__btn { border-color: var(--c-err); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-err) 14%, transparent); }
 @keyframes form-err { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .form__err { animation: none; } }
+
+/* ===== Relato de la ficha (js/tale.js): entradilla e índice vivo de capítulos unidos por un hilo ===== */
+.tale__lead { max-width: 30ch; font: 300 clamp(1.35rem, 1.05rem + 1.3vw, 2.15rem) / 1.22 var(--f-display); letter-spacing: -0.03em; color: var(--c-ink); text-wrap: balance; }
+.tale__sub { max-width: 66ch; margin-top: var(--sp-3); }
+/* Tres tamaños en toda la vista: titular, título de capítulo y texto. Lo demás se distingue por color y espacio */
+.tale__sub, .tale__t small, .tale__in { font: 400 1rem/1.65 var(--f-body); letter-spacing: 0; color: var(--c-ink-2); }
+.tview mark { background: none; color: var(--c-accent); }
+.tale { margin: 0; padding: 0; list-style: none; }
+.tale__ch { position: relative; padding-left: 46px; }
+/* El hilo: tenue de punta a punta y encendido en el capítulo abierto */
+.tale__ch::before, .tale__ch::after { content: ""; position: absolute; left: 15px; top: 34px; bottom: -22px; width: 1px; background: var(--c-line-strong); }
+.tale__ch::after { width: 2px; margin-left: -0.5px; background: linear-gradient(var(--c-accent), color-mix(in srgb, var(--c-accent) 12%, transparent)); box-shadow: 0 0 12px color-mix(in srgb, var(--c-accent) 60%, transparent); transform: scaleY(0); transform-origin: top; transition: transform 0.55s var(--ease-out); }
+.tale__ch:last-child::before { display: none; }
+.tale__ch:last-child::after { bottom: 12px; }
+.tale__ch.is-open::after { transform: none; }
+.tale__t { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-4); width: 100%; padding: 14px 0; text-align: left; color: var(--c-ink-2); }
+.tale__t em { position: absolute; left: 0; top: 15px; z-index: 1; display: grid; place-items: center; width: 31px; height: 31px; border: var(--stroke) solid var(--c-line-strong); border-radius: 50%; background: var(--c-bg); font-style: normal; font-size: 10px; letter-spacing: 0; color: var(--c-ink-2); transition: color var(--dur-2), border-color var(--dur-2), background var(--dur-2), box-shadow var(--dur-2); }
+.tale__t span { display: grid; min-width: 0; }
+.tale__t b { font: 400 1.35rem/1.35 var(--f-display); letter-spacing: -0.02em; color: var(--c-ink); transition: color var(--dur-1); }
+.tale__t small { overflow: hidden; max-height: 1.65em; text-overflow: ellipsis; white-space: nowrap; transition: max-height 0.4s var(--ease-out), opacity var(--dur-2); }
+.tale__t i { position: relative; width: 13px; height: 13px; }
+.tale__t i::before, .tale__t i::after { content: ""; position: absolute; left: 0; top: 6px; width: 13px; height: 1.5px; border-radius: 1px; background: var(--c-accent); transition: transform 0.4s var(--ease-out); }
+.tale__t i::after { transform: rotate(90deg); }
+.is-open > .tale__t i::after { transform: none; }
+.tale__t:hover b, .tale__t:focus-visible b { color: var(--c-accent); }
+.tale__t:focus-visible { outline: none; }
+.tale__t:hover em, .tale__t:focus-visible em { border-color: var(--c-accent); color: var(--c-accent); }
+.is-open > .tale__t em { border-color: var(--c-accent); background: var(--c-accent); color: var(--c-accent-ink); font-weight: 700; box-shadow: 0 0 20px -2px color-mix(in srgb, var(--c-accent) 70%, transparent); }
+.is-open > .tale__t small { max-height: 0; opacity: 0; }
+.tale__b { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0; transition: grid-template-rows 0.5s var(--ease-out), opacity 0.35s, visibility 0s 0.5s; }
+.tale__b > div { overflow: hidden; min-height: 0; }
+.is-open > .tale__b { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition: grid-template-rows 0.5s var(--ease-out), opacity 0.5s 0.12s, visibility 0s; }
+.tale__in { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); max-width: 68ch; padding: 2px 0 var(--sp-5); }
+.tale__say { color: var(--c-ink); text-wrap: pretty; }
+.tale__text { display: grid; gap: var(--sp-4); text-wrap: pretty; }
+.tale__intro { margin-bottom: -4px; color: var(--c-ink); }
+/* «Nombre: texto»: ficha técnica, nombre a la izquierda y explicación a la derecha */
+.tale__spec { margin: 0; border-top: var(--stroke) solid var(--c-line-strong); }
+.tale__spec div { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: 2px var(--sp-5); padding: 11px 0; border-bottom: var(--stroke) solid var(--c-line); }
+.tale__spec dt { font-weight: 600; color: var(--c-ink); }
+.tale__spec dd { margin: 0; }
+.tale__pts { margin: 0; padding: 0; list-style: none; border-top: var(--stroke) solid var(--c-line-strong); }
+.tale__pts li { position: relative; padding: 11px 0 11px 28px; border-bottom: var(--stroke) solid var(--c-line); }
+.tale__pts li::before { content: ""; position: absolute; left: 2px; top: 1.05em; width: 11px; height: 6px; border: solid var(--c-accent); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+/* Un solo capítulo: sin índice que desplegar */
+.tale.is-one .tale__t { pointer-events: none; }
+.tale.is-one .tale__t i { display: none; }
+@container tview (max-width: 560px) {
+  .tale__ch { padding-left: 42px; }
+  .tale__spec div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .tale__ch::after, .tale__t small, .tale__t i::after, .tale__b, .is-open > .tale__b { transition-duration: 0.01s; transition-delay: 0s; } }
+
+/* Enlace de la ficha al relato y la vista que ocupa el mismo panel */
+.tlink { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-3) var(--sp-4); border: var(--stroke) solid color-mix(in srgb, var(--c-accent) 30%, transparent); border-radius: var(--radius-s); background: linear-gradient(90deg, color-mix(in srgb, var(--c-accent) 10%, transparent), transparent 70%), var(--glass); box-shadow: var(--glass-shine); text-align: left; color: var(--c-ink); transition: border-color var(--dur-1); }
+.tlink:hover, .tlink:focus-visible { border-color: var(--c-accent); outline: none; }
+.tlink svg { width: 24px; height: 24px; fill: none; stroke: var(--c-accent); stroke-width: 1.5; stroke-linecap: round; }
+.tlink span { display: grid; gap: 1px; min-width: 0; }
+.tlink b { font-weight: 500; font-size: 1.05rem; }
+.tlink small { font-size: 0.82rem; color: var(--c-ink-2); }
+.tlink i { font-style: normal; font-size: 1.1rem; color: var(--c-accent); transition: transform var(--dur-2) var(--ease-out); }
+.tlink:hover i { transform: translateX(4px); }
+.sheet__info.is-tale > :not(.tview) { display: none; }
+.tview { container: tview / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); animation: tview-in 0.45s var(--ease-out); }
+.tview[hidden] { display: none; }
+.tview__back { justify-self: start; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 var(--sp-4) 0 var(--sp-3); border: var(--stroke) solid var(--c-line-strong); border-radius: var(--radius-pill); font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-ink); transition: border-color var(--dur-1), color var(--dur-1); }
+.tview__back:hover, .tview__back:focus-visible { border-color: var(--c-accent); color: var(--c-accent); outline: none; }
+.tview__back i { font-style: normal; font-size: 1rem; }
+.tview__h h3 { margin-bottom: var(--sp-4); outline: none; }
+@keyframes tview-in { from { opacity: 0; transform: perspective(1200px) translateX(36px) rotateY(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .tview { animation: none; } }
+/* Móvil: la etiqueta «Vídeo» sobra junto a los controles y deja sitio al botón del sonido */
+@media (max-width: 820px) { .mv[data-kind="video"] .mv__kind { display: none; } .mv__vc { margin-left: 0; flex: 1; } .mv__mute { margin-left: auto; } }
+
+/* Con la ficha abierta, la página de debajo no se desplaza: una sola barra, fina, la del panel de datos */
+body:has(.sheet[open]) { overflow: hidden; }
+.sheet__info { overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--c-line-strong) transparent; }
