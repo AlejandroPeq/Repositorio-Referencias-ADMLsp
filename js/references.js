@@ -605,8 +605,8 @@ sheet.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (closeDoc()) { e.preventDefault(); return; }
     if (viewer.escape()) e.preventDefault();
-    else if (taleBack($('#info'))) e.preventDefault();
     else if (sheet.classList.contains('is-wide')) { e.preventDefault(); setWide(false); }
+    else if (taleBack($('#info'))) e.preventDefault();
     else { e.preventDefault(); closeSheet(); }
     return;
   }

@@ -208,8 +208,9 @@ Los adjuntos de cada referencia se clasifican por su tipo: imágenes (JPG, PNG, 
 - Se pasa de un medio a otro con las flechas laterales o del teclado, la rueda, deslizando o desde la tira de miniaturas. Las pestañas separan imágenes y vídeos.
 - Imágenes: lupa (clic o `Z`) con zoom hacia el cursor y desplazamiento.
 - **Copiar imagen**: el botón «Copiar» del visor (o `Ctrl+C` / `Cmd+C` si no hay texto seleccionado) lleva la imagen a la vista al portapapeles, entera y sin el recorte del visor, para pegarla en un documento, un correo o un chat. Se copia en PNG, el formato que aceptan todos los portapapeles, con 2.560 px como máximo en su lado mayor (`COPY_MAX` en `js/media.js`). No aparece en los vídeos ni en las referencias sin imágenes, y necesita HTTPS (o localhost). La imagen se descarga con el token en un POST, nunca en la dirección. En móvil es un botón de solo icono.
-- Vídeos: arrancan solos, en bucle y sin sonido. «Activar sonido», abajo a la derecha (o `M`), lo pone sin cortar el vídeo y vale para los demás vídeos de esa referencia; pulsar el vídeo o `Espacio` lo pausa. La línea de tiempo es una tira de fotogramas del propio vídeo: se pulsa o se arrastra sobre ella para saltar.
-- `F` amplía el visor a toda la ficha; `Esc` cierra lupa, ampliación y ficha, por ese orden.
+- Vídeos: arrancan solos, en bucle y sin sonido. «Activar sonido», abajo a la derecha (o `M`), lo pone sin cortar el vídeo y vale para los demás vídeos de esa referencia; pulsar el vídeo o `Espacio` lo pausa. Todo va en una sola barra de cristal: al ver un vídeo, su miniatura se despliega en la tira y pasa a ser la línea de tiempo, con sus fotogramas (se pulsa o se arrastra para saltar), y el resto de medios sigue a los lados.
+- Con el visor ampliado, «Ocultar controles» (`H`) deja solo la imagen o el vídeo: se van la tira, los botones y la barra de la ficha. Un botón discreto arriba a la derecha, `H` o `Esc` los devuelven. Se mantiene al pasar de medio o de referencia y, al reducir el visor, vuelven solos.
+- `F` amplía el visor a toda la ficha; `Esc` cierra lupa, devuelve los controles ocultos, y cierra ampliación y ficha, por ese orden.
 
 Para que un vídeo se vea en cualquier navegador conviene MP4 con H.264 o WebM. El Editor convierte los MP4 y MOV al añadirlos (ver «Optimizar imágenes y vídeos al subir»).
 

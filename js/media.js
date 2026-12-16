@@ -5,8 +5,9 @@
 //  · Las pestañas separan imágenes y vídeos.
 //  · Imágenes: lupa con zoom hacia el cursor y desplazamiento. «Copiar» lleva la imagen al portapapeles.
 //  · Vídeos: arrancan solos, en bucle y sin sonido. El botón de abajo a la derecha lo activa sin cortar el vídeo y se
-//    mantiene en los demás vídeos de la referencia. Al pulsar el vídeo, se pausa o sigue. Una tira de fotogramas
-//    hace de línea de tiempo: se pulsa o se arrastra sobre ella para saltar.
+//    mantiene en los demás vídeos de la referencia. Al pulsar el vídeo, se pausa o sigue. La
+//    miniatura del vídeo a la vista se despliega en la tira como línea de tiempo: se pulsa o se arrastra para saltar.
+//  · Ampliado, «Ocultar controles» (H) deja solo el medio; un botón discreto, H o Escape los devuelven.
 import { esc } from './app.js';
 import { imageBlob } from './data.js';
 
@@ -56,31 +57,31 @@ export class MediaViewer {
         <button type="button" class="mv__tool mv__copy mono" data-act="copy" title="Copiar la imagen para pegarla en un documento o correo (Ctrl+C)" aria-label="Copiar imagen" hidden><span>Copiar</span></button>
         <button type="button" class="mv__tool mono" data-act="fit" title="Ver el medio entero o rellenar el visor (A)">Encajar</button>
         <button type="button" class="mv__tool mono" data-act="zoom" title="Lupa (Z)">Lupa</button>
+        <button type="button" class="mv__tool mono" data-act="focus" title="Dejar solo la imagen o el vídeo (H)" hidden>Ocultar controles</button>
         <button type="button" class="mv__tool mono" data-act="wide" title="Ampliar el visor (F)">Ampliar</button>
       </div>
+      <button type="button" class="mv__show mono" data-act="focus" title="Mostrar controles (H)" aria-label="Mostrar controles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><span>Mostrar controles</span></button>
       <div class="mv__bottom">
-        <div class="mv__bar">
-          <span class="mv__kind mono"></span>
-          <span class="mv__name"></span>
+        <div class="mv__dock">
+          <button type="button" class="mv__pp" data-act="play" aria-label="Reproducir o pausar"><i></i></button>
+          <div class="mv__rail" role="group" aria-label="Medios del proyecto"></div>
           <div class="mv__vc" hidden>
-            <button type="button" class="mv__pp" data-act="play" aria-label="Reproducir o pausar"><i></i></button>
             <span class="mv__time mono">0:00 / 0:00</span>
             <button type="button" class="mv__tool mv__mute mono" data-act="mute" title="Activar o quitar el sonido (M)" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="is-off" d="M16 9.5l5 5M21 9.5l-5 5"/><path class="is-onn" d="M15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.5a7.8 7.8 0 0 1 0 11"/></svg><span>Activar sonido</span></button>
           </div>
         </div>
-        <div class="mv__film" hidden role="slider" tabindex="0" aria-label="Línea de tiempo del vídeo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-          <div class="mv__frames"></div>
-          <span class="mv__head" aria-hidden="true"></span>
-          <span class="mv__peek mono" aria-hidden="true"></span>
-        </div>
-        <div class="mv__rail" role="group" aria-label="Medios del proyecto"></div>
       </div>`;
     const q = (s) => root.querySelector(s);
+    // Línea de tiempo: dentro de la tira, en el sitio de la miniatura del vídeo que se ve (#sync)
+    const film = document.createElement('div');
+    film.className = 'mv__film';
+    Object.entries({ role: 'slider', tabindex: '0', 'aria-label': 'Línea de tiempo del vídeo', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }).forEach(([k, v]) => film.setAttribute(k, v));
+    film.innerHTML = '<div class="mv__frames"></div><span class="mv__head" aria-hidden="true"></span><span class="mv__peek mono" aria-hidden="true"></span>';
     Object.assign(this, {
-      stage: q('.mv__stage'), tabs: q('.mv__tabs'), count: q('.mv__count'), hint: q('.mv__hint'), kind: q('.mv__kind'),
-      name: q('.mv__name'), vc: q('.mv__vc'), time: q('.mv__time'), rail: q('.mv__rail'), film: q('.mv__film'),
-      frames: q('.mv__frames'), peek: q('.mv__peek'), fitBtn: q('[data-act="fit"]'), zoomBtn: q('[data-act="zoom"]'),
-      muteBtn: q('[data-act="mute"]'), copyBtn: q('[data-act="copy"]'),
+      stage: q('.mv__stage'), tabs: q('.mv__tabs'), count: q('.mv__count'), hint: q('.mv__hint'),
+      dock: q('.mv__dock'), ppBtn: q('.mv__pp'), vc: q('.mv__vc'), time: q('.mv__time'), rail: q('.mv__rail'), film,
+      frames: film.firstElementChild, peek: film.lastElementChild, fitBtn: q('[data-act="fit"]'), zoomBtn: q('[data-act="zoom"]'),
+      muteBtn: q('[data-act="mute"]'), copyBtn: q('[data-act="copy"]'), focusBtn: q('.mv__top [data-act="focus"]'), showBtn: q('.mv__show'),
     });
     this.items = [];
     this.view = [];
@@ -95,6 +96,8 @@ export class MediaViewer {
     this.drag = null;
     this.wheelAt = 0;
     this.job = 0;
+
+    this.focused = false; // solo el medio, sin controles
 
     root.addEventListener('click', (e) => this.#click(e));
     const st = this.stage;
@@ -128,7 +131,12 @@ export class MediaViewer {
   }
 
   /** El visor ocupa toda la ficha (lo decide la página). Cambia qué botón se enfatiza. */
-  set wide(on) { this.isWide = on; this.#assess(); }
+  set wide(on) {
+    this.isWide = on;
+    this.focusBtn.hidden = !on;
+    if (!on) this.#focus(false);
+    this.#assess();
+  }
 
   /** Carga los medios de una referencia. items: [{kind: 'image'|'video', url, name}]. */
   set(items, { fallback = '' } = {}) {
@@ -175,15 +183,17 @@ export class MediaViewer {
     else if (k === 'z' && this.#zoomable()) this.#zoom(!this.zoom.on);
     else if (k === 'a' && !this.current?.placeholder) this.#fit(!this.fit);
     else if (k === 'f') this.onWide?.();
+    else if (k === 'h' && this.isWide) this.#focus(!this.focused);
     else return false;
     e.preventDefault();
     return true;
   }
 
-  /** Escape: sale de la lupa si está activa. Devuelve true si la ha consumido. */
+  /** Escape: sale de la lupa o devuelve los controles ocultos. Devuelve true si la ha consumido. */
   escape() {
-    if (!this.zoom.on) return false;
-    this.#zoom(false);
+    if (this.zoom.on) this.#zoom(false);
+    else if (this.focused) this.#focus(false);
+    else return false;
     return true;
   }
 
@@ -218,11 +228,11 @@ export class MediaViewer {
       v.addEventListener('error', () => slide.classList.add('is-error'));
     });
 
-    this.rail.hidden = this.view.length < 2;
     this.rail.innerHTML = this.view.map((m, k) => `
       <button type="button" data-k="${k}" data-kind="${m.kind}" aria-label="${esc(`${m.kind === 'video' ? 'Vídeo' : 'Imagen'} ${k + 1}`)}">
         ${m.kind === 'video' ? `<video src="${esc(m.url)}#t=0.1" preload="metadata" muted playsinline tabindex="-1"></video><i></i>` : `<img src="${esc(m.url)}" alt="" loading="lazy" draggable="false">`}
       </button>`).join('');
+    this.thumbs = [...this.rail.children];
 
     this.idx = 0;
     this.#sync();
@@ -232,8 +242,6 @@ export class MediaViewer {
     const m = this.current, n = this.view.length, video = m.kind === 'video';
     const two = (v) => String(v).padStart(2, '0');
     this.count.textContent = m.placeholder ? '' : `${two(this.idx + 1)} / ${two(n)}`;
-    this.kind.textContent = m.placeholder ? '' : video ? 'Vídeo' : 'Imagen';
-    this.name.textContent = ''; // el nombre del archivo no se muestra
     this.root.dataset.kind = m.kind;
     this.root.classList.toggle('is-empty', Boolean(m.placeholder));
     this.zoomBtn.hidden = !this.#zoomable();
@@ -241,11 +249,17 @@ export class MediaViewer {
     this.copyBtn.hidden = !canCopy || !this.#zoomable();
     this.#copyState('');
     this.slides.forEach((s, k) => s.classList.toggle('is-active', k === this.idx));
-    [...this.rail.children].forEach((b, k) => b.setAttribute('aria-current', String(k === this.idx)));
-    const th = this.rail.children[this.idx];
-    if (th) this.rail.scrollTo({ left: th.offsetLeft - (this.rail.clientWidth - th.offsetWidth) / 2, behavior: calm.matches ? 'auto' : 'smooth' });
+    this.thumbs.forEach((b, k) => b.setAttribute('aria-current', String(k === this.idx)));
+    // Una sola tira: la miniatura del vídeo a la vista se despliega y pasa a ser su línea de tiempo
+    const th = this.thumbs[this.idx];
+    this.thumbs.forEach((b) => { b.hidden = video && b === th; });
+    if (video) th.after(this.film); else this.film.remove();
+    this.dock.hidden = !video && n < 2;
+    this.ppBtn.hidden = !video;
+    this.root.classList.toggle('has-dock', !this.dock.hidden);
+    const on = video ? this.film : th;
+    this.rail.scrollTo({ left: on.offsetLeft - (this.rail.clientWidth - on.offsetWidth) / 2, behavior: calm.matches ? 'auto' : 'smooth' });
 
-    this.film.hidden = !video;
     if (video) {
       this.#auto();
       this.#strip(m.url);
@@ -253,6 +267,15 @@ export class MediaViewer {
     this.#hint(m.placeholder || video ? '' : 'Pulsa para abrir la lupa');
     this.#controls();
     this.#assess();
+  }
+
+  // Ampliado: deja solo el medio, o devuelve los controles. Se mantiene al cambiar de medio o de referencia
+  #focus(on) {
+    if (on === this.focused) return;
+    const had = this.root.contains(document.activeElement);
+    this.focused = on;
+    this.root.classList.toggle('is-focus', on);
+    if (had) this.root.focus({ preventScroll: true }); // el botón pulsado deja de verse
   }
 
   #controls() {
@@ -330,7 +353,8 @@ export class MediaViewer {
         src.currentTime = ((i + 0.5) / FRAMES) * src.duration;
         await once('seeked');
         const c = cells[i];
-        const w = Math.max(40, Math.round((c.clientWidth || 80) * dpr)), h = Math.max(30, Math.round((c.clientHeight || 46) * dpr));
+        // Con el tamaño que tendrá ampliado: la línea de tiempo cambia de ancho y no se vuelve a dibujar
+        const w = Math.round(Math.max(72, innerWidth / FRAMES) * dpr), h = Math.round(48 * dpr);
         c.width = w; c.height = h;
         const k = Math.max(w / src.videoWidth, h / src.videoHeight);
         const dw = src.videoWidth * k, dh = src.videoHeight * k;
@@ -376,7 +400,7 @@ export class MediaViewer {
     const f = e.target.closest('[data-f]');
     if (f && f.dataset.f !== this.filter) { this.pause(); this.filter = f.dataset.f; this.#build(); return; }
     const th = e.target.closest('.mv__rail [data-k]');
-    if (th) { this.go(Number(th.dataset.k)); return; }
+    if (th) { const key = e.detail === 0; this.go(Number(th.dataset.k)); if (key) (th.hidden ? this.film : th).focus(); return; }
     const step = e.target.closest('[data-step]');
     if (step) { this.go(this.idx + Number(step.dataset.step)); return; }
     const act = e.target.closest('[data-act]')?.dataset.act;
@@ -384,6 +408,7 @@ export class MediaViewer {
     if (act === 'fit') this.#fit(!this.fit);
     if (act === 'copy') this.#copy();
     if (act === 'wide') this.onWide?.();
+    if (act === 'focus') this.#focus(!this.focused);
     if (act === 'play') this.#play();
     if (act === 'mute') this.#mute();
   }
