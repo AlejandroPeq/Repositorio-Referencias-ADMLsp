@@ -111,7 +111,7 @@ function render() {
   for (let i = 0; i < shown.length; i += n) {
     // En cada fila se abre una lámina distinta para que el conjunto no sea monótono
     const lead = n === 1 ? 0 : (i / n) % Math.min(n, shown.length - i);
-    html += `<div class="strip" style="--i:${Math.min(i / n, 6)}">${shown.slice(i, i + n).map((r, j) => slat(r, i + j, n === 1 || j === lead)).join('')}</div>`;
+    html += `<div class="strip" style="--i:${Math.min(i / n, 6)};--n:${Math.min(n, shown.length - i)}">${shown.slice(i, i + n).map((r, j) => slat(r, i + j, n === 1 || j === lead)).join('')}</div>`;
   }
   deck.innerHTML = html;
   smooth(deck);

@@ -3,6 +3,7 @@
 //  · Respeta la orientación de la foto (EXIF) y descarta el resto de metadatos (incluida la ubicación GPS).
 //  · JPEG por defecto; si la imagen tiene transparencia, se queda en PNG.
 //  · No toca GIF (pueden ser animados) ni SVG, y si el resultado no pesa menos, se sube el original.
+//  · Si lleva recorte (js/crop.js), se corta de la original en el mismo paso: solo se comprime una vez.
 
 export const IMG_PRESETS = {
   max: [{ v: 1600, label: '1.600 px · recomendado' }, { v: 1920, label: '1.920 px' }, { v: 2400, label: '2.400 px' }],
@@ -33,26 +34,30 @@ function hasAlpha(bmp) {
 /**
  * Devuelve {file, before, after, changed, w, h}: file es lo que se subirá (el original si no compensa).
  * @param {File} file
- * @param {{max: number, quality: number}} opts
+ * @param {{max: number, quality: number, crop?: {x: number, y: number, w: number, h: number}, lossless?: boolean}} opts
+ *   crop: parte de la imagen que se sube, en píxeles de la original. Falla si no se puede recortar: nunca devuelve la
+ *   original entera en su lugar. lossless: un PNG o WebP sigue en PNG aunque no tenga transparencia.
  */
-export async function optimizeImage(file, { max = 1600, quality = 0.82 } = {}) {
+export async function optimizeImage(file, { max = 1600, quality = 0.82, crop = null, lossless = false } = {}) {
   const keep = (w = 0, h = 0) => ({ file, before: file.size, after: file.size, changed: false, w, h });
-  if (!/^image\//.test(file.type) || SKIP.test(file.type)) return keep();
+  if (!/^image\//.test(file.type) || SKIP.test(file.type)) { if (crop) throw new Error('formato que no se puede recortar'); return keep(); }
   let bmp;
-  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { return keep(); }
-  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
-  const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
-  const png = /png|webp/i.test(file.type) && hasAlpha(bmp);
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { if (crop) throw e; return keep(); }
+  const from = crop || { x: 0, y: 0, w: bmp.width, h: bmp.height };
+  const k = Math.min(1, max / Math.max(from.w, from.h));
+  const w = Math.max(1, Math.round(from.w * k)), h = Math.max(1, Math.round(from.h * k));
+  const png = /png|webp/i.test(file.type) && (lossless || hasAlpha(bmp));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d');
   g.imageSmoothingQuality = 'high';
   if (!png) { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); } // JPEG no tiene transparencia
-  g.drawImage(bmp, 0, 0, w, h);
+  g.drawImage(bmp, from.x, from.y, from.w, from.h, 0, 0, w, h);
   bmp.close?.();
   const type = png ? 'image/png' : 'image/jpeg';
   const blob = await new Promise((ok) => c.toBlob(ok, type, png ? undefined : quality));
-  if (!blob || blob.size >= file.size) return keep(w, h);
+  if (!blob && crop) throw new Error('no se ha podido recortar');
+  if (!crop && (!blob || blob.size >= file.size)) return keep(w, h);
   const name = file.name.replace(/\.[^.]+$/, '') + (png ? '.png' : '.jpg');
   return { file: new File([blob], name, { type, lastModified: Date.now() }), before: file.size, after: blob.size, changed: true, w, h };
 }

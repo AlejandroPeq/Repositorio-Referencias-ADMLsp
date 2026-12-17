@@ -14,6 +14,7 @@ import { growAreas } from './grow.js';
 import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor, reassignCreator, trackingOff, restoreTracking } from './data.js';
 import { stamps } from './activity.js';
 import { optimizeImage, imgOptions, saveImgOptions, IMG_PRESETS, bytes } from './imgopt.js';
+import { canCrop, cropImages } from './crop.js';
 import { optimizeVideo, canOptimize, fitSeconds, MAX_FILE, VID_PRESETS } from './vidopt.js';
 import { auth } from './auth.js';
 
@@ -198,6 +199,7 @@ async function start() {
   const mediaHtml = `
       <fieldset>
         <div class="shots" id="shots"></div>
+        <p class="croptip" id="cropTip" hidden><button type="button" class="chip" data-crop><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2.5V17h14.5M2.5 7H17v14.5"/></svg><span></span></button><small>Opcional: elige qué parte de cada imagen se sube.</small></p>
         <label class="drop" id="drop"><input type="file" id="files" accept="image/*,video/mp4,video/webm,video/quicktime,.m4v,.ogv,application/pdf,.pdf" multiple>
           <span>Arrastra imágenes, vídeos o PDF aquí, o pulsa para elegirlos</span><small class="mono">Hasta ${bytes(MAX_FILE)} cada uno · se suben al guardar · vídeo en MP4, MOV o WebM · los PDF salen en la ficha como documentos</small></label>
         <div class="imgopt" id="imgopt">
@@ -689,6 +691,8 @@ async function start() {
   const shotSay = (q) => (q.sent ? 'Subido ✓' : q.up ? `Subiendo ${Math.round((q.p || 0) * 100)} %`
     : q.busy ? (q.kind === 'video' ? (q.p ? `Optimizando ${Math.round(q.p * 100)} %` : 'En espera…') : 'Optimizando…')
       : q.res?.changed ? `${bytes(q.res.before)} → ${bytes(q.res.after)}` : bytes(q.file.size));
+  const CROP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2.5V17h14.5M2.5 7H17v14.5"/></svg>';
+  const cuttable = (q) => q.kind === 'image' && !q.sent && !q.up && canCrop(q.orig);
   // Solo cambia el texto y la barra: repintar todo volvería a cargar los vídeos
   const shotTick = (q) => {
     const el = $(`#shots [data-q="${queue.indexOf(q)}"]`);
@@ -704,8 +708,11 @@ async function start() {
     const it = item();
     box.innerHTML = [
       ...stored().map((m) => `<div class="shot${gone.has(m.id) ? ' is-gone' : ''}" data-kind="${m.kind}" title="${esc(m.name || '')}">${thumb(m.kind, m.url, m.name)}<button type="button" data-gone="${esc(m.id)}" title="${gone.has(m.id) ? 'Conservar' : 'Eliminar'}">${gone.has(m.id) ? '↺' : '✕'}</button></div>`),
-      ...queue.map((q, k) => `<div class="shot is-new${q.sent ? ' is-sent' : ''}${!q.sent && !q.busy && q.file.size > MAX_FILE ? ' is-heavy' : ''}" data-q="${k}" data-kind="${q.kind}" title="${esc(q.orig?.name || q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}${q.kind !== 'pdf' || q.up || q.sent || q.file.size > MAX_FILE ? `<em class="mono shot__opt${q.res?.changed ? ' is-ok' : ''}">${shotSay(q)}</em>` : ''}<i class="shot__bar" style="--p:${q.busy || q.up ? q.p || 0 : 0}"></i>${q.sent ? '' : `<button type="button" data-unqueue="${k}" title="Quitar">✕</button>`}</div>`),
+      ...queue.map((q, k) => `<div class="shot is-new${q.sent ? ' is-sent' : ''}${!q.sent && !q.busy && q.file.size > MAX_FILE ? ' is-heavy' : ''}" data-q="${k}" data-kind="${q.kind}" title="${esc(q.orig?.name || q.file.name)}">${thumb(q.kind, q.preview, q.file.name)}${q.kind !== 'pdf' || q.up || q.sent || q.file.size > MAX_FILE ? `<em class="mono shot__opt${q.res?.changed ? ' is-ok' : ''}">${shotSay(q)}</em>` : ''}<i class="shot__bar" style="--p:${q.busy || q.up ? q.p || 0 : 0}"></i>${q.sent ? '' : `<button type="button" data-unqueue="${k}" title="Quitar">✕</button>`}${cuttable(q) ? `<button type="button" class="shot__crop${q.crop ? ' is-on' : ''}" data-crop="${k}" aria-label="${q.crop ? 'Ajustar el recorte' : 'Recortar'}" title="${q.crop ? 'Recortada: pulsa para ajustarla' : 'Recortar'}">${CROP}</button>` : ''}</div>`),
     ].join('');
+    const cuts = queue.filter(cuttable).length;
+    $('#cropTip').hidden = !cuts;
+    $('#cropTip span').textContent = cuts === 1 ? 'Recortar imagen' : `Recortar imágenes (${cuts})`;
   }
 
   function fill() {
@@ -1177,13 +1184,22 @@ async function start() {
     if (q.kind !== 'image') { q.ready = Promise.resolve(q.file); return; }
     q.file = q.orig;
     q.res = null;
-    if (!opt.on) { q.busy = false; q.ready = Promise.resolve(q.file); return; }
+    const look = (file) => { if (q.seen !== file) { URL.revokeObjectURL(q.preview); q.preview = URL.createObjectURL(file); q.seen = file; } };
+    q.ask = null;
+    if (!opt.on && !q.crop) { q.busy = false; look(q.orig); q.ready = Promise.resolve(q.file); return; }
     q.busy = true;
-    const ask = { ...opt };
+    // Sin optimizar, el recorte conserva el tamaño y casi toda la calidad
+    const ask = q.ask = { ...(opt.on ? { max: opt.max, quality: opt.quality } : { max: Infinity, quality: 0.95, lossless: true }), crop: q.crop };
     q.ready = optimizeImage(q.orig, ask).catch(() => null).then((r) => {
-      if (ask.max !== opt.max || ask.quality !== opt.quality || !opt.on) return q.ready; // ya se pidió otra versión
+      if (q.ask !== ask) return q.ready; // ya se pidió otra versión
+      // Si el recorte falla no se sube la imagen entera a escondidas: se quita y se avisa
+      if (!r && q.crop) {
+        if (queue.includes(q)) { drop1(queue.splice(queue.indexOf(q), 1)[0]); toast(`«${q.orig.name}» no se ha podido recortar y se ha quitado de la lista.`, 'err'); shots(); optSay(); tally(); }
+        return q.file;
+      }
       q.busy = false;
       if (r) { q.res = r; q.file = r.file; }
+      look(q.crop ? q.file : q.orig);
       shots(); optSay();
       return q.file;
     });
@@ -1193,7 +1209,7 @@ async function start() {
     if (!box) return;
     const all = queue.filter((q) => q.kind !== 'pdf' && !q.sent);
     const done = all.filter((q) => q.res?.changed), busy = all.filter((q) => q.busy);
-    const saved = done.reduce((s, q) => s + q.res.before - q.res.after, 0);
+    const saved = Math.max(0, done.reduce((s, q) => s + q.res.before - q.res.after, 0)), cut = all.some((q) => q.crop);
     // Vídeos que se suben tal cual por algo que conviene saber, y los que siguen pesando mucho
     const heavy = queue.filter((q) => !q.sent && !q.busy && q.file.size > MAX_FILE);
     const asIs = all.filter((q) => !heavy.includes(q)).filter((q) => q.kind === 'video' && q.res && !q.res.changed && q.res.why && !/ligero/.test(q.res.why)).map((q) => `«${q.orig.name}» se subirá tal cual: ${q.res.why}.`);
@@ -1208,7 +1224,7 @@ async function start() {
     $('#optLim').textContent = opt.on && opt.video && canOptimize()
       ? `Los vídeos MP4 y MOV se reducen solos al añadirlos para no pasarse. A ${opt.video}p cabe cerca de ${span}; si alguno sigue pesando más, lo verás aquí antes de guardar.`
       : `Los vídeos se subirán con su peso original. Si alguno pasa de ${bytes(MAX_FILE)}, ArcGIS puede rechazarlo.`;
-    box.textContent = [!opt.on ? 'Las imágenes y los vídeos se subirán tal cual.'
+    box.textContent = [!opt.on ? `Las imágenes y los vídeos se subirán tal cual${cut ? ', con los recortes que has hecho' : ''}.`
       : busy.length ? (busy.some((q) => q.kind === 'video') ? 'Optimizando… Puedes seguir rellenando la ficha.' : 'Optimizando imágenes…')
         : done.length ? `${done.length} ${done.length === 1 ? 'optimizado' : 'optimizados'} · ${bytes(saved)} menos que subir.`
           : all.length ? (asIs.length || heavy.length ? '' : 'Ya eran ligeros: se subirán tal cual.') : 'Se aplicará a las imágenes y vídeos que añadas.', ...asIs].filter(Boolean).join(' ');
@@ -1216,7 +1232,7 @@ async function start() {
   const enqueue = (files) => {
     const ok = [...files].map((file) => ({ file, orig: file, kind: mediaKind(file.type, file.name) })).filter((f) => f.kind);
     if (ok.length < files.length) toast('Solo se admiten imágenes, vídeos y PDF: el resto de ficheros se ha descartado.', 'err');
-    ok.forEach((f) => { const q = { ...f, preview: URL.createObjectURL(f.file) }; queue.push(q); prepare(q); });
+    ok.forEach((f) => { const q = { ...f, preview: URL.createObjectURL(f.file), seen: f.file, crop: null }; queue.push(q); prepare(q); });
     dirty = true;
     shots();
     optSay();
@@ -1243,13 +1259,28 @@ async function start() {
     sync();
     optSay();
   }
+  // Recorte opcional (js/crop.js): se abre con todas las imágenes en cola, por la que se haya pulsado
+  async function cropQueue(first) {
+    const list = queue.filter(cuttable);
+    if (!list.length) return;
+    const got = await cropImages(list.map((q) => ({ file: q.orig, crop: q.crop })), Math.max(0, list.indexOf(first)));
+    if (got) {
+      list.forEach((q, i) => { if (JSON.stringify(got[i]) !== JSON.stringify(q.crop)) { q.crop = got[i]; prepare(q); } });
+      dirty = true;
+      shots(); optSay();
+    }
+    (first ? $(`#shots [data-crop="${queue.indexOf(first)}"]`) : $('#cropTip button'))?.focus({ preventScroll: true });
+  }
   const drop = $('#drop');
   if (drop) {
+    $('#cropTip button').addEventListener('click', () => cropQueue());
     $('#files').addEventListener('change', (e) => { enqueue(e.target.files); e.target.value = ''; });
     ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
     ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('is-over'); }));
     drop.addEventListener('drop', (e) => enqueue(e.dataTransfer.files));
     $('#shots').addEventListener('click', (e) => {
+      const c = e.target.closest('[data-crop]');
+      if (c) { cropQueue(queue[Number(c.dataset.crop)]); return; }
       const g = e.target.closest('[data-gone]'), u = e.target.closest('[data-unqueue]');
       if (g) { const id = stored().find((m) => String(m.id) === g.dataset.gone).id; gone.has(id) ? gone.delete(id) : gone.add(id); }
       if (u) drop1(queue.splice(Number(u.dataset.unqueue), 1)[0]);
