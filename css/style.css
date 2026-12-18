@@ -901,7 +901,7 @@ body.is-present .nav__links a.is-team, body.is-present .nav__links a.is-locked, 
 /* Columna flexible (no rejilla): con rejilla, la tarjeta de IA no reservaba su alto y se montaba sobre la siguiente */
 .sheet__info > * { flex: none; }
 .sheet__info h2 { font: var(--fw-display) clamp(2rem, 1rem + 3vw, 3.8rem) / 1.02 var(--f-display); letter-spacing: -0.035em; text-wrap: balance; }
-.sheet__client { font: 400 var(--fs-h3) / 1.2 var(--f-display); letter-spacing: -0.02em; color: var(--c-accent); }
+.sheet__client { font: 500 clamp(0.95rem, 0.88rem + 0.25vw, 1.1rem) / 1.3 var(--f-display); letter-spacing: 0.01em; color: var(--c-accent); } /* el maestro del CRM trae los nombres en mayúsculas: cuerpo contenido */
 .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--sp-2); }
 .facts div { padding: var(--sp-3) var(--sp-4); border: var(--stroke) solid var(--c-line); border-radius: var(--radius-s); background: var(--glass); }
 .facts dt { font: 400 var(--fs-micro) var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c-ink-3); }
@@ -1138,7 +1138,9 @@ details.data[open] summary { margin-bottom: var(--sp-2); }
 .atlas__view { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.7s var(--ease-drawer); }
 .atlas[data-mode="map"] #mapHost { opacity: 1; pointer-events: auto; }
 /* Los controles del mapa se colocan por debajo de la cabecera (variable de maquetación de los componentes de mapa) */
-.atlas__view arcgis-map { display: block; width: 100%; height: 100%; --arcgis-layout-overlay-space-top: calc(var(--head-h) + var(--sp-2)); --arcgis-layout-overlay-space-left: calc(var(--gutter) - var(--map-ui-pad)); }
+.atlas__view arcgis-map { display: block; width: 100%; height: 100%; --arcgis-layout-overlay-space-top: calc(var(--head-h) + var(--sp-2)); }
+/* Zoom e inicio, alineados con el logo y el título (--gutter); la atribución, pegada al borde izquierdo del mapa */
+.atlas__view arcgis-map > [slot="top-left"] { margin-left: calc(var(--gutter) - var(--map-ui-pad)); }
 .atlas__view .loader { position: absolute; inset: 0; z-index: 2; min-height: 0; background: var(--c-bg-2); }
 .atlas__view .banner { position: absolute; left: var(--sp-5); right: calc(var(--chat-w) + var(--sp-5)); top: calc(var(--head-h) + var(--sp-3)); z-index: 2; }
 
@@ -1155,7 +1157,8 @@ details.data[open] summary { margin-bottom: var(--sp-2); }
 
 .atlas__head { position: absolute; inset: 0 var(--chat-w) auto 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); height: var(--head-h); padding: 0 var(--gutter); background: linear-gradient(180deg, color-mix(in srgb, var(--c-bg) 94%, transparent) 25%, transparent); pointer-events: none; transition: right var(--dur-drawer) var(--ease-drawer); }
 .atlas__head > * { pointer-events: auto; }
-.atlas__head h1 { font: var(--fw-display) clamp(1.8rem, 1rem + 2vw, 2.8rem) / 1 var(--f-display); letter-spacing: -0.04em; margin-top: var(--sp-2); }
+.atlas__head > div:first-child { align-self: flex-end; } /* el título, abajo: queda junto a los botones de zoom e inicio del mapa */
+.atlas__head h1 { font: var(--fw-display) clamp(1.8rem, 1rem + 2vw, 2.8rem) / 1 var(--f-display); letter-spacing: -0.04em; }
 .atlas__head h1::after { content: "✦"; margin-left: 0.25em; font-size: 0.5em; vertical-align: super; color: var(--c-accent-2); }
 .atlas__head .viewtoggle { background: color-mix(in srgb, var(--c-bg) 70%, transparent); backdrop-filter: blur(var(--glass-blur)); }
 
@@ -2348,7 +2351,7 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 .sc { display: grid; gap: var(--sp-3); }
 .sc.has-ai { grid-template-columns: minmax(0, 1fr); }
 /* Matriz innovación × complejidad */
-.mx { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); align-items: center; gap: var(--sp-5); padding: var(--sp-4) var(--sp-5); border: var(--stroke) solid var(--c-line); border-radius: var(--radius); background: var(--glass); }
+.mx { display: grid; grid-template-columns: minmax(0, 330px) minmax(170px, 1fr); align-items: center; gap: var(--sp-5); padding: var(--sp-4) var(--sp-5); border: var(--stroke) solid var(--c-line); border-radius: var(--radius); background: var(--glass); }
 .mx__svg { width: 100%; height: auto; overflow: visible; }
 .mx__frame { fill: none; stroke: var(--c-line-strong); }
 .mx__g { stroke: var(--c-line); stroke-width: 0.6; }
@@ -2535,7 +2538,6 @@ body.has-max main::after { content: ""; display: block; height: 100vh; }
 html.is-peeking { overflow: hidden; }
 html.is-embed, html.is-embed body { background: transparent; }
 html.is-embed .nav, html.is-embed #app, html.is-embed .footer, html.is-embed #field, html.is-embed .topo, html.is-embed .back { display: none !important; }
-html.is-embed .sheet [data-nav], html.is-embed #sheetPos { display: none; }
 
 /* Insights · Tecnología: nube de términos (cuanto más se repite, más grande y luminoso) */
 .terms { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 18px; min-height: 240px; padding: var(--sp-5) var(--sp-3); }
@@ -3098,7 +3100,11 @@ a.act__name:hover b { color: var(--c-accent); }
 .lvh__note { margin-top: var(--sp-3); max-width: 70ch; font-size: 0.8rem; line-height: 1.5; color: var(--c-ink-3); }
 
 /* Celebración al subir de nivel o de fase */
-.lvc { width: min(560px, calc(100vw - 24px)); max-height: none; padding: 0; border: 0; background: none; color: var(--c-ink); overflow: visible; }
+/* El diálogo ocupa la pantalla y reserva arriba el hueco de la medalla, que sobresale del recuadro. Con poca altura
+   se compacta y, si aun así no cabe, se desplaza («safe center»: nunca se corta por arriba). */
+.lvc { --up: 92px; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: var(--up) 12px 16px; border: 0; background: none; color: var(--c-ink); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; }
+.lvc[open] { display: grid; align-content: safe center; justify-items: center; }
+.lvc__box { width: min(560px, 100%); }
 .lvc[open] { animation: lvc-in 0.6s cubic-bezier(0.2, 1.2, 0.4, 1) both; }
 .lvc::backdrop { background: radial-gradient(60% 60% at 50% 40%, color-mix(in srgb, var(--m2) 22%, transparent), transparent 70%), color-mix(in srgb, #02060c 88%, transparent); backdrop-filter: blur(10px); animation: lvc-fade 0.5s ease both; }
 .lvc__box { position: relative; display: grid; justify-items: center; gap: var(--sp-3); padding: 0 var(--sp-6) var(--sp-6); border: var(--stroke) solid color-mix(in srgb, var(--m2) 50%, transparent); border-radius: 24px; background: linear-gradient(180deg, color-mix(in srgb, var(--m2) 16%, var(--c-bg-2)) 0%, var(--c-bg-2) 38%, color-mix(in srgb, var(--c-bg) 96%, transparent)); box-shadow: 0 50px 140px -30px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(255 255 255 / 0.04) inset, 0 0 120px -30px color-mix(in srgb, var(--m2) 70%, transparent); text-align: center; }
@@ -3139,6 +3145,17 @@ a.act__name:hover b { color: var(--c-accent); }
 .lvc__next p { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: 0.82rem; color: var(--c-ink-2); }
 .lvc__next p b { color: var(--c-ink); }
 .lvc__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-3); margin-top: var(--sp-3); animation: lvc-up 0.6s var(--ease-out) 1.5s both; }
+@media (max-height: 820px) {
+  .lvc { --up: 72px; }
+  .lvc__box { gap: 10px; padding-bottom: var(--sp-5); }
+  .lvc__stage { height: 160px; margin-top: -80px; }
+  .lvc__stage .medal { --s: 112px; }
+  .lvc__ring { scale: 0.75; }
+  .lvc__metal { font-size: clamp(2.4rem, 1.6rem + 3vw, 3.4rem); }
+  .lvc__stats { margin-top: 0; }
+  .lvc__stats div { padding: 10px; }
+  .lvc__acts { margin-top: var(--sp-2); }
+}
 @keyframes lvc-in { from { opacity: 0; transform: translateY(24px) scale(0.94); } }
 @keyframes lvc-fade { from { opacity: 0; } }
 @keyframes lvc-up { from { opacity: 0; transform: translateY(12px); } }
@@ -4293,6 +4310,26 @@ body.is-show .sheet__copy { display: none; }
   .page-editor .steps button { padding: 0; gap: 0; }
   .page-editor .steps button i { width: 30px; height: 30px; font-size: 11px; }
   .page-editor .steps button span, .page-editor .steps button em { display: none; }
+  .page-editor .ask { display: none; }
+}
+
+/* Barra inferior del Editor según el sitio que hay:
+   · hasta 1.640 px, Descartar y Eliminar son dos iconos redondos (el nombre sigue en title y para lectores de pantalla); hasta 1.480, el estado se queda en su icono;
+   · hasta 1.260 px (también en móvil), dos filas: el progreso con esos iconos y, debajo, Anterior, Siguiente y Guardar. */
+@media (max-width: 1640px) {
+  .page-editor .form__foot #discard, .page-editor .form__foot #del { position: relative; display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 0; line-height: 1; }
+  .page-editor .form__foot #discard[hidden], .page-editor .form__foot #del[hidden] { display: none; }
+  .page-editor .form__foot #discard::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12a7.5 7.5 0 1 0 2.2-5.3'/%3E%3Cpath d='M4.5 4v4h4'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12a7.5 7.5 0 1 0 2.2-5.3'/%3E%3Cpath d='M4.5 4v4h4'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .page-editor .form__foot #del::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .page-editor .form__foot #discard::before, .page-editor .form__foot #del::before { position: absolute; inset: 0; margin: auto; }
+}
+@media (max-width: 1480px) {
+  .page-editor .form__foot .sv { min-width: 0; }
+  .page-editor .form__foot .sv #status { display: none; }
+  body:has(.ask.is-open) .form__foot .prog__t { display: none; }
+}
+@media (max-width: 1260px) {
+  .page-editor .form__foot .prog__t { display: block !important; }
   .page-editor .form__foot { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-flow: row; gap: var(--sp-2); height: auto; padding: var(--sp-3); border-radius: 18px; bottom: var(--sp-3); }
   .page-editor .form__foot .sv { order: 0; grid-column: 1; grid-row: 1; min-width: 0; margin: 0; }
   .page-editor .form__foot .sv #status { display: none; }
@@ -4306,10 +4343,12 @@ body.is-show .sheet__copy { display: none; }
   .page-editor .form__foot #discard, .page-editor .form__foot #del { grid-row: 1; grid-column: 6; justify-self: end; align-self: center; display: grid; place-items: center; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; font-size: 0; line-height: 1; }
   .page-editor .form__foot:has(#del:not([hidden])) #discard { margin-right: 42px; }
   .page-editor .form__foot:has(#del:not([hidden])) .prog { grid-column: 1 / 5; }
-  .page-editor .form__foot #discard::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12a7.5 7.5 0 1 0 2.2-5.3'/%3E%3Cpath d='M4.5 4v4h4'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12a7.5 7.5 0 1 0 2.2-5.3'/%3E%3Cpath d='M4.5 4v4h4'/%3E%3C/svg%3E") center / contain no-repeat; }
-  .page-editor .form__foot #del::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'/%3E%3C/svg%3E") center / contain no-repeat; }
   .page-editor .form__foot #discard[hidden], .page-editor .form__foot #del[hidden] { display: none; }
-  .page-editor .ask { display: none; }
+}
+/* Con dos filas la barra ocupa todo el ancho y el botón de Atlas queda encima, no al lado */
+@media (min-width: 821px) and (max-width: 1260px) {
+  body.page-editor .form__foot, body.page-editor:has(.ask.is-open) .form__foot { margin-right: 0; }
+  .page-editor .ask { bottom: calc(var(--sp-3) + 112px); }
 }
 
 /* Móviles más estrechos (360 px y menos): los cinco enlaces siguen cabiendo en la tira */
@@ -4705,3 +4744,55 @@ body:has(.crop[open]) { overflow: hidden; }
   .shot button.shot__crop { right: 42px; }
   .shot:has(.shot__crop) button { width: 30px; height: 30px; }
 }
+
+/* Título de la ficha: dos líneas como mucho (fitTitle() en js/references.js baja la letra antes de recortar) */
+#sheetTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+
+/* Atlas: fichas de resultados ocultas para ver solo el mapa (botón «Ocultar fichas», solo con mapa) */
+.atlas.is-folded:not([data-mode="chat"]) .atlas__rail { display: none; }
+.atlas.is-folded:not([data-mode="chat"]) .atlas__hits { padding-top: var(--sp-4); background: linear-gradient(0deg, rgb(4 7 12 / 0.7), transparent); }
+.atlas[data-mode="chat"] #hitsFold { display: none; }
+#hitsFold { margin-left: 0; }
+/* Conexiones: el trazo de fondo engorda con las tecnologías que comparten (1 a 4 o más) */
+.wire__base { stroke-width: calc(0.8px + var(--n, 1) * 0.5px); }
+
+/* Desplegable con buscador de los listados maestros (js/combo.js): el campo es el buscador y la lista, la de .sel__list */
+.input.combo { padding-right: var(--sp-6); background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%); background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }
+.combo__list:popover-open { display: grid; gap: 2px; animation: sel-in 0.22s var(--ease-out); }
+.combo__list .sel__opt { justify-content: flex-start; }
+.combo__list .sel__opt.is-at { background: var(--glass-strong); color: var(--c-ink); }
+.combo__list mark { background: none; color: var(--c-accent); }
+.combo__head { padding: 4px var(--sp-3) 6px; font-size: var(--fs-micro); letter-spacing: 0.08em; text-transform: uppercase; color: var(--c-ink-3); }
+.combo__none { padding: var(--sp-3); color: var(--c-ink-2); }
+
+/* Versión de cada tecnología elegida (editor.versions): casilla pegada a su botón, en la misma cápsula */
+.vchip { display: inline-flex; align-items: stretch; max-width: 100%; }
+.vchip:has(> .chip[hidden]) { display: none; }
+.vchip > .chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.vchip label { display: flex; align-items: center; padding: 0 10px 0 8px; border: var(--stroke) solid var(--c-accent); border-left-color: color-mix(in srgb, var(--c-accent) 35%, transparent); border-radius: 0 var(--radius-pill) var(--radius-pill) 0; margin-left: -1px; font: 400 11px var(--f-mono); color: var(--c-accent-2); cursor: text; transition: background-color var(--dur-1); }
+.vchip label:hover, .vchip label:focus-within { background: color-mix(in srgb, var(--c-accent-2) 10%, transparent); }
+.vchip label:focus-within { border-color: var(--c-accent-2); }
+.vchip label:has(input:not(:placeholder-shown))::before, .vchip label:focus-within::before { content: "v."; }
+.vchip input { width: 7ch; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; }
+.vchip input:not(:placeholder-shown) { width: 6ch; field-sizing: content; }
+.vchip input::placeholder { color: var(--c-ink-3); opacity: 1; }
+.vchip input:focus::placeholder { color: transparent; }
+@media (pointer: coarse) { .vchip input { font-size: 16px; width: 5em; } }
+/* Ficha, pestaña Herramientas: versión usada en el proyecto */
+.hm__v { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--c-accent-2); white-space: nowrap; }
+/* Matriz de la ficha: se adapta al ancho del panel, no al de la pantalla (el panel también cambia al ampliar el visor).
+   Si no caben lado a lado, los indicadores bajan debajo de la matriz, uno junto al otro. */
+.sc { container: sc / inline-size; }
+.mx__key { flex-wrap: wrap; }
+@container sc (max-width: 520px) {
+  .mx { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); }
+  .mx__svg { max-width: 400px; margin-inline: auto; }
+  .mx__read { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); }
+  .mx__read b { font-size: 2.2rem; }
+  .mx__key { grid-column: 1 / -1; }
+}
+@container sc (max-width: 300px) { .mx__read { grid-template-columns: minmax(0, 1fr); } }
+/* Campos que van juntos en una fila (config.json → editor.sections[].rows); con menos sitio, de dos en dos y en columna */
+.step__row { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: inherit; align-items: end; }
+@media (max-width: 1180px) { .step__row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .step__row { grid-template-columns: minmax(0, 1fr); } }

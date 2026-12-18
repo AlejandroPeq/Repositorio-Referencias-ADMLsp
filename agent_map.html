@@ -62,7 +62,6 @@
 
         <header class="atlas__head">
           <div>
-            <p class="eyebrow">Agente · IA de ArcGIS</p>
             <h1 data-agent>Atlas</h1>
           </div>
           <div class="viewtoggle" role="group" aria-label="Modo">
@@ -74,11 +73,11 @@
 
         <section class="atlas__hits" id="hits" aria-live="polite" hidden>
           <header>
-            <div class="atlas__count"><p class="eyebrow">Referencias que encajan · <span id="hitsN">0</span></p><button type="button" class="mv__tool mono" id="hitsClear" title="Quitar los resultados del mapa"><span aria-hidden="true">×</span> Limpiar</button></div>
-            <div class="atlas__styles" role="group" aria-label="Cómo se ven en el mapa"><span id="styles" class="panel__dims"></span><i></i><button type="button" class="chip" id="linksToggle" aria-pressed="true">Conexiones</button></div>
+            <div class="atlas__count"><p class="eyebrow">Referencias que encajan · <span id="hitsN">0</span></p><button type="button" class="mv__tool mono" id="hitsClear" title="Quitar los resultados del mapa"><span aria-hidden="true">×</span> Limpiar</button><button type="button" class="mv__tool mono" id="hitsFold" aria-expanded="true" aria-controls="hitsRail" title="Ocultar las fichas para ver solo el mapa">Ocultar fichas</button></div>
+            <div class="atlas__styles" role="group" aria-label="Cómo se ven en el mapa"><span id="styles" class="panel__dims"></span><i></i><button type="button" class="chip" id="linksToggle" aria-pressed="true" title="Une las referencias que comparten tecnologías">Conexiones</button></div>
             <p class="atlas__legend" id="legend"></p>
           </header>
-          <div class="atlas__rail">
+          <div class="atlas__rail" id="hitsRail">
             <button type="button" class="mv__arrow mv__arrow--prev" id="hitsPrev" aria-label="Referencias anteriores" hidden><i></i></button>
             <div class="atlas__cards" id="cards"></div>
             <button type="button" class="mv__arrow mv__arrow--next" id="hitsNext" aria-label="Más referencias" hidden><i></i></button>

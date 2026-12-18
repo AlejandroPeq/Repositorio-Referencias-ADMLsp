@@ -190,6 +190,10 @@
     "speed": 1
   },
   "editor": {
+    "masters": {
+      "client": { "itemId": "29626b2395014cc89ac914657a63ab75", "field": "nombre", "noun": "clientes", "one": "cliente",
+        "fill": { "sector": { "field": "sector" } } }
+    },
     "basemap": "dark-gray-vector",
     "center": [
       -3.7,
@@ -285,8 +289,10 @@
           "cita_cliente",
           "cita_autor",
           "cita_autorizada",
-          "fecha_autorizacion"
-        ]
+          "fecha_autorizacion",
+          "fecha_registro_feedback"
+        ],
+        "rows": [["cita_autor", "cita_autorizada", "fecha_autorizacion", "fecha_registro_feedback"]]
       },
       {
         "name": "Enlaces e inglés",
@@ -357,7 +363,7 @@
           "local"
         ],
         "values": {
-          "sector": "Administración local",
+          "sector": "Administración Local / Local and State Government",
           "tipo_proyecto": "Desarrollo a medida",
           "despliegue": "ArcGIS Online",
           "ambito": "Local",
@@ -674,10 +680,11 @@
         "ArcGIS 2D Map",
         "ArcGIS Instant Apps",
         "ArcGIS Maps SDK for JavaScript",
+        "ArcGIS Maps SDK for .NET",
+        "ArcGIS Maps SDK for Flutter",
         "SDK ArcGIS Experience Builder",
         "ArcGIS API for Python",
         "ArcGIS Notebooks",
-        "Python",
         "ArcGIS Field Maps",
         "ArcGIS Survey123",
         "ArcGIS QuickCapture",
@@ -765,6 +772,9 @@
       "url_repositorio",
       "url_documentacion"
     ],
+    "versions": [
+      "tecnologias"
+    ],
     "optionsOpen": [
       "equipo"
     ],
@@ -799,6 +809,7 @@
       "consent": "cita_autorizada",
       "author": "cita_autor",
       "consentDate": "fecha_autorizacion",
+      "sentDate": "fecha_registro_feedback",
       "client": "cliente"
     },
     "status": {
@@ -814,7 +825,9 @@
     "orderField": "orden_destacado",
     "label": "Referencias",
     "techFamilies": {
-      "_note": "Capas en las que la ficha agrupa las tecnologías (pestañas Huella y Herramientas), de arriba abajo. match: expresión regular (sin distinguir mayúsculas); cada tecnología va a la primera capa que encaja (por eso Constructores web excluye lo que lleva SDK o IA). Lo que no encaje va a «Otras».",
+      "_note": "Capas en las que la ficha agrupa las tecnologías (pestañas Huella y Herramientas), de arriba abajo. match: expresión regular (sin distinguir mayúsculas); cada tecnología va a la primera capa que encaja (por eso Constructores web excluye lo que lleva SDK o IA). Lo que no encaje va a «Otras». exclude: tecnologías que la ficha no enseña ni cuenta. fromActions: acciones de IA (insights.ai.actions) que además son una herramienta con su casilla.",
+      "exclude": ["Python"],
+      "fromActions": ["Asistentes"],
       "families": [
         {"key": "ai", "name": "Inteligencia artificial", "short": "IA", "match": "^(ia|ai|geoai|geo ?ia)$|inteligencia artificial|asistente|assistant|agente|agent|ag[eé]ntic|llm|copilot|\\bmcp\\b|experience builder ia|cowork"},
         {"key": "web", "name": "Constructores web", "short": "Constructores", "match": "^(?!.*\\b(sdk|ia)\\b).*(experience builder|\\bhub\\b|dashboard|story ?maps?|urban|indoors|3d|2d map|web ?app ?builder|sites)"},

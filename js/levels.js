@@ -488,6 +488,7 @@ export function celebrate({ name, thumb, lv, points, kind = 'tier', sc, rank, ti
   });
   d.addEventListener('close', () => d.remove());
   d.showModal();
+  d.scrollTop = 0; // al abrirse, el foco va al botón: con poca altura dejaría la medalla fuera de la vista
   const n = d.querySelector('[data-count]');
   if (n) setTimeout(() => countUp(n, points, 1600), 700);
 }

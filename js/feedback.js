@@ -9,7 +9,7 @@ const { config } = await boot();
 new ParticleField($('#field'), { mode: 'flow', max: 220, density: 0.0002 });
 
 const fb = config.feedback || {};
-const F = { code: fb.codeField || 'codigo', rating: 'satisfaccion', comment: 'cita_cliente', consent: 'cita_autorizada', author: 'cita_autor', consentDate: 'fecha_autorizacion', client: 'cliente', ...(fb.fields || {}) };
+const F = { code: fb.codeField || 'codigo', rating: 'satisfaccion', comment: 'cita_cliente', consent: 'cita_autorizada', author: 'cita_autor', consentDate: 'fecha_autorizacion', sentDate: 'fecha_registro_feedback', client: 'cliente', ...(fb.fields || {}) };
 const show = (id) => ['fbAsk', 'fbDone', 'fbBad'].forEach((s) => { $(`#${s}`).hidden = s !== id; });
 const bad = (text) => { if (text) $('#fbBadSay').textContent = text; show('fbBad'); };
 
@@ -66,15 +66,13 @@ function start() {
     left();
   }
   $('#fbConsentBox').hidden = !fields.has(F.consent.toLowerCase());
-  // El permiso para citar solo tiene sentido si hay comentario
-  // Quién autoriza la cita: se pide solo al decir que sí, y solo si el servicio de feedback tiene ese campo
+  // El permiso es para usar los trabajos como referencia demostrable: no depende de que haya comentario.
+  // Quién lo autoriza se pide solo al decir que sí, y solo si el servicio de feedback tiene ese campo
   const af = fields.get(String(F.author).toLowerCase()), author = $('#fbAuthor');
   if (af?.length) author.maxLength = af.length;
   const consent = () => {
-    $('#fbConsentBox').classList.toggle('is-off', !comment.value.trim());
-    $('#fbAuthorBox').hidden = !af || !comment.value.trim() || form.elements.consent.value !== 'Sí';
+    $('#fbAuthorBox').hidden = !af || form.elements.consent.value !== 'Sí';
   };
-  comment.addEventListener('input', consent);
   $('#fbConsentBox').addEventListener('change', consent);
   consent();
   show('fbAsk');
@@ -88,12 +86,15 @@ function start() {
     const clf = fields.get(String(F.client).toLowerCase());
     if (clf && client) attributes[clf.name] = clf.length ? client.slice(0, clf.length) : client;
     const yn = form.elements.consent.value;
-    if (fields.has(F.consent.toLowerCase())) attributes[fields.get(F.consent.toLowerCase()).name] = text && yn ? yn : text ? 'Pendiente' : 'No';
-    if (af && text && yn === 'Sí' && author.value.trim()) attributes[af.name] = author.value.trim();
-    // Cuándo autorizó la cita: el momento del envío (solo si el servicio de feedback tiene el campo)
+    if (fields.has(F.consent.toLowerCase())) attributes[fields.get(F.consent.toLowerCase()).name] = yn || 'Pendiente'; // sin contestar no es un no
+    if (af && yn === 'Sí' && author.value.trim()) attributes[af.name] = author.value.trim();
+    // Cuándo se envió la valoración: siempre, autorice o no el uso como referencia (si el servicio tiene el campo)
+    const now = Date.now(), sf = fields.get(String(F.sentDate).toLowerCase());
+    if (sf) attributes[sf.name] = now;
+    // Cuándo lo autorizó: el momento del envío, solo si la autoriza (si el servicio tiene el campo)
     const df = fields.get(String(F.consentDate).toLowerCase());
-    if (df && text && yn === 'Sí') attributes[df.name] = Date.now();
-    if (af && text && yn === 'Sí' && !author.value.trim()) { say.textContent = 'Indica el nombre y cargo con el que firmamos la cita'; author.focus(); return; }
+    if (df && yn === 'Sí') attributes[df.name] = now;
+    if (af && yn === 'Sí' && !author.value.trim()) { say.textContent = 'Indica el nombre y cargo de quien lo autoriza'; author.focus(); return; }
     const btn = $('#fbSend');
     btn.disabled = true;
     say.textContent = 'Enviando…';

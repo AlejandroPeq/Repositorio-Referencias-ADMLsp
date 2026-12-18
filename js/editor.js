@@ -11,12 +11,14 @@ import { boot, guard, $, $$, esc, toast } from './app.js';
 import { datePickers } from './datepicker.js';
 import { steppers } from './stepper.js';
 import { growAreas } from './grow.js';
-import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor, reassignCreator, trackingOff, restoreTracking } from './data.js';
+import { loadReferences, saveReference, deleteReference, addImage, removeImages, mediaKind, FIELD_DEFS, useEditableLayer, feedbackFor, masterValues, reassignCreator, trackingOff, restoreTracking } from './data.js';
 import { stamps } from './activity.js';
 import { optimizeImage, imgOptions, saveImgOptions, IMG_PRESETS, bytes } from './imgopt.js';
 import { canCrop, cropImages } from './crop.js';
 import { optimizeVideo, canOptimize, fitSeconds, MAX_FILE, VID_PRESETS } from './vidopt.js';
 import { auth } from './auth.js';
+import { combo } from './combo.js';
+import { splitVer, joinVer, typeVer, cleanVer, VER_MAX } from './techver.js';
 
 useEditableLayer();
 
@@ -121,10 +123,12 @@ async function start() {
   const optionsOf = (f) => (aiActions.length && f.name.toLowerCase() === String(aiCfg.actions || '').toLowerCase() ? aiActions
     : Object.entries(ed.options || {}).find(([n]) => n.toLowerCase() === f.name.toLowerCase())?.[1] || null);
   const sep = config.multiValueSeparator || ',';
+  // editor.versions: campos de selección múltiple en los que cada valor elegido admite su versión (opcional)
+  const verNames = new Set((ed.versions || []).map((n) => String(n).toLowerCase()));
   // editor.optionsOpen: selectores que salen ya desplegados, con todas sus opciones a la vista
   const openNames = new Set((ed.optionsOpen || []).map((n) => String(n).toLowerCase()));
   const multi = (id, name, field) => `
-        <div class="multi${openNames.has(String(field || '').toLowerCase()) ? ' is-open' : ''}" data-multi>
+        <div class="multi${openNames.has(String(field || '').toLowerCase()) ? ' is-open' : ''}" data-multi${verNames.has(String(field || '').toLowerCase()) ? ' data-ver' : ''}>
           <input type="hidden" id="${id}" name="${esc(name)}">
           <div class="multi__find">
             <input class="input multi__add" type="search" autocomplete="off" placeholder="Buscar una opción…" aria-label="Buscar o añadir una opción">
@@ -166,6 +170,7 @@ async function start() {
   const taken = new Set();
   const steps = (ed.sections || []).map((sec) => ({
     name: sec.name, hint: sec.hint || '', kind: sec.kind || '',
+    rows: (sec.rows || []).map((r) => r.map((n) => String(n).toLowerCase())), // campos que van juntos en una sola fila
     names: (sec.fields || []).map((n) => String(n).toLowerCase()).filter((n) => blocks.has(n) && !taken.has(n) && taken.add(n)),
   }));
   if (layer.isPoint && !steps.some((st) => st.kind === 'location')) steps.push({ name: 'Ubicación', hint: '', kind: 'location', names: [] });
@@ -248,6 +253,8 @@ async function start() {
   const stepHtml = (st) => {
     const mine = st.names.filter((n) => aiNames.includes(n));
     return st.names.map((n) => {
+      const row = st.rows?.map((r) => r.filter((x) => st.names.includes(x))).find((r) => r.includes(n));
+      if (row) return n === row[0] ? `<div class="step__row" style="--n:${row.length}">${row.map((x) => blocks.get(x).html).join('')}</div>` : '';
       if (!aiNames.includes(n)) return blocks.get(n).html;
       if (n !== mine[0]) return '';
       const togs = mine.filter((x) => blocks.get(x).toggle), more = mine.filter((x) => !blocks.get(x).toggle);
@@ -290,7 +297,7 @@ async function start() {
       <button class="btn btn--small btn--ghost" type="button" id="prev">← Anterior</button>
       <button class="btn btn--small" type="button" id="next">Siguiente →</button>
       <button class="btn btn--small btn--accent" type="submit" id="save">Guardar <span>→</span></button>
-      <button class="btn btn--small btn--ghost" type="button" id="discard">Descartar</button>
+      <button class="btn btn--small btn--ghost" type="button" id="discard" title="Descartar los cambios sin guardar">Descartar</button>
       <button class="btn btn--small btn--danger" type="button" id="del" hidden title="Eliminar esta referencia del servicio">Eliminar</button>
       <span class="sv" id="sv" data-state="locked" role="status">
         <span class="sv__ic" aria-hidden="true">
@@ -347,16 +354,29 @@ async function start() {
   // pintan como botones. Lo que ya tenga la referencia y no esté entre las opciones se conserva.
   const parts = (v) => String(v ?? '').split(sep).map((x) => x.trim()).filter(Boolean);
   const canon = (opts, v) => opts.find((o) => norm(o) === norm(v)) || v;
+  const blockOf = (box) => [...blocks.values()].find((b) => b.ctl === $('input[type="hidden"]', box).name);
+  // Valores elegidos: [{ name, v }]. v es la versión («3.4»), solo en los campos de editor.versions
+  const picks = (box) => {
+    const opts = blockOf(box).options, out = new Map();
+    parts($('input[type="hidden"]', box).value).forEach((x) => {
+      const t = 'ver' in box.dataset ? splitVer(x) : { name: x, v: '' }, name = canon(opts, t.name);
+      if (!out.get(name)?.v) out.set(name, { name, v: t.v });
+    });
+    return [...out.values()];
+  };
   function syncMulti() {
     for (const box of $$('[data-multi]', form)) {
       const input = $('input[type="hidden"]', box);
       if (box.dataset.sig === input.value && box.dataset.ready) continue;
       box.dataset.sig = input.value;
       box.dataset.ready = '1';
-      const opts = [...blocks.values()].find((b) => b.ctl === input.name).options;
-      const on = parts(input.value).map((v) => canon(opts, v));
+      const opts = blockOf(box).options, sel = picks(box), on = sel.map((x) => x.name);
       const all = [...opts, ...on.filter((v) => !opts.includes(v))];
-      $('.multi__chips', box).innerHTML = all.map((o) => `<button type="button" class="chip" data-opt="${esc(o)}" aria-pressed="${on.includes(o)}">${esc(o)}</button>`).join('');
+      const chip = (o) => `<button type="button" class="chip" data-opt="${esc(o)}" aria-pressed="${on.includes(o)}">${esc(o)}</button>`;
+      // Con versiones, cada valor elegido lleva al lado su casilla. Se puede dejar vacía y no toma el foco al elegir:
+      // se siguen marcando varias seguidas y las versiones se completan después (Intro pasa a la siguiente).
+      $('.multi__chips', box).innerHTML = all.map((o) => (!('ver' in box.dataset) || !on.includes(o) ? chip(o)
+        : `<span class="vchip">${chip(o)}<label><input type="text" inputmode="decimal" autocomplete="off" maxlength="${VER_MAX}" placeholder="versión" data-tver="${esc(o)}" value="${esc(sel.find((x) => x.name === o).v)}" aria-label="Versión de ${esc(o)} (opcional)" title="Versión, opcional. Solo el número: 12.2, 5.2, 5…"></label></span>`)).join('');
       sift(box);
     }
   }
@@ -376,37 +396,59 @@ async function start() {
     all.setAttribute('aria-expanded', String(open));
     all.textContent = open ? 'Recoger' : `Ver las ${chips.length} opciones`;
     $('.multi__chips', box).hidden = seen === 0;
-    $('.multi__hint', box).textContent = !q ? (on ? `${on} ${on === 1 ? 'elegida' : 'elegidas'}` : 'Ninguna elegida')
+    const vers = $$('[data-tver]', box).filter((x) => x.value).length;
+    $('.multi__hint', box).textContent = !q ? (on ? `${on} ${on === 1 ? 'elegida' : 'elegidas'}${vers ? ` · ${vers} con versión` : ''}` : 'Ninguna elegida')
       : seen === 0 ? 'Sin coincidencias · Intro para añadirla como valor nuevo'
         : seen === 1 ? 'Intro para marcarla' : `${seen} coincidencias`;
   }
-  const setMulti = (box, list) => {
+  const setMulti = (box, list, typing = false) => {
     const input = $('input[type="hidden"]', box);
-    input.value = [...new Set(list)].join(`${sep} `);
+    const next = list.map(joinVer).join(`${sep} `), max = blockOf(box).field.length;
+    // La capa rechazaría el guardado entero: se avisa al elegir y no se añade
+    if (max && next.length > max && next.length > input.value.length) { toast(`No cabe más en este campo: admite ${max} caracteres`, 'err'); return false; }
+    input.value = next;
+    // Al escribir una versión no se repintan los botones: la casilla perdería el foco
+    if (typing) box.dataset.sig = next;
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
   };
+  form.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el.matches?.('[data-tver]')) return;
+    const at = el.selectionStart, was = el.value, box = el.closest('[data-multi]');
+    el.value = typeVer(was);
+    if (el.value !== was) el.setSelectionRange(Math.min(at, el.value.length), Math.min(at, el.value.length));
+    const ok = setMulti(box, picks(box).map((x) => (x.name === el.dataset.tver ? { ...x, v: cleanVer(el.value) } : x)), true);
+    if (!ok) el.value = picks(box).find((x) => x.name === el.dataset.tver)?.v || '';
+    sift(box);
+  });
+  form.addEventListener('focusout', (e) => { if (e.target.matches?.('[data-tver]')) e.target.value = cleanVer(e.target.value); });
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches?.('[data-tver]')) return;
+    e.preventDefault(); // Intro no guarda: pasa a la versión de la siguiente elegida
+    const all = $$('[data-tver]', e.target.closest('[data-multi]')), next = all[all.indexOf(e.target) + 1];
+    if (next) { next.focus(); next.select(); } else e.target.blur();
+  });
   form.addEventListener('click', (e) => {
     const more = e.target.closest('.multi__all');
     if (more) { const b = more.closest('[data-multi]'); b.classList.toggle('is-open'); sift(b); return; }
     const chip = e.target.closest('[data-multi] [data-opt]');
     if (!chip) return;
-    const box = chip.closest('[data-multi]'), opts = [...blocks.values()].find((b) => b.ctl === $('input[type="hidden"]', box).name).options;
-    const on = parts($('input[type="hidden"]', box).value).map((v) => canon(opts, v));
-    setMulti(box, on.includes(chip.dataset.opt) ? on.filter((v) => v !== chip.dataset.opt) : [...on, chip.dataset.opt]);
+    const box = chip.closest('[data-multi]'), on = picks(box), name = chip.dataset.opt;
+    setMulti(box, on.some((x) => x.name === name) ? on.filter((x) => x.name !== name) : [...on, { name, v: '' }]);
   });
   form.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !e.target.matches('.multi__add')) return;
     e.preventDefault();
     const box = e.target.closest('[data-multi]'), v = e.target.value.trim();
     if (!v) return;
-    const opts = [...blocks.values()].find((bl) => bl.ctl === $('input[type="hidden"]', box).name).options;
-    const on = parts($('input[type="hidden"]', box).value).map((x) => canon(opts, x));
+    const on = picks(box);
     // Una sola coincidencia a la vista: se marca esa. Ninguna: se añade lo escrito como valor nuevo.
     const seen = $$('[data-opt]', box).filter((c) => !c.hidden);
     const pick = seen.length === 1 ? seen[0].dataset.opt : seen.find((c) => norm(c.dataset.opt) === norm(v))?.dataset.opt ?? (seen.length ? null : v);
     if (!pick) return;
     e.target.value = '';
-    if (on.includes(pick)) sift(box); else setMulti(box, [...on, pick]);
+    if (on.some((x) => x.name === pick)) sift(box); else setMulti(box, [...on, 'ver' in box.dataset ? splitVer(pick) : { name: pick, v: '' }]);
     sift(box);
   });
   form.addEventListener('input', (e) => { if (e.target.matches?.('.multi__add')) sift(e.target.closest('[data-multi]')); });
@@ -566,8 +608,73 @@ async function start() {
   }
 
   const suggestions = () => defs.filter((d) => d.suggest && !layer.fields[d.key].domain).forEach((d) => {
+    const dl = $(`#dl-${d.key}`);
+    if (!dl) return; // campo con listado maestro: su desplegable no sale de las referencias
     const values = [...new Set(data.items.map((r) => r[d.key]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
-    $(`#dl-${d.key}`).innerHTML = values.map((v) => `<option value="${esc(v)}">`).join('');
+    dl.innerHTML = values.map((v) => `<option value="${esc(v)}">`).join('');
+  });
+  // Listados maestros del CRM (config.json → editor.masters, tablas alojadas y no públicas de ArcGIS Online): el campo
+  // pasa a ser un desplegable con buscador que solo admite valores de la lista. Si el listado no se puede leer, el
+  // campo sigue como estaba (texto con sugerencias de las referencias) para no bloquear el trabajo, y se avisa debajo.
+  // editor.masters.*.fill: al elegir un valor del listado se rellenan otros campos con sus columnas (Cliente → Sector).
+  // Solo al elegir, nunca al abrir una referencia, y después se puede corregir a mano. Manda el
+  // listado: los valores del dominio deben llamarse igual y, mientras alguno falte, se pone el texto del listado.
+  const fillReset = [];
+  // Pone un valor en un control. Un desplegable admite también uno que no esté entre sus opciones (guardado antes de
+  // cambiar el dominio, o del listado maestro y aún sin dar de alta en él): se añade solo mientras está en uso.
+  function setCtl(el, value) {
+    const v = String(value ?? '');
+    if (el.tagName === 'SELECT') {
+      el.querySelectorAll('option[data-off]').forEach((o) => { if (o.value !== v) o.remove(); });
+      if (v && ![...el.options].some((o) => o.value === v)) { const o = new Option(v, v); o.dataset.off = ''; el.add(o); }
+    }
+    el.value = v;
+  }
+  function masterFill(input, m, extra) {
+    const byName = new Map([...extra].map(([n, x]) => [norm(n), x]));
+    const outs = Object.entries(m.fill).map(([k, x]) => ({ ...x, el: form.elements[k], f: layer.fields[k], auto: '' })).filter((o) => o.el && o.f);
+    // Con dominio se guarda el código del valor que se llama exactamente igual. Si aún no está, el texto del listado tal cual
+    const match = (o, text) => String(o.f.domain?.codedValues?.find((c) => c.name.trim() === text)?.code ?? text);
+    const say = (o, text) => {
+      const box = o.el.closest('.form__f');
+      box.querySelector('.combo__off')?.remove();
+      if (text) box.insertAdjacentHTML('beforeend', `<small class="combo__off" role="status">${esc(text)}</small>`);
+    };
+    let last = norm(input.value);
+    fillReset.push(() => { last = norm(input.value); outs.forEach((o) => { o.auto = ''; say(o, ''); }); });
+    outs.forEach((o) => o.el.addEventListener('input', () => { o.auto = ''; say(o, ''); }));
+    input.addEventListener('change', () => {
+      const now = norm(input.value), row = byName.get(now);
+      if (!row || now === last) return;
+      last = now;
+      outs.forEach((o) => {
+        const text = row[o.field] || '', code = text && match(o, text), long = o.f.length && code.length > o.f.length, v = long ? '' : code, box = o.el.closest('.form__f');
+        if (v) {
+          if (o.el.value !== v) { setCtl(o.el, v); box.classList.add('is-auto'); }
+          o.auto = v;
+          say(o, '');
+        } else {
+          // Sin dato en el CRM: lo que puso el cliente anterior se quita; lo elegido a mano se respeta
+          if (o.auto && o.el.value === o.auto) { o.el.value = ''; box.classList.remove('is-auto'); }
+          o.auto = '';
+          say(o, long ? `El CRM indica «${text}», pero no cabe en este campo (${o.f.length} caracteres). Complétalo a mano.` : `El CRM no indica este dato para el ${m.one} elegido. Complétalo a mano.`);
+        }
+      });
+      tally();
+    });
+  }
+  const masters = () => Object.entries(ed.masters || {}).forEach(async ([key, m]) => {
+    const input = form.elements[key];
+    if (!(input instanceof HTMLInputElement) || layer.fields[key]?.domain) return;
+    try {
+      const { values, extra } = await masterValues(m);
+      if (!values.length) throw new Error('El listado está vacío');
+      combo(input, values, { strict: m.strict !== false, noun: m.noun, one: m.one });
+      if (m.fill) masterFill(input, m, extra);
+    } catch (e) {
+      console.warn(`Listado maestro de ${m.noun}: ${e.message}`);
+      input.insertAdjacentHTML('afterend', `<small class="combo__off">No se ha podido leer el maestro de ${esc(m.noun)}. Escribe el nombre tal como figura en el CRM.</small>`);
+    }
   });
 
   const item = () => data.items.find((r) => r.id === currentId) || null;
@@ -720,8 +827,8 @@ async function start() {
     for (const d of defs) {
       const input = form.elements[d.key];
       if (!input) continue;
-      const v = !it ? '' : layer.fields[d.key].domain?.codedValues ? it.raw[d.key] : d.type === 'list' ? it[d.key].join(', ') : it[d.key];
-      input.value = v ?? '';
+      const v = !it ? '' : layer.fields[d.key].domain?.codedValues ? it.raw[d.key] : d.type === 'list' ? (d.key === 'technologies' ? it.techFull : it[d.key]).join(', ') : it[d.key];
+      setCtl(input, v);
     }
     xStart = {};
     for (const f of extras) {
@@ -756,6 +863,7 @@ async function start() {
     $('#heading').innerHTML = it ? esc(it.title) : 'Nueva <span class="hl">referencia</span>';
     mark('locked');
     $$('.is-auto', form).forEach((n) => n.classList.remove('is-auto'));
+    fillReset.forEach((f) => f());
     $$('.is-bad', form).forEach(unflag);
     autoUndo = [];
     if ($('#autoOut')) $('#autoOut').hidden = true;
@@ -817,6 +925,8 @@ async function start() {
         v = hit.code;
       } else if (/Date/.test(b.field.type)) v = typeof v === 'number' ? new Date(v).toISOString().slice(0, 10) : v === 'hoy' ? today() : v;
       else if (Array.isArray(v)) v = v.join(', ');
+      // Al partir de otra referencia se copian las tecnologías, no sus versiones: son propias de cada proyecto
+      if (verNames.has(k)) v = parts(v).map((x) => splitVer(x).name).join(`${sep} `);
       el.value = String(v);
       if (el.value === '') continue;
       el.closest('.form__f')?.classList.add('is-auto');
@@ -1101,8 +1211,8 @@ async function start() {
           extra[target.name] = /Date/.test(f.type) && Number.isFinite(Number(v)) ? dayOf(Number(v)) : String(v);
           moved.push(target.alias || target.name);
         }
-        // Fecha de autorización: el día en que el cliente autorizó la cita (la anota la página pública al enviar).
-        // Si no la autoriza, la fecha y el autor de la referencia se vacían.
+        // Fecha de autorización: el día en que el cliente autorizó usar los trabajos como referencia (la anota la página pública al enviar).
+        // Si no lo autoriza, la fecha y el autor de la referencia se vacían.
         const fbF = { consent: 'cita_autorizada', consentDate: 'fecha_autorizacion', author: 'cita_autor', ...(fbCfg.fields || {}) };
         const consentKey = fields.find((x) => x.name.toLowerCase() === String(fbF.consent).toLowerCase())?.name;
         const dateTarget = (layer.all || []).find((x) => x.name.toLowerCase() === String(fbF.consentDate).toLowerCase() && x.editable !== false);
@@ -1528,6 +1638,7 @@ async function start() {
 
   renderList();
   suggestions();
+  masters();
   autoSources();
   // Llegada desde Insights, Mis referencias o las notificaciones: editor.html#ref=<id> abre esa referencia;
   // &paso=feedback, en su paso de feedback. También estando ya en el Editor (la campana cambia solo el #).

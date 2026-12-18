@@ -11,6 +11,7 @@
 //    (valores únicos por un campo, mapa de calor, rejilla de celdas y clústeres); si la pregunta
 //    pide una de esas vistas («enséñame la densidad…»), se aplica sola,
 //  · y viste el asistente con piezas propias colocadas en sus ranuras (slots).
+import { splitVer } from './techver.js';
 import { boot, guard, loading, loaderMark, $, $$, esc, toast } from './app.js';
 import { loadReferences, artFor } from './data.js';
 import { Relief } from './relief.js';
@@ -157,7 +158,7 @@ async function start() {
   const put = (ref) => {
     if (!ref.title) return;
     const was = pool.get(norm(ref.title));
-    pool.set(norm(ref.title), { ...was, ...ref, tags: [...new Set([...(was?.tags || []), ...(ref.tags || [])])] });
+    pool.set(norm(ref.title), { ...was, ...ref, tags: [...new Set([...(was?.tags || []), ...(ref.tags || [])])], tech: [...new Set([...(was?.tech || []), ...(ref.tech || [])])] });
   };
   // Valores de categoría de una referencia (servicios, tecnologías, acciones de IA, capacidades, tipo,
   // sector, estado, palabras clave): con ellos se reconoce «**2 servicios de IA Boot Sprint**»
@@ -167,11 +168,14 @@ async function start() {
   const AI_FIELD = String(config.insights?.ai?.field || 'implica_ia').toLowerCase();
   const aiOf = (attrs = {}) => { const k = Object.keys(attrs).find((x) => x.toLowerCase() === AI_FIELD); return k ? /^s[ií]/i.test(String(attrs[k] ?? '').trim()) : null; };
   const tagsOf = (attrs = {}) => Object.entries(attrs).filter(([k, v]) => v && TAG_FIELDS.includes(k.toLowerCase()))
-    .flatMap(([, v]) => String(v).split(/[,;]/)).map((t) => t.trim()).filter(Boolean);
-  pub.forEach((r) => put({ title: r.title, client: r.client, city: r.city, sector: r.sector, year: r.year, lon: r.lon, lat: r.lat, cover: r.images[0]?.url, href: `referencias.html#ref=${encodeURIComponent(r.id)}`, tags: tagsOf(r.rawAttrs || r.attrs), ai: aiOf(r.rawAttrs || r.attrs) }));
+    .flatMap(([, v]) => String(v).split(/[,;]/)).map((t) => splitVer(t).name).filter(Boolean);
+  // Tecnologías comparables: sin mayúsculas, tildes ni espacios («ArcGIS Survey 123» = «ArcGIS Survey123»)
+  const techKey = (t) => norm(t).replace(/\s+/g, '');
+  const techOf = (v) => (Array.isArray(v) ? v : String(v || '').split(/[,;]/)).map((t) => splitVer(t).name).filter(Boolean);
+  pub.forEach((r) => put({ tech: techOf(r.technologies), title: r.title, client: r.client, city: r.city, sector: r.sector, year: r.year, lon: r.lon, lat: r.lat, cover: r.images[0]?.url, href: `referencias.html#ref=${encodeURIComponent(r.id)}`, tags: tagsOf(r.rawAttrs || r.attrs), ai: aiOf(r.rawAttrs || r.attrs) }));
   const fromFeature = (layer) => (f) => {
     const a = f.attributes || {}, g = f.geometry;
-    return { title: a[F.title], client: a[F.client], city: a[F.city], sector: a[F.sector], year: a[F.year], short: a.titulo_corto, gid: a[Object.keys(a).find((k) => /^globalid$/i.test(k))], code: a.codigo, lon: g?.longitude ?? g?.x, lat: g?.latitude ?? g?.y, geom: g?.type === 'point' ? g : null, oid: a[layer.objectIdField], layer, tags: tagsOf(a), ai: aiOf(a) };
+    return { tech: techOf(a[F.technologies]), title: a[F.title], client: a[F.client], city: a[F.city], sector: a[F.sector], year: a[F.year], short: a.titulo_corto, gid: a[Object.keys(a).find((k) => /^globalid$/i.test(k))], code: a.codigo, lon: g?.longitude ?? g?.x, lat: g?.latitude ?? g?.y, geom: g?.type === 'point' ? g : null, oid: a[layer.objectIdField], layer, tags: tagsOf(a), ai: aiOf(a) };
   };
   // Las capas del mapa web (la nuestra de resultados no cuenta)
   const featureLayers = () => (map.view?.map?.allLayers?.toArray?.() ?? []).filter((l) => l.type === 'feature' && !String(l.id).startsWith(RESULTS_ID));
@@ -270,7 +274,7 @@ async function start() {
   let shown = [], edges = [];
 
   const cardsHtml = () => shown.map((r, k) => `
-    <article class="hit" style="--k:${k}" data-k="${k}"${Number.isFinite(r.lon) ? ` data-go="${k}" tabindex="0" role="button" aria-label="Situar en el mapa: ${esc(r.title)}"` : ''}>
+    <article class="hit" style="--k:${k}" data-k="${k}"${Number.isFinite(r.lon) ? ` data-go="${k}" tabindex="0" role="button" aria-pressed="false" aria-label="Situar en el mapa: ${esc(r.title)}"` : ''}>
       <div class="hit__img"><img src="${esc(r.cover || artFor(`hit-${r.title}`))}" alt="" loading="lazy"><b>${k + 1}</b></div>
       <div class="hit__body">
         <small class="mono">${esc([r.sector, r.year].filter(Boolean).join(' · '))}</small>
@@ -284,6 +288,7 @@ async function start() {
 
   function render(list) {
     shown = list.slice(0, 12);
+    fold(false); // con resultados nuevos, las fichas vuelven a verse
     hits.hidden = !shown.length;
     $('#atlasEmpty').hidden = shown.length > 0;
     $('#hitsN').textContent = shown.length;
@@ -299,25 +304,28 @@ async function start() {
     paint().catch(() => {});
   }
 
-  // --- Conexiones: los resultados se unen por el camino más corto entre todos (árbol de
-  // expansión mínima), con un trazo que fluye y un destello que lo recorre.
+  // --- Conexiones: se unen las referencias que comparten tecnologías, con un trazo que fluye y un destello que lo
+  // recorre. Para no llenar el mapa de líneas, cada una se une a las que más tecnologías comparte (árbol de expansión
+  // máxima por tecnologías en común; a igualdad, la más cercana). Las que no comparten ninguna quedan sueltas.
   let linked = localStorage.getItem('refs.agent.links') !== null ? localStorage.getItem('refs.agent.links') === '1' : agent.results?.links !== false;
   function connect() {
     edges = [];
     const pts = shown.map((r, k) => ({ k, r })).filter((p) => p.r.geom);
     const dist = (a, b) => Math.hypot((a.r.lon - b.r.lon) * Math.cos((a.r.lat * Math.PI) / 180), a.r.lat - b.r.lat);
     if (linked && pts.length > 1) {
-      const inTree = [pts[0]], out = pts.slice(1);
-      while (out.length) {
-        let best = null;
-        inTree.forEach((a) => out.forEach((b) => { const d = dist(a, b); if (!best || d < best.d) best = { a, b, d }; }));
-        out.splice(out.indexOf(best.b), 1);
-        inTree.push(best.b);
-        if (best.d > 0.02) edges.push([best.a.k, best.b.k]); // dos referencias en el mismo sitio no se unen
-      }
+      const keys = new Map(pts.map((p) => [p.k, new Set((p.r.tech || []).map(techKey))]));
+      const pairs = [];
+      pts.forEach((a, i) => pts.slice(i + 1).forEach((b) => {
+        const both = [...keys.get(a.k)].filter((t) => keys.get(b.k).has(t)).length, d = dist(a, b);
+        if (both && d > 0.02) pairs.push({ a: a.k, b: b.k, both, d }); // dos referencias en el mismo sitio no se unen
+      }));
+      pairs.sort((x, y) => y.both - x.both || x.d - y.d);
+      const up = new Map(pts.map((p) => [p.k, p.k]));
+      const root = (k) => { while (up.get(k) !== k) k = up.get(k); return k; };
+      pairs.forEach(({ a, b, both }) => { const ra = root(a), rb = root(b); if (ra !== rb) { up.set(ra, rb); edges.push([a, b, both]); } });
     }
     wires.innerHTML = edges.map((_, i) => `
-      <path class="wire__base" data-e="${i}" style="--i:${i}"/>
+      <path class="wire__base" data-e="${i}" style="--i:${i};--n:${Math.min(edges[i][2], 4)}"/>
       <path class="wire__flow" data-e="${i}" id="wire${i}" style="--i:${i}"/>
       <circle class="wire__spark" r="3.2" style="--i:${i}"><animateMotion dur="${(2.6 + (i % 3) * 0.5).toFixed(1)}s" begin="${(0.9 + i * 0.25).toFixed(2)}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.5 0 0.5 1"><mpath href="#wire${i}"/></animateMotion></circle>`).join('');
   }
@@ -675,9 +683,16 @@ async function start() {
     await frame();
   }
 
+  // Seleccionar una referencia (ficha, baliza y clúster a la vez). Pulsar la que ya está seleccionada la deselecciona:
+  // devuelve false y el mapa vuelve a encuadrar todos los resultados.
   const focus = (k) => {
+    const again = $(`.hit.is-on[data-k="${k}"], .pin.is-on[data-k="${k}"], .cl.is-on[data-k="${k}"]`, root);
     $$('.is-on', root).forEach((n) => n.classList.remove('is-on'));
+    $$('.hit[aria-pressed]', cards).forEach((n) => n.setAttribute('aria-pressed', 'false'));
+    if (again) { frame(); return false; }
     $$(`[data-k="${k}"]`, root).forEach((n) => n.classList.add('is-on'));
+    $(`.hit[data-k="${k}"][data-go]`, cards)?.setAttribute('aria-pressed', 'true');
+    return true;
   };
   // El velo se retira cuando las fichas, las balizas y el encuadre ya están en su sitio.
   const settle = () => root.classList.remove('is-thinking');
@@ -689,6 +704,16 @@ async function start() {
     render([]);
   });
   $('#hitsClear').addEventListener('click', () => render([]));
+  // Ocultar las fichas para ver solo el mapa (solo con mapa: en «Solo conversación» las fichas son el resultado)
+  function fold(on) {
+    root.classList.toggle('is-folded', on);
+    const b = $('#hitsFold');
+    b.textContent = on ? `Mostrar fichas` : 'Ocultar fichas';
+    b.title = on ? 'Volver a ver las fichas de los resultados' : 'Ocultar las fichas para ver solo el mapa';
+    b.setAttribute('aria-expanded', String(!on));
+    setTimeout(fit, 50);
+  }
+  $('#hitsFold').addEventListener('click', () => fold(!root.classList.contains('is-folded')));
   // Pulsar una tarjeta (o Intro / espacio con el foco en ella) la sitúa en el mapa; «Ver ficha» sigue siendo un enlace aparte
   cards.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.hit[data-go]')) { e.preventDefault(); e.target.click(); }
@@ -698,7 +723,7 @@ async function start() {
     const b = e.target.closest('[data-go]');
     if (!b) return;
     const k = Number(b.dataset.go), r = shown[k];
-    focus(k);
+    if (!focus(k)) return;
     if (root.dataset.mode === 'chat') setMode('map');
     // Situar acerca hasta ver la provincia, no la calle: no se pierde el contexto
     (go || map.view.goTo.bind(map.view))({ center: [r.lon, r.lat], scale: agent.situateScale || 1500000 }, { duration: 1200 }).catch(() => {});
@@ -712,15 +737,13 @@ async function start() {
       const view = map.view, pts = s.members.map((k) => shown[k].geom);
       view.goTo(pts, { duration: 1100 }).then(() => { if (view.scale < (agent.situateScale || 1500000) / 3) return view.goTo({ scale: (agent.situateScale || 1500000) / 3 }, { duration: 500 }); }).catch(() => {});
     } else {
-      focus(s.k);
-      $(`.hit[data-k="${s.k}"]`, cards)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      if (focus(s.k)) $(`.hit[data-k="${s.k}"]`, cards)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
     }
   });
   pins.addEventListener('click', (e) => {
     const p = e.target.closest('.pin');
     if (!p) return;
-    focus(p.dataset.k);
-    $(`.hit[data-k="${p.dataset.k}"]`, cards)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    if (focus(p.dataset.k)) $(`.hit[data-k="${p.dataset.k}"]`, cards)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   });
 
   // Mientras llega la respuesta: velo y relieve sobre el mapa, y el paso que el agente va dando.

@@ -206,8 +206,10 @@ export class MediaViewer {
       `<button type="button" data-f="${k}" aria-pressed="${k === this.filter}">${LABEL[k]}<b>${count(k)}</b></button>`).join('');
 
     this.view = this.items.filter((m) => this.filter === 'all' || m.kind === this.filter);
-    this.zoom.on = false;
-    this.root.classList.remove('is-zoom');
+    // Sin lupa al cambiar de medios: también su botón, que si no seguía diciendo «Cerrar lupa»
+    this.#zoom(false, false);
+    this.zoomBtn.textContent = 'Lupa';
+    this.zoomBtn.setAttribute('aria-pressed', 'false');
     this.root.classList.toggle('is-single', this.view.length < 2);
     this.stage.innerHTML = this.view.map((m, k) => (m.kind === 'video'
       ? `<figure class="mv__slide" data-k="${k}" data-kind="video">
@@ -387,11 +389,12 @@ export class MediaViewer {
     this.fitBtn.classList.toggle('is-nudge', cropped && this.isWide);
   }
 
+  // Encajar o rellenar quita la lupa: con ella puesta la imagen siempre se ve entera y el botón no haría nada
   #fit(on) {
+    if (this.zoom.on) this.#zoom(false);
     this.fit = on;
     this.root.classList.toggle('is-fit', on);
-    this.fitBtn.textContent = on ? 'Rellenar' : 'Encajar';
-    this.fitBtn.setAttribute('aria-pressed', String(on));
+    this.fitBtn.textContent = on ? 'Rellenar' : 'Encajar'; // el rótulo dice lo que hará: no se marca como pulsado
     this.#assess();
   }
 

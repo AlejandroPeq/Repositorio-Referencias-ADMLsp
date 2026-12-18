@@ -8,6 +8,7 @@ import { getConfig } from './config.js';
 import { auth } from './auth.js';
 import { DEMO } from './demo-data.js';
 import { contours } from './topo.js';
+import { splitVer } from './techver.js';
 
 /** Campos lógicos de una referencia. config.json → "fields" los asocia a campos reales de la capa. */
 export const FIELD_DEFS = [
@@ -153,6 +154,14 @@ function center(geom) {
   return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
 }
 
+// technologies: nombres sin versión (con ellos se filtra, se cuenta y se compara). techFull: los literales tal cual
+// están guardados («ArcGIS Pro v.3.4»). techVer: versión de cada nombre, solo de las que la tienen.
+function splitTech(item, literals) {
+  item.techFull = literals;
+  item.techVer = {};
+  item.technologies = [...new Set(literals.map((t) => { const { name, v } = splitVer(t); if (v) item.techVer[name] = v; return name; }))];
+}
+
 function normalize(feature, layer, sep) {
   const a = feature.attributes;
   const item = { id: a[layer.oid], media: [], files: [], docs: [], images: [], videos: [], raw: {} };
@@ -175,6 +184,8 @@ function normalize(feature, layer, sep) {
     const v = a[f.name];
     item.attrs[f.name] = f.domain?.codedValues?.find((c) => c.code === v)?.name ?? v ?? null;
   }
+  splitTech(item, item.technologies);
+  if (layer.fields.technologies && item.technologies.length) item.attrs[layer.fields.technologies.name] = item.technologies.join(`${sep} `);
   if (!item.title) item.title = 'Sin título';
   [item.lon, item.lat] = center(feature.geometry);
   return item;
@@ -241,6 +252,7 @@ function fromDemo() {
   // En demo no hay adjuntos: cada proyecto recibe tres láminas de relieve generadas para poder probar el visor.
   const items = demoStore().map((d) => {
     const item = { raw: {}, attrs: {}, region: '', ...d };
+    splitTech(item, d.techFull || d.technologies || []);
     const own = (d.images || []).map((im) => ({ kind: mediaKind(im.type, im.name) || 'image', ...im }));
     const drawn = ['', '-b', '-c'].map((s, k) => ({
       id: `g${k}`, kind: 'image', generated: true, name: `Lámina de ejemplo ${k + 1}`,
@@ -348,6 +360,7 @@ export async function saveReference(values, id = null, extra = {}) {
       const v = values[def.key];
       rec[def.key] = def.type === 'list' ? toList(v, ',') : def.type === 'number' ? toNum(v) : String(v ?? '').trim();
     }
+    if ('technologies' in values) delete rec.techFull; // se vuelve a separar al leer
     rec.lon = toNum(values.lon); rec.lat = toNum(values.lat);
     sessionStorage.setItem(DEMO_KEY, JSON.stringify(store.map((r) => ({ ...r, images: r.images.filter((im) => !im.url.startsWith('blob:')) }))));
     cache = null;
@@ -470,6 +483,57 @@ const updateDefinition = (url, def) => rest(`${url}/updateDefinition`, { updateD
 export async function trackingOff() {
   const { tracking } = await trackingParts();
   return tracking.enableEditorTracking === false;
+}
+
+/**
+ * Valores de un listado maestro (config.json → editor.masters): tabla alojada de ArcGIS Online que no es pública.
+ * Solo se pide con sesión, con el token por POST, y solo se leen la columna del nombre y las de fill (datos que
+ * acompañan a cada valor: el sector de cada cliente). Quién puede leerla lo decide cómo está compartido el elemento,
+ * no esta página. Queda en memoria: no se guarda en el navegador.
+ * Se descarga entera (páginas en paralelo) para poder buscar sin tildes y sin esperar al servicio en cada letra.
+ * Devuelve { values: nombres ordenados, extra: Map nombre → { columna: valor } }. Si falta una columna de fill, se
+ * avisa en la consola y el listado funciona igual.
+ */
+export async function masterValues({ itemId, field = 'nombre', where = '1=1', fill = {} }) {
+  if (!auth.token()) throw new Error('Hay que iniciar sesión para consultar el listado');
+  const { arcgis } = await getConfig();
+  const it = await rest(`${arcgis.portalUrl.replace(/\/+$/, '')}/sharing/rest/content/items/${encodeURIComponent(itemId)}`);
+  if (!it.url) throw new Error('El elemento del listado no es un servicio');
+  let url = it.url.replace(/\/+$/, '');
+  if (!/\/\d+$/.test(url)) {
+    const svc = await rest(url);
+    url += `/${[...(svc.tables || []), ...(svc.layers || [])][0]?.id ?? 0}`;
+  }
+  // Por identificadores y no por recuento: tras publicar o actualizar la tabla, returnCountOnly puede seguir dando la
+  // cifra anterior (0 en una recién publicada) y el listado saldría vacío o cortado.
+  const [info, { objectIds }] = await Promise.all([rest(url), rest(`${url}/query`, { where, returnIdsOnly: true })]);
+  const column = (n) => info.fields.find((f) => f.name.toLowerCase() === String(n).toLowerCase())?.name;
+  const name = column(field);
+  if (!name) throw new Error(`El listado no tiene la columna «${field}»`);
+  const more = [...new Set(Object.values(fill).map((x) => x.field))].filter((n) => column(n) || console.warn(`El listado no tiene la columna «${n}»`));
+  const oid = info.objectIdField || info.fields.find((f) => f.type === 'esriFieldTypeOID').name;
+  const size = Math.min(info.maxRecordCount || 1000, 2000);
+  const ids = (objectIds || []).sort((a, b) => a - b), out = [];
+  const starts = Array.from({ length: Math.ceil(ids.length / size) }, (_, k) => k * size);
+  const worker = async () => {
+    while (starts.length) {
+      const part = ids.slice(starts[0], starts.shift() + size);
+      const j = await rest(`${url}/query`, { where: `(${where}) AND ${oid} >= ${part[0]} AND ${oid} <= ${part[part.length - 1]}`, outFields: [name, ...more.map(column)].join(','), returnGeometry: false });
+      (j.features || []).forEach((f) => out.push(f.attributes));
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  if (out.length < ids.length) throw new Error('El listado ha llegado incompleto');
+  const tidy = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  const seen = new Map(), extra = new Map();
+  out.forEach((a) => {
+    const t = tidy(a[name]), k = t.toLowerCase();
+    if (!t) return;
+    if (!seen.has(k)) { seen.set(k, t); extra.set(t, {}); }
+    const x = extra.get(seen.get(k)); // un nombre repetido se queda con el primer dato que no esté vacío
+    more.forEach((n) => { x[n] ||= tidy(a[column(n)]); });
+  });
+  return { values: [...seen.values()].sort(new Intl.Collator('es', { sensitivity: 'base', numeric: true }).compare), extra };
 }
 
 /** Deja el control de editores activo y el campo del autor de solo lectura, como debe estar. */

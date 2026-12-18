@@ -48,7 +48,7 @@ const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 // (config.json → references.searchFields, campos de la capa por su nombre)
 const SEARCH_EXTRA = config.references?.searchFields || ['palabras_clave', 'capacidades', 'codigo'];
 const extraOf = (r) => { const o = r.rawAttrs || r.attrs || {}; return SEARCH_EXTRA.map((n) => { const k = Object.keys(o).find((x) => x.toLowerCase() === n.toLowerCase()); return k ? o[k] ?? '' : ''; }); };
-const haystack = (r) => norm([r.title, r.client, r.sector, r.city, r.country, r.summary, ...r.technologies, ...r.services, ...extraOf(r)].join(' '));
+const haystack = (r) => norm([r.title, r.client, r.sector, r.city, r.country, r.summary, ...r.technologies, ...Object.entries(r.techVer || {}).map(([t, v]) => `${t} ${v} ${t} v.${v}`), ...r.services, ...extraOf(r)].join(' '));
 const sorters = {
   recent: (a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title),
   old: (a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title),
@@ -184,18 +184,28 @@ function dedupe(list) {
   list.forEach((t) => { const k = fold(t).replace(/^arcgis\s*/, '').replace(/[^a-z0-9]/g, ''); if (!seen.has(k) || t.length > seen.get(k).length) seen.set(k, t); });
   return [...seen.values()];
 }
+// Herramientas de una referencia: sus tecnologías, sin las excluidas (techFamilies.exclude), más las acciones de IA
+// que también son una herramienta (techFamilies.fromActions: «Asistentes»). Las usan Huella y Herramientas.
+const keyOf = (t) => fold(t).replace(/^arcgis\s*/, '').replace(/[^a-z0-9]/g, '');
+const NO_TOOL = new Set((RCF.techFamilies?.exclude || []).map(keyOf));
+const ACT_TOOLS = RCF.techFamilies?.fromActions || [];
+const isTool = (t) => !NO_TOOL.has(keyOf(t));
+function toolsOf(r) {
+  const acts = ACT_TOOLS.length ? new Set(listOf(rawOf(r, config.insights?.ai?.actions)).map(keyOf)) : null;
+  return dedupe([...(r.technologies || []).filter(isTool), ...ACT_TOOLS.filter((t) => acts.has(keyOf(t)))]);
+}
 // Capas de tecnología de una referencia (los servicios van aparte: no son herramientas)
 function axesOf(r) {
   const fam = FAM.map((f) => ({ key: f.key, name: f.name, short: f.short || f.name, items: [] }));
   const other = [];
-  dedupe(r.technologies || []).forEach((t) => { const k = FAM.findIndex((f) => f.re.test(t)); (k >= 0 ? fam[k].items : other).push(t); });
+  toolsOf(r).forEach((t) => { const k = FAM.findIndex((f) => f.re.test(t)); (k >= 0 ? fam[k].items : other).push(t); });
   return { axes: fam, other };
 }
 const isAi = (r) => {
   const AIC = config.insights?.ai, flag = AIC ? rawOf(r, AIC.field) : null;
   return isYes(flag) || ((flag === null || flag === '') && axesOf(r).axes.some((x) => x.key === 'ai' && x.items.length));
 };
-const keyOf = (t) => fold(t).replace(/^arcgis\s*/, '').replace(/[^a-z0-9]/g, '');
+const withVer = (r, t) => (r.techVer?.[t] ? `${t} v.${r.techVer[t]}` : t);
 
 // Pestaña «Huella»: polígono de capas frente a la media del archivo. Todos los ejes con la misma escala,
 // la capa con más herramientas de este proyecto (llega al borde), para que la longitud se compare entre
@@ -222,7 +232,7 @@ function radar(r) {
       const dy = ly < cy - R ? -8 : ly > cy + R ? 16 : 5;
       return `<g class="fp__v${x.key === 'ai' ? ' is-ai' : ''}${x.items.length ? '' : ' is-zero'}" style="--i:${i}">
         <circle class="fp__halo" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="11"/>
-        <circle class="fp__dot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5.5"><title>${esc(`${x.name}: ${x.items.length ? x.items.join(', ') : 'ninguna'}`)}</title></circle>
+        <circle class="fp__dot" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="5.5"><title>${esc(`${x.name}: ${x.items.length ? x.items.map((t) => withVer(r, t)).join(', ') : 'ninguna'}`)}</title></circle>
         <text class="fp__n" x="${lx.toFixed(1)}" y="${(ly + dy).toFixed(1)}" text-anchor="${anchor}">${esc(x.name)}<tspan class="fp__c" dx="8">${x.items.length}</tspan></text>
       </g>`;
     }).join('')}
@@ -242,19 +252,20 @@ function radar(r) {
 // Pestaña «Herramientas»: el catálogo completo por capas. Encendidas las del proyecto; la barra de cada
 // casilla es el calor de uso en el resto de referencias (sin contar esta).
 function heat(r) {
-  const mine = new Set(dedupe(r.technologies || []).map(keyOf));
+  const mine = new Set(toolsOf(r).map(keyOf));
+  const vers = new Map(Object.entries(r.techVer || {}).map(([t, v]) => [keyOf(t), v]));
   const cat = new Map();
-  [...(config.editor?.options?.[config.fields?.technologies || 'tecnologias'] || []), ...(r.technologies || []), ...every.flatMap((x) => x.technologies || [])]
+  [...(config.editor?.options?.[config.fields?.technologies || 'tecnologias'] || []).filter(isTool), ...ACT_TOOLS, ...toolsOf(r), ...every.flatMap(toolsOf)]
     .forEach((t) => { const k = keyOf(t); if (k && (!cat.has(k) || t.length > cat.get(k).length)) cat.set(k, t); });
   const uses = new Map();
-  every.filter((x) => x.id !== r.id).forEach((x) => new Set((x.technologies || []).map(keyOf)).forEach((k) => uses.set(k, (uses.get(k) || 0) + 1)));
+  every.filter((x) => x.id !== r.id).forEach((x) => new Set(toolsOf(x).map(keyOf)).forEach((k) => uses.set(k, (uses.get(k) || 0) + 1)));
   const top = Math.max(1, ...uses.values());
   const rows = FAM.map((f) => ({ ...f, tools: [] })).concat({ key: 'other', name: RCF.techFamilies?.other || 'Otras', tools: [] });
-  [...cat.entries()].forEach(([k, t]) => (rows.find((x) => x.re?.test(t)) || rows[rows.length - 1]).tools.push({ k, t, on: mine.has(k), n: uses.get(k) || 0 }));
+  [...cat.entries()].forEach(([k, t]) => (rows.find((x) => x.re?.test(t)) || rows[rows.length - 1]).tools.push({ k, t, on: mine.has(k), v: vers.get(k), n: uses.get(k) || 0 }));
   let j = 0;
   return `<div class="hm">${rows.filter((x) => x.tools.length).map((x) => `
     <div class="hm__row${x.key === 'ai' ? ' is-ai' : ''}"><span class="hm__fam">${esc(x.short || x.name)}<small class="mono">${x.tools.filter((t) => t.on).length}/${x.tools.length}</small></span>
-      <ul>${x.tools.sort((p, q) => q.on - p.on || q.n - p.n).map((t) => `<li class="${t.on ? 'is-on' : ''}" style="--h:${(t.n / top).toFixed(2)};--j:${j++}" title="${esc(`${t.t} · ${t.on ? 'usada en este proyecto' : 'no usada'} · ${t.n ? `en ${t.n} ${t.n === 1 ? 'referencia' : 'referencias'} más` : 'en ninguna otra referencia'}`)}">${esc(t.t.replace(/^ArcGIS\s+/, ''))}<i></i></li>`).join('')}</ul></div>`).join('')}
+      <ul>${x.tools.sort((p, q) => q.on - p.on || q.n - p.n).map((t) => `<li class="${t.on ? 'is-on' : ''}" style="--h:${(t.n / top).toFixed(2)};--j:${j++}" title="${esc(`${t.t}${t.v ? ` v.${t.v}` : ''} · ${t.on ? 'usada en este proyecto' : 'no usada'} · ${t.n ? `en ${t.n} ${t.n === 1 ? 'referencia' : 'referencias'} más` : 'en ninguna otra referencia'}`)}">${esc(t.t.replace(/^ArcGIS\s+/, ''))}${t.v ? ` <b class="hm__v mono">v.${esc(t.v)}</b>` : ''}<i></i></li>`).join('')}</ul></div>`).join('')}
     <p class="hm__key mono"><span><i class="is-on"></i>Usada en el proyecto</span><span><i class="is-heat"></i>Uso en el resto de referencias</span></p>
   </div>`;
 }
@@ -380,8 +391,31 @@ $('#info').addEventListener('click', (e) => {
   $$('.fp__pane', fp).forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.fp; });
 });
 
-// Editar: quien puede usar el Editor (grupo de gestión o propietaria) salta a él con la referencia abierta
-const canEdit = session.editor && !EMBED;
+// Título de la ficha: como mucho dos líneas. Si no cabe, la letra baja hasta un mínimo; solo si aun así no cabe, se
+// corta con puntos suspensivos (el título entero queda en el aviso al pasar el ratón). Se rehace al cambiar de ancho.
+const TITLE_MIN = 22; // px
+let titleW = 0;
+function fitTitle() {
+  const h = $('#sheetTitle');
+  if (!h || !h.clientWidth) return;
+  titleW = h.clientWidth;
+  h.style.fontSize = '';
+  h.style.display = 'block'; // se mide sin el recorte a dos líneas: con él, la altura no dice cuántas líneas hay
+  let size = parseFloat(getComputedStyle(h).fontSize);
+  const lines = () => Math.round(h.offsetHeight / parseFloat(getComputedStyle(h).lineHeight));
+  while (lines() > 2 && size > TITLE_MIN) {
+    size = Math.max(TITLE_MIN, size * 0.92);
+    h.style.fontSize = `${size}px`;
+  }
+  h.style.display = '';
+}
+new ResizeObserver(() => { const h = $('#sheetTitle'); if (h && h.clientWidth && h.clientWidth !== titleW) fitTitle(); }).observe($('#info'));
+
+// Editar: quien puede usar el Editor (grupo de gestión o propietaria) salta a él con la referencia abierta.
+// Incrustada (portada, Atlas, Insights…), el Editor se abre en la ventana entera, no dentro del marco.
+const canEdit = session.editor;
+if (EMBED) $('#sheetEdit').target = '_top';
+const toEditor = () => (EMBED ? top.location.assign($('#sheetEdit').href) : go($('#sheetEdit').href));
 function open(k) {
   const r = shown[k];
   if (!r) return;
@@ -391,7 +425,7 @@ function open(k) {
   viewer.set(r.media, { fallback: coverFor(r) });
 
   const facts = [
-    ['Cliente', r.client], ['Sector', r.sector], ['Año', r.year], ['Ubicación', [r.city, r.country].filter(Boolean).join(', ')],
+    ['Sector', r.sector], ['Año', r.year], ['Ubicación', [r.city, r.country].filter(Boolean).join(', ')],
     ['Duración', r.duration ? `${r.duration} ${Number(r.duration) === 1 ? 'mes' : 'meses'}` : ''], ['Equipo', r.team ? `${r.team} ${Number(r.team) === 1 ? 'persona' : 'personas'}` : ''], ['Estado', r.status],
   ].filter(([, v]) => v !== '' && v !== null && v !== undefined);
   const ai = isAi(r);
@@ -400,7 +434,7 @@ function open(k) {
   $('#info').innerHTML = `
     <div class="sheet__top"><p class="eyebrow">${esc([r.sector, r.year].filter(Boolean).join(' · '))}${ai ? '<span class="sheet__aitag">IA</span>' : ''}${r._star ? starTag(r) : ''}</p>
       ${/^https?:\/\//i.test(r.url) ? `<a class="btn sheet__go" href="${esc(r.url)}" target="_blank" rel="noopener">Ver proyecto <span>↗</span></a>` : ''}</div>
-    <h2 id="sheetTitle">${esc(r.title)}</h2>
+    <h2 id="sheetTitle" title="${esc(r.title)}">${esc(r.title)}</h2>
     ${r.client ? `<p class="sheet__client">${esc(r.client)}</p>` : ''}
     ${taleHtml(r, (name) => rawOf(r, name), config)}
     <dl class="facts">${facts.map(([k2, v]) => `<div><dt>${k2}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -421,6 +455,7 @@ function open(k) {
   }
   $('#viewer').focus({ preventScroll: true });
   taleLive($('#info'), $('.sheet__body', sheet));
+  fitTitle();
   if (!SHOW) history.replaceState(null, '', `#ref=${encodeURIComponent(r.id)}`);
   else $('#sheetPos').textContent = `${pad(k + 1)} / ${pad(shown.length)} · ${SHOW.title}`;
   colSheet(r);
@@ -632,11 +667,10 @@ sheet.addEventListener('keydown', (e) => {
   if (viewer.key(e)) return;
   // E: abre esta referencia en el Editor (también en modo presentación, donde el botón no se ve)
   if (canEdit && e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.matches?.('input, textarea')) {
-    e.preventDefault(); go($('#sheetEdit').href); return;
+    e.preventDefault(); toEditor(); return;
   }
   // C: copia el enlace a la ficha
   if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.target.matches?.('input, textarea')) { e.preventDefault(); copyLink(); return; }
-  if (EMBED) return; // incrustada no se pasa a otras referencias
   if (e.key === 'ArrowRight') step(1);
   if (e.key === 'ArrowLeft') step(-1);
 });

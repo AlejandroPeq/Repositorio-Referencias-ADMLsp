@@ -269,6 +269,9 @@ function setPresent(on) {
   document.body.classList.toggle('is-present', on);
 }
 document.body.classList.toggle('is-present', presenting());
+// Al cambiarlo, lo siguen al momento las demás pestañas y la ficha abierta encima de la página (js/peek.js), que es
+// otra página dentro de un marco: así es la misma experiencia en toda la web sin tener que recargar.
+addEventListener('storage', (e) => { if (e.key === PRESENT || e.key === null) document.body.classList.toggle('is-present', presenting()); });
 
 // Menú de la persona (al pulsar su nombre): modo presentación, si tiene algo interno que ocultar, y salir
 function userMenu(btn, state, name) {
