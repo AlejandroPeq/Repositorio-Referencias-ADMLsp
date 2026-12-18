@@ -3196,25 +3196,30 @@ a.act__name:hover b { color: var(--c-accent); }
 .climb figcaption { display: grid; gap: 6px; }
 .climb figcaption small { font-size: 9.5px; letter-spacing: 0.06em; color: var(--c-ink-3); }
 .climb__wall { position: relative; flex: 1; min-height: 420px; border: var(--stroke) solid var(--c-line); border-radius: 14px; background: color-mix(in srgb, var(--c-bg) 45%, transparent); overflow: hidden; }
-.climb__band { position: absolute; left: 0; right: 0; bottom: calc(var(--b) / var(--n) * 100%); height: calc(100% / var(--n)); border-top: var(--stroke) solid color-mix(in srgb, var(--m2) 30%, transparent); background: linear-gradient(90deg, color-mix(in srgb, var(--m2) 16%, transparent), color-mix(in srgb, var(--m2) 3%, transparent) 60%, transparent); }
+.climb__band { position: absolute; left: 0; right: 0; border-top: var(--stroke) solid color-mix(in srgb, var(--m2) 30%, transparent); background: linear-gradient(90deg, color-mix(in srgb, var(--m2) 16%, transparent), color-mix(in srgb, var(--m2) 3%, transparent) 60%, transparent); }
 .climb__band:nth-last-child(2) { border-top: 0; }
 .climb__band.is-zero { background: linear-gradient(90deg, color-mix(in srgb, var(--m2) 6%, transparent), transparent 55%); }
 .climb__lab { position: absolute; left: 14px; top: 10px; display: grid; gap: 3px; }
 .climb__lab b { font: 600 0.86rem / 1.1 var(--f-body); color: var(--mt); }
 .climb__band.is-zero .climb__lab b { color: var(--c-ink-3); }
 .climb__lab small { font-size: 9px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--c-ink-3); }
+/* Nivel sin nadie: plegado en una franja con su rótulo en una línea */
+.climb__band.is-slim .climb__lab { top: 50%; display: flex; align-items: baseline; gap: 10px; white-space: nowrap; transform: translateY(-50%); }
+.climb__band.is-slim .climb__ph { display: none; }
 .climb__ph { position: absolute; left: 112px; right: 0; bottom: calc(var(--p) / 3 * 100%); border-top: 1px solid color-mix(in srgb, var(--c-ink) 5%, transparent); }
 .climb__area { position: absolute; top: 0; bottom: 0; left: 112px; right: 0; }
-.climb__rope { position: absolute; bottom: 0; left: calc((var(--l) + 0.3) / var(--lanes) * 100%); width: 2px; height: clamp(34px, calc(var(--y) * 100%), calc(100% - 34px)); margin-left: -1px; background: linear-gradient(0deg, transparent, color-mix(in srgb, var(--m2) 55%, transparent)); transform-origin: 50% 100%; animation: climb-rope 1.5s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--k) * 140ms + 0.2s) both; }
-.climb__pin { position: absolute; z-index: 1; left: calc((var(--l) + 0.3) / var(--lanes) * 100%); bottom: clamp(34px, calc(var(--y) * 100%), calc(100% - 34px)); display: flex; align-items: center; gap: 8px; transform: translate(-22px, 50%); text-align: left; animation: climb-up 1.5s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--k) * 140ms + 0.2s) both; }
+/* Posición (--x, --y) y tamaño (--sz) los calcula layoutClimb (js/levels.js) según la gente y el sitio que hay */
+.climb__rope { position: absolute; bottom: 0; left: var(--x); width: 2px; height: var(--y); margin-left: -1px; background: linear-gradient(0deg, transparent, color-mix(in srgb, var(--m2) 55%, transparent)); transform-origin: 50% 100%; animation: climb-rope 1.5s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--k) * var(--step) + 0.2s) both; }
+.climb__pin { position: absolute; z-index: 1; left: var(--x); bottom: var(--y); transform: translate(-50%, 50%); animation: climb-up 1.5s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--k) * var(--step) + 0.2s) both; }
 .climb__pin[tabindex="-1"] { cursor: default; }
 /* Medallas de la mitad derecha: la etiqueta sale a la izquierda para no cortarse en el borde */
-.climb__pin.is-flip { flex-direction: row-reverse; text-align: right; transform: translate(calc(22px - 100%), 50%); }
-.climb__pin .medal { flex: none; }
+.climb__pin.is-flip .climb__tag { left: auto; right: calc(100% + 8px); text-align: right; }
+.climb__pin .medal { --s: var(--sz, 44px); }
+.climb__wall.is-crowd .medal__shine { display: none; }
 .climb__pin.is-me { z-index: 2; }
 .climb__pin.is-me .medal { filter: drop-shadow(0 0 12px color-mix(in srgb, var(--c-accent) 70%, transparent)); }
-.climb__tag { display: grid; gap: 2px; padding: 4px 9px; border: var(--stroke) solid color-mix(in srgb, var(--m2) 30%, var(--c-line)); border-radius: 8px; background: color-mix(in srgb, var(--c-bg) 82%, transparent); white-space: nowrap; transition: border-color var(--dur-1); }
-.climb__tag b { font: 500 0.76rem / 1.2 var(--f-body); color: var(--c-ink); }
+.climb__tag { position: absolute; top: 50%; left: calc(100% + 8px); width: max-content; max-width: var(--room); transform: translateY(-50%); text-align: left; display: grid; gap: 2px; padding: 4px 9px; border: var(--stroke) solid color-mix(in srgb, var(--m2) 30%, var(--c-line)); border-radius: 8px; background: color-mix(in srgb, var(--c-bg) 82%, transparent); white-space: nowrap; transition: border-color var(--dur-1); }
+.climb__tag b { font: 500 0.76rem / 1.2 var(--f-body); color: var(--c-ink); overflow: hidden; text-overflow: ellipsis; }
 .climb__tag small { font-size: 9.5px; color: var(--mt); font-variant-numeric: tabular-nums; }
 .climb__pin.is-me .climb__tag { border-color: color-mix(in srgb, var(--c-accent) 60%, transparent); }
 .climb__pin:hover .climb__tag, .climb__pin:focus-visible .climb__tag { border-color: var(--m2); }

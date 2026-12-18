@@ -34,6 +34,7 @@ export function tierOf(points, tiers = TIERS) {
  * Puntos de una persona: solo las referencias que ha creado (role 'made').
  * items: [{role, fill (0–1, campos rellenos), media (adjuntos), ai, fb (valoración recibida), rating}]
  */
+const climbSize = new WeakMap(); // tarjeta → observador del tamaño de su escalada
 const num0 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 function score(items, P = POINTS, goals = GOALS) {
   const made = items.filter((x) => x.role === 'made').map((x) => ({ ...x, fill: Math.max(0, Math.min(1, num0(x.fill))), media: Math.max(0, num0(x.media)) }));
@@ -322,6 +323,67 @@ export function rankPeople(people, { points: P = POINTS, tiers = TIERS, goals = 
  * mira (isMe) queda fuera, su fila se añade al final con su puesto. Pulsar a alguien abre su vista (onPick).
  * ranked: resultado de rankPeople · opts: {tiers, limit, isMe, onPick, flat}
  */
+/**
+ * La escalada se adapta a cuánta gente hay y al sitio disponible:
+ * - Los niveles sin nadie se pliegan en una franja; el resto se reparte la altura según las personas de cada uno.
+ * - Dentro de su nivel, la altura de cada persona es proporcional a lo avanzado hacia el siguiente.
+ * - Cada medalla va a su altura exacta, lo más cerca posible de la diagonal (de menos a más puntos) y sin pisar
+ *   a otra. Si no caben, medallas más pequeñas; y si mucha gente empata a puntos, se apartan en vertical.
+ */
+const ROPES = 10; // hasta cuántas personas se dibuja la cuerda de cada una
+const SLIM = 46; // alto de un nivel vacío, en píxeles
+const MEDAL_MIN = 16;
+function layoutClimb(wall, pins, tiers) {
+  const area = wall.querySelector('.climb__area');
+  const W = area.clientWidth, H = area.clientHeight, n = pins.length;
+  if (!W || !H) return; // pestaña oculta: se coloca al mostrarse
+  const count = tiers.map((_, i) => pins.filter((x) => x.lv.i === i).length);
+  const share = count.map((c) => (n ? (c ? 1 + (1.6 * c) / n : 0) : 1));
+  const sum = share.reduce((a, b) => a + b, 0);
+  const free = H - SLIM * share.filter((s) => !s).length;
+  let at = 0;
+  const bands = share.map((s) => { const b = { at, h: s ? (free * s) / sum : SLIM }; at += b.h; return b; });
+  wall.querySelectorAll('.climb__band').forEach((el, i) => { el.style.bottom = `${bands[i].at}px`; el.style.height = `${bands[i].h}px`; });
+
+  const into = ({ lv, sc }) => (lv.next ? lv.into : Math.min(0.92, (sc.points - lv.t.from) / Math.max(1, lv.t.from)));
+  const apart = n > ROPES ? 0 : 14; // con cuerdas, dos no comparten vertical
+  const place = (s, slack, last) => {
+    const hh = s * 1.1547, gapX = s + 2, gapY = hh + 3, edge = Math.max(20, hh / 2 + 4);
+    const lo = s / 2 + 4, hi = W - s / 2 - 6, put = [];
+    for (let k = 0; k < n; k++) {
+      const b = bands[pins[k].lv.i];
+      const y0 = Math.min(H - edge, Math.max(edge, b.at + into(pins[k]) * b.h));
+      const want = lo + (hi - lo) * (n > 1 ? k / (n - 1) : 0.5);
+      const fits = (x, y) => x >= lo && x <= hi && put.every((q) => Math.abs(q.x - x) >= gapX || (Math.abs(q.y - y) >= gapY && Math.abs(q.x - x) >= apart));
+      let hit = null;
+      // Si a su altura no cabe, se aparta en vertical lo que permita slack, sin salir de su nivel
+      for (let dy = 0; dy <= slack && !hit; dy += 4) for (const y of dy ? [y0 + dy, y0 - dy] : [y0]) {
+        if (hit || y < edge || y > H - edge || (dy && (y < b.at || y > b.at + b.h))) continue;
+        for (let d = 0; d <= hi - lo && !hit; d += 3) hit = fits(want + d, y) ? { x: want + d, y } : fits(want - d, y) ? { x: want - d, y } : null;
+      }
+      if (!hit && !last) return null;
+      put.push(hit || { x: want, y: y0 });
+    }
+    return put;
+  };
+  const top = n <= 10 ? 44 : n <= 18 ? 38 : n <= 36 ? 32 : 26;
+  let size = top, put = null;
+  for (const [min, slack] of [[22, 8], [22, 32], [MEDAL_MIN, 64]]) {
+    for (size = top; size >= min && !put; size -= 2) put = place(size, slack);
+    if (put) { size += 2; break; }
+  }
+  if (!put) { size = MEDAL_MIN; put = place(size, 64, true); }
+
+  area.style.setProperty('--sz', `${size}px`);
+  const els = area.querySelectorAll('.climb__pin'), ropes = area.querySelectorAll('.climb__rope');
+  put.forEach(({ x, y }, k) => {
+    const right = x > W / 2, room = n > 2 ? (right ? x + area.offsetLeft : W - x) : W / 2;
+    for (const el of [els[k], ropes[k]]) if (el) { el.style.setProperty('--x', `${x.toFixed(1)}px`); el.style.setProperty('--y', `${y.toFixed(1)}px`); }
+    els[k].style.setProperty('--room', `${Math.round(room - size / 2 - 14)}px`);
+    els[k].classList.toggle('is-flip', right);
+  });
+}
+
 export function board(el, ranked, { tiers = TIERS, limit = 10, isMe = () => false, onPick, flat = false } = {}) {
   const total = ranked.reduce((s, x) => s + x.sc.points, 0);
   const refs = ranked.reduce((s, x) => s + x.sc.made, 0);
@@ -355,33 +417,24 @@ export function board(el, ranked, { tiers = TIERS, limit = 10, isMe = () => fals
         <span class="pod__base"><b class="mono">${fmt(x.sc.points)}</b><small class="mono">puntos · ${fmt(x.sc.made)} ${x.sc.made === 1 ? 'ref.' : 'refs.'}</small></span>
       </button>`;
 
-  // La escalada: una pared con los cuatro niveles (cada uno con sus tres fases) y cada persona colgada a la
-  // altura de sus puntos. Dentro de cada nivel la altura es proporcional a lo avanzado hacia el siguiente.
-  const N = tiers.length;
-  const height = (x) => {
-    const { i, t, next } = x.lv;
-    const into = next ? x.lv.into : Math.min(0.92, (x.sc.points - t.from) / Math.max(1, t.from));
-    return Math.min(0.985, (i + into) / N);
-  };
-  // Cada persona en su propia cuerda, de menos a más puntos de izquierda a derecha: la pared se lee como una
-  // escalada en diagonal y ninguna medalla queda encima de otra (no parece que una dependa de la otra)
-  const pins = [...ranked].sort((a, b) => height(a) - height(b) || a.sc.points - b.sc.points).map((x, lane) => ({ x, y: height(x), lane, pos: ranked.indexOf(x) + 1 }));
-  const nLanes = Math.max(1, pins.length);
+  // La escalada: una pared con los cuatro niveles (cada uno con sus tres fases) y cada persona a la altura de
+  // sus puntos. Aquí solo el marcado: layoutClimb mide la pared y coloca niveles y medallas.
+  const pins = [...ranked].reverse();
   const climb = `
     <figure class="climb" aria-label="La escalada: nivel de cada persona">
       <figcaption><span class="eyebrow">La escalada</span><small class="mono">Cada medalla es una persona, a la altura de sus puntos</small></figcaption>
-      <div class="climb__wall${nLanes > 2 ? ' is-dense' : ''}" style="--lanes:${nLanes}">
+      <div class="climb__wall${pins.length > 2 ? ' is-dense' : ''}${pins.length > ROPES ? ' is-crowd' : ''}" style="--step:${Math.min(140, Math.round(1000 / Math.max(1, pins.length)))}ms">
         ${tiers.map((t, i) => { const n = ranked.filter((x) => x.lv.i === i).length; return `
-        <div class="climb__band tier-${t.key}${n ? '' : ' is-zero'}" style="--b:${i};--n:${N}">
+        <div class="climb__band tier-${t.key}${n ? '' : ' is-zero'}${n || !ranked.length ? '' : ' is-slim'}">
           <span class="climb__lab"><b>${esc(t.name)}</b><small class="mono">${t.from ? `desde ${fmt(t.from)}` : 'desde 0'}</small><small class="mono">${n ? `${fmt(n)} ${n === 1 ? 'persona' : 'personas'}` : 'nadie aún'}</small></span>
-          ${i < N - 1 ? '<i class="climb__ph" style="--p:1"></i><i class="climb__ph" style="--p:2"></i>' : ''}
+          ${i < tiers.length - 1 ? '<i class="climb__ph" style="--p:1"></i><i class="climb__ph" style="--p:2"></i>' : ''}
         </div>`; }).join('')}
         <div class="climb__area">
-          ${pins.map(({ x, y, lane, pos }, k) => `
-          <span class="climb__rope" style="--y:${y.toFixed(4)};--l:${lane};--k:${k}"></span>
-          <button type="button" class="climb__pin tier-${x.lv.t.key}${isMe(x.name) ? ' is-me' : ''}${nLanes > 1 && lane >= nLanes / 2 ? ' is-flip' : ''}" ${attrs(x)} style="--y:${y.toFixed(4)};--l:${lane};--k:${k}" aria-label="${esc(x.name)}: ${fmt(x.sc.points)} puntos, ${esc(x.lv.t.name)} ${PHASE[x.lv.phase - 1]}">
+          ${pins.map((x, k) => `
+          ${pins.length > ROPES ? '' : `<span class="climb__rope tier-${x.lv.t.key}" style="--k:${k}"></span>`}
+          <button type="button" class="climb__pin tier-${x.lv.t.key}${isMe(x.name) ? ' is-me' : ''}" data-person="${esc(x.name)}"${onPick ? '' : ' tabindex="-1"'} style="--k:${k}" aria-label="${esc(x.name)}: ${fmt(x.sc.points)} puntos, ${esc(x.lv.t.name)} ${PHASE[x.lv.phase - 1]}">
             ${medal(x.lv.t, { name: x.name, thumb: x.thumb, size: 's' })}
-            <span class="climb__tag"><b>${pos}.º ${esc(String(x.name).split(/\s+/)[0])}${isMe(x.name) ? ' · tú' : ''}</b><small class="mono">${fmt(x.sc.points)} pts</small></span>
+            <span class="climb__tag"><b>${pins.length - k}.º ${esc(x.name)}${isMe(x.name) ? ' · tú' : ''}</b><small class="mono">${fmt(x.sc.points)} pts</small></span>
           </button>`).join('')}
         </div>
       </div>
@@ -411,6 +464,13 @@ export function board(el, ranked, { tiers = TIERS, limit = 10, isMe = () => fals
         ${ranked.length > limit ? `<p class="lb__more mono">Las ${fmt(limit)} primeras de ${fmt(ranked.length)} personas</p>` : ''}
       </div>
     </div>`;
+  const wall = el.querySelector('.climb__wall');
+  const layout = () => layoutClimb(wall, pins, tiers);
+  layout();
+  climbSize.get(el)?.disconnect();
+  const ro = new ResizeObserver(layout);
+  ro.observe(wall);
+  climbSize.set(el, ro);
   const n = el.querySelector('[data-count]');
   if (n) countUp(n, total);
   el.onclick = (e) => {
